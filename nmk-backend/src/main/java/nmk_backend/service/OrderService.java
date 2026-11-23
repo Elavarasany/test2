@@ -92,6 +92,7 @@ public class OrderService {
     }
 
     // Retained for focused legacy unit tests that do not exercise uploaded assets.
+    // Retained for focused legacy unit tests that do not exercise uploaded assets.
     public OrderService(
             OrderRepository orderRepository,
             ProductRepository productRepository,
@@ -100,8 +101,17 @@ public class OrderService {
             InventoryService inventoryService,
             String checkoutLocationCode
     ) {
-        this(orderRepository, productRepository, variantRepository, locationRepository,
-                inventoryService, null, null, checkoutLocationCode);
+        this(
+                orderRepository,
+                productRepository,
+                variantRepository,
+                locationRepository,
+                inventoryService,
+                null,
+                null,
+                null,
+                checkoutLocationCode
+        );
     }
 
     @Transactional
@@ -257,7 +267,6 @@ public class OrderService {
         if (customerAccountService != null) {
             order.setCustomer(customerAccountService.findOrCreate(
                     request.getCustomerName(), request.getEmail(), request.getPhone()));
-        }
         }
         order.setAddress(request.getAddress());
         order.setCity(request.getCity());

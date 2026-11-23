@@ -1,3 +1,4 @@
+
 package nmk_backend.service;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -51,6 +52,7 @@ public class PosCheckoutService {
     private final ObjectMapper objectMapper;
     private final AdminLocationAccessService locationAccessService;
     private final PrescriptionCloudinaryService prescriptionStorage;
+    private final CustomerAccountService customerAccountService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -66,11 +68,17 @@ public class PosCheckoutService {
 
     @Autowired
     public PosCheckoutService(
-            PosSaleRepository saleRepository, ProductRepository productRepository,
-            ProductVariantRepository variantRepository, InventoryLocationRepository locationRepository,
-            AdminRepository adminRepository, InventoryService inventoryService,
-            PosShiftService shiftService, ObjectMapper objectMapper,
-            AdminLocationAccessService locationAccessService, PrescriptionCloudinaryService prescriptionStorage
+            PosSaleRepository saleRepository,
+            ProductRepository productRepository,
+            ProductVariantRepository variantRepository,
+            InventoryLocationRepository locationRepository,
+            AdminRepository adminRepository,
+            InventoryService inventoryService,
+            PosShiftService shiftService,
+            ObjectMapper objectMapper,
+            AdminLocationAccessService locationAccessService,
+            PrescriptionCloudinaryService prescriptionStorage,
+            CustomerAccountService customerAccountService
     ) {
         this.saleRepository = saleRepository;
         this.productRepository = productRepository;
@@ -80,8 +88,35 @@ public class PosCheckoutService {
         this.inventoryService = inventoryService;
         this.shiftService = shiftService;
         this.objectMapper = objectMapper;
-        this.locationAccessService = java.util.Objects.requireNonNull(locationAccessService, "locationAccessService");
-        this.prescriptionStorage = java.util.Objects.requireNonNull(prescriptionStorage, "prescriptionStorage");
+        this.locationAccessService = java.util.Objects.requireNonNull(
+                locationAccessService, "locationAccessService");
+        this.prescriptionStorage = java.util.Objects.requireNonNull(
+                prescriptionStorage, "prescriptionStorage");
+        this.customerAccountService = customerAccountService;
+    }
+
+    // Legacy constructor retained for existing tests and standalone constructions.
+    public PosCheckoutService(
+            PosSaleRepository saleRepository,
+            ProductRepository productRepository,
+            ProductVariantRepository variantRepository,
+            InventoryLocationRepository locationRepository,
+            AdminRepository adminRepository,
+            InventoryService inventoryService,
+            PosShiftService shiftService,
+            ObjectMapper objectMapper
+    ) {
+        this.saleRepository = saleRepository;
+        this.productRepository = productRepository;
+        this.variantRepository = variantRepository;
+        this.locationRepository = locationRepository;
+        this.adminRepository = adminRepository;
+        this.inventoryService = inventoryService;
+        this.shiftService = shiftService;
+        this.objectMapper = objectMapper;
+        this.locationAccessService = null;
+        this.prescriptionStorage = null;
+        this.customerAccountService = null;
     }
 
     @Transactional(readOnly = true)
@@ -93,13 +128,17 @@ public class PosCheckoutService {
     ) {
         String lastTen = normalizeIndianMobile(phone);
         Page<PosSale> sales;
+
         if (!"ADMIN".equalsIgnoreCase(role)) {
             var allowedLocations = locationAccessService.getAccessibleLocationIds(username, role);
-            sales = allowedLocations.isEmpty() ? Page.empty(pageable)
-                    : saleRepository.findCustomerHistoryByPhoneAndLocationIdIn(lastTen, allowedLocations, pageable);
+            sales = allowedLocations.isEmpty()
+                    ? Page.empty(pageable)
+                    : saleRepository.findCustomerHistoryByPhoneAndLocationIdIn(
+                            lastTen, allowedLocations, pageable);
         } else {
             sales = saleRepository.findCustomerHistoryByPhone(lastTen, pageable);
         }
+
         return sales.map(PosSaleResponse::from);
     }
 
@@ -112,29 +151,43 @@ public class PosCheckoutService {
     ) {
         PosSale sale = saleRepository.findById(saleId)
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
+
         locationAccessService.assertCanAccess(username, role, sale.getLocationId());
+
         PosSaleItem item = sale.getItems().stream()
                 .filter(candidate -> itemId.equals(candidate.getId()))
                 .findFirst()
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale item was not found"));
+
         if (item.getPrescriptionJson() == null || item.getPrescriptionJson().isBlank()) {
             throw new IllegalArgumentException("This sale item has no saved prescription.");
         }
+
         try {
             Map<String, Object> prescription = objectMapper.readValue(
                     item.getPrescriptionJson(), new TypeReference<Map<String, Object>>() {});
+
             if (!"image".equalsIgnoreCase(String.valueOf(prescription.get("mode")))) {
-                throw new IllegalArgumentException("This item has manually entered power details, not an uploaded file.");
+                throw new IllegalArgumentException(
+                        "This item has manually entered power details, not an uploaded file.");
             }
+
             String publicId = String.valueOf(prescription.getOrDefault("publicId", ""));
+
             if (!publicId.isBlank()) {
-                return Map.of("url", prescriptionStorage.createPrivateDownloadUrl(prescription), "expiresInSeconds", 300);
+                return Map.of(
+                        "url", prescriptionStorage.createPrivateDownloadUrl(prescription),
+                        "expiresInSeconds", 300);
             }
+
             String legacyUrl = String.valueOf(prescription.getOrDefault("imageUrl", ""));
+
             if (OrderService.isAllowedPrescriptionImageUrl(legacyUrl)) {
                 return Map.of("url", legacyUrl, "legacyPublicAsset", true);
             }
+
             throw new IllegalArgumentException("The saved prescription file is unavailable.");
+
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("The saved prescription could not be read.", exception);
         }
@@ -146,27 +199,43 @@ public class PosCheckoutService {
     }
 
     @Transactional(readOnly = true)
-    public Page<PosSaleResponse> getSales(Long locationId, Pageable pageable, String username, String role) {
+    public Page<PosSaleResponse> getSales(
+            Long locationId, Pageable pageable, String username, String role) {
         return getSales(locationId, null, null, pageable, username, role);
     }
 
     @Transactional(readOnly = true)
-    public Page<PosSaleResponse> getSales(Long locationId, LocalDateTime from, LocalDateTime to,
-            Pageable pageable, String username, String role) {
+    public Page<PosSaleResponse> getSales(
+            Long locationId,
+            LocalDateTime from,
+            LocalDateTime to,
+            Pageable pageable,
+            String username,
+            String role
+    ) {
         Page<PosSale> sales;
+
         if (locationId != null) {
             locationAccessService.assertCanAccess(username, role, locationId);
-            sales = from == null && to == null ? saleRepository.findByLocationId(locationId, pageable)
+            sales = from == null && to == null
+                    ? saleRepository.findByLocationId(locationId, pageable)
                     : saleRepository.findByLocationIdAndCreatedAtRange(locationId, from, to, pageable);
+
         } else if (!"ADMIN".equalsIgnoreCase(role)) {
             var allowedLocations = locationAccessService.getAccessibleLocationIds(username, role);
-            sales = allowedLocations.isEmpty() ? Page.empty(pageable)
-                    : from == null && to == null ? saleRepository.findByLocationIdIn(allowedLocations, pageable)
-                    : saleRepository.findByLocationIdInAndCreatedAtRange(allowedLocations, from, to, pageable);
+            sales = allowedLocations.isEmpty()
+                    ? Page.empty(pageable)
+                    : from == null && to == null
+                    ? saleRepository.findByLocationIdIn(allowedLocations, pageable)
+                    : saleRepository.findByLocationIdInAndCreatedAtRange(
+                            allowedLocations, from, to, pageable);
+
         } else {
-            sales = from == null && to == null ? saleRepository.findAll(pageable)
+            sales = from == null && to == null
+                    ? saleRepository.findAll(pageable)
                     : saleRepository.findAllByCreatedAtRange(from, to, pageable);
         }
+
         return sales.map(PosSaleResponse::from);
     }
 
@@ -179,15 +248,13 @@ public class PosCheckoutService {
     public PosSaleResponse getSale(Long saleId, String username, String role) {
         PosSale sale = saleRepository.findById(saleId)
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
+
         locationAccessService.assertCanAccess(username, role, sale.getLocationId());
         return PosSaleResponse.from(sale);
     }
 
     @Transactional
-    public PosSaleResponse checkout(
-            PosCheckoutRequest request,
-            String authenticatedUsername
-    ) {
+    public PosSaleResponse checkout(PosCheckoutRequest request, String authenticatedUsername) {
         return checkout(request, authenticatedUsername, "CASHIER");
     }
 
@@ -203,7 +270,6 @@ public class PosCheckoutService {
         if (authenticatedUsername == null || authenticatedUsername.isBlank()) {
             throw new IllegalArgumentException("Authenticated cashier is required");
         }
-
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new IllegalArgumentException("At least one sale item is required");
         }
@@ -222,82 +288,94 @@ public class PosCheckoutService {
                         || item.getVariantId() == null || item.getVariantId() <= 0
                         || item.getQuantity() == null || item.getQuantity() <= 0)) {
             throw new IllegalArgumentException(
-                    "Every sale item needs positive product, variant and quantity values"
-            );
+                    "Every sale item needs positive product, variant and quantity values");
         }
 
         String role = authenticatedRole == null
                 ? "" : authenticatedRole.trim().toUpperCase(Locale.ROOT);
+
         if (!Set.of("ADMIN", "MANAGER", "CASHIER").contains(role)) {
             throw new IllegalArgumentException("A valid POS staff role is required");
         }
+
         BigDecimal discount = money(request.getDiscountAmount(), "Discount");
+
         if (discount.compareTo(ZERO) < 0) {
             throw new IllegalArgumentException("Discount cannot be negative");
         }
         if (discount.compareTo(ZERO) > 0 && "CASHIER".equals(role)) {
-            throw new IllegalArgumentException("Only ADMIN or MANAGER staff may apply a sale discount");
+            throw new IllegalArgumentException(
+                    "Only ADMIN or MANAGER staff may apply a sale discount");
         }
 
-        locationAccessService.assertCanAccess(authenticatedUsername, role, request.getLocationId());
+        locationAccessService.assertCanAccess(
+                authenticatedUsername, role, request.getLocationId());
 
         String idempotencyKey = normalizeIdempotencyKey(request.getIdempotencyKey());
         String fingerprint = fingerprint(request, authenticatedUsername);
 
         var previousSale = saleRepository.findByIdempotencyKey(idempotencyKey);
+
         if (previousSale.isPresent()) {
             PosSale existing = previousSale.get();
+
             if (!fingerprint.equals(existing.getRequestFingerprint())) {
                 throw new IllegalArgumentException(
-                        "This idempotency key was already used with different checkout details"
-                );
+                        "This idempotency key was already used with different checkout details");
             }
+
             return PosSaleResponse.from(existing);
         }
 
         InventoryLocation location = locationRepository.findByIdForUpdate(request.getLocationId())
                 .orElseThrow(() -> new InventoryNotFoundException(
-                        "Inventory location was not found"
-                ));
+                        "Inventory location was not found"));
+
         if (!location.isActive()) {
             throw new IllegalArgumentException("Inventory location is inactive");
         }
 
-        // A sale must belong to the authenticated cashier's open shift at this location.
-        // The shift row remains locked until the sale and its cash ledger entries commit.
         PosShift shift = shiftService.requireOpenShift(
-                request.getShiftId(), location.getId(), authenticatedUsername
-        );
+                request.getShiftId(), location.getId(), authenticatedUsername);
 
-        // Recheck after acquiring the location lock. This closes the common
-        // same-location race where two retries both initially observed no sale.
         var saleAfterLock = saleRepository.findByIdempotencyKeyForUpdate(idempotencyKey);
+
         if (saleAfterLock.isPresent()) {
             PosSale existing = saleAfterLock.get();
+
             if (!fingerprint.equals(existing.getRequestFingerprint())) {
                 throw new IllegalArgumentException(
-                        "This idempotency key was already used with different checkout details"
-                );
+                        "This idempotency key was already used with different checkout details");
             }
+
             return PosSaleResponse.from(existing);
         }
 
         Admin cashier = adminRepository.findByUsername(authenticatedUsername)
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "Authenticated admin account was not found"
-                ));
+                        "Authenticated admin account was not found"));
 
         validateCustomer(request);
+
         PosSale sale = new PosSale();
         sale.setLocationId(location.getId());
         sale.setShiftId(shift.getId());
         sale.setCashierUsername(authenticatedUsername);
         sale.setCustomerName(trimToNull(request.getCustomerName()));
+
         String normalizedCustomerPhone = trimToNull(request.getCustomerPhone()) == null
                 ? null : normalizeIndianMobile(request.getCustomerPhone());
+
         sale.setCustomerPhone(normalizedCustomerPhone);
+
         sale.setCustomerId(normalizedCustomerPhone == null
                 ? null : customerIdentityService.getOrCreateCustomerId(normalizedCustomerPhone));
+
+        if (customerAccountService != null && normalizedCustomerPhone != null) {
+            sale.setCustomer(customerAccountService.findOrCreate(
+                    request.getCustomerName(), null, normalizedCustomerPhone));
+        }
+
         sale.setDiscountAmount(discount);
         sale.setIdempotencyKey(idempotencyKey);
         sale.setRequestFingerprint(fingerprint);
@@ -316,32 +394,31 @@ public class PosCheckoutService {
                     || itemRequest.getVariantId() == null
                     || itemRequest.getQuantity() == null
                     || itemRequest.getQuantity() <= 0) {
-                throw new IllegalArgumentException("Every sale item needs valid product, variant and quantity values");
+                throw new IllegalArgumentException(
+                        "Every sale item needs valid product, variant and quantity values");
             }
+
             if (!seenVariantIds.add(itemRequest.getVariantId())) {
                 throw new IllegalArgumentException(
-                        "A product variant can appear only once in a checkout"
-                );
+                        "A product variant can appear only once in a checkout");
             }
 
             Product product = productRepository.findByIdForUpdate(itemRequest.getProductId())
                     .orElseThrow(() -> new InventoryNotFoundException(
-                            "Product " + itemRequest.getProductId() + " was not found"
-                    ));
+                            "Product " + itemRequest.getProductId() + " was not found"));
+
             ProductVariant variant = variantRepository.findByIdForUpdate(itemRequest.getVariantId())
                     .orElseThrow(() -> new InventoryNotFoundException(
-                            "Product variant " + itemRequest.getVariantId() + " was not found"
-                    ));
+                            "Product variant " + itemRequest.getVariantId() + " was not found"));
 
             if (!variant.getProduct().getId().equals(product.getId())) {
                 throw new IllegalArgumentException(
-                        "The selected variant does not belong to the selected product"
-                );
+                        "The selected variant does not belong to the selected product");
             }
+
             if (!product.isActive() || !variant.isActive()) {
                 throw new IllegalArgumentException(
-                        "Inactive products or variants cannot be sold"
-                );
+                        "Inactive products or variants cannot be sold");
             }
 
             validateRequiredPrescription(product, itemRequest);
@@ -349,32 +426,63 @@ public class PosCheckoutService {
             BigDecimal framePrice = variant.getSellingPriceOverride() != null
                     ? variant.getSellingPriceOverride()
                     : product.getPrice();
+
             if (framePrice == null || framePrice.compareTo(ZERO) <= 0) {
                 throw new IllegalArgumentException(
-                        "Product has no valid selling price: " + product.getName()
-                );
+                        "Product has no valid selling price: " + product.getName());
             }
+
             BigDecimal coatingTotal = ZERO;
+
             if (itemRequest.getCoatings() != null) {
-                if (itemRequest.getCoatings().size() > 20) throw new IllegalArgumentException("A sale item can contain at most 20 coating entries.");
+                if (itemRequest.getCoatings().size() > 20) {
+                    throw new IllegalArgumentException(
+                            "A sale item can contain at most 20 coating entries.");
+                }
+
                 for (Map<String, Object> coating : itemRequest.getCoatings()) {
-                    if (coating == null) throw new IllegalArgumentException("Coating entries cannot be empty.");
-                    String type = coating.get("type") instanceof String value ? trimToNull(value) : null;
-                    String brand = coating.get("brand") instanceof String value ? trimToNull(value) : null;
-                    if (type == null || type.length() > 100 || brand == null || brand.length() > 100) throw new IllegalArgumentException("Each coating needs a type and lens brand (maximum 100 characters each).");
+                    if (coating == null) {
+                        throw new IllegalArgumentException("Coating entries cannot be empty.");
+                    }
+
+                    String type = coating.get("type") instanceof String value
+                            ? trimToNull(value) : null;
+                    String brand = coating.get("brand") instanceof String value
+                            ? trimToNull(value) : null;
+
+                    if (type == null || type.length() > 100
+                            || brand == null || brand.length() > 100) {
+                        throw new IllegalArgumentException(
+                                "Each coating needs a type and lens brand (maximum 100 characters each).");
+                    }
+
                     Object rawPrice = coating.get("price");
-                    if (rawPrice == null) throw new IllegalArgumentException("Each coating needs a price.");
+
+                    if (rawPrice == null) {
+                        throw new IllegalArgumentException("Each coating needs a price.");
+                    }
+
                     BigDecimal price;
-                    try { price = new BigDecimal(String.valueOf(rawPrice)); }
-                    catch (NumberFormatException ex) { throw new IllegalArgumentException("Coating price must be a valid amount."); }
-                    if (price.compareTo(ZERO) < 0 || price.scale() > 2 || price.precision() > 10) throw new IllegalArgumentException("Coating price must be non-negative and have at most two decimal places.");
+
+                    try {
+                        price = new BigDecimal(String.valueOf(rawPrice));
+                    } catch (NumberFormatException ex) {
+                        throw new IllegalArgumentException("Coating price must be a valid amount.");
+                    }
+
+                    if (price.compareTo(ZERO) < 0 || price.scale() > 2 || price.precision() > 10) {
+                        throw new IllegalArgumentException(
+                                "Coating price must be non-negative and have at most two decimal places.");
+                    }
+
                     coatingTotal = coatingTotal.add(price);
                 }
             }
+
             BigDecimal unitPrice = framePrice.add(coatingTotal).setScale(2);
             BigDecimal lineTotal = unitPrice.multiply(
-                    BigDecimal.valueOf(itemRequest.getQuantity())
-            ).setScale(2);
+                    BigDecimal.valueOf(itemRequest.getQuantity())).setScale(2);
+
             subtotal = subtotal.add(lineTotal);
 
             PosSaleItem saleItem = new PosSaleItem();
@@ -392,6 +500,7 @@ public class PosCheckoutService {
             saleItem.setPrescriptionJson(serializePosPrescription(itemRequest));
             saleItem.setUnitPrice(unitPrice);
             saleItem.setLineTotal(lineTotal);
+
             sale.getItems().add(saleItem);
         }
 
@@ -399,34 +508,69 @@ public class PosCheckoutService {
             throw new IllegalArgumentException("Discount cannot exceed the sale subtotal");
         }
 
-        BigDecimal walletPercent = request.getWalletCreditPercent() == null ? ZERO : request.getWalletCreditPercent();
+        BigDecimal walletPercent = request.getWalletCreditPercent() == null
+                ? ZERO : request.getWalletCreditPercent();
+
         BigDecimal walletRedeem = money(request.getWalletRedeemAmount(), "Wallet redemption");
-        if (walletPercent.compareTo(ZERO) < 0 || walletPercent.compareTo(new BigDecimal("100")) > 0) {
-            throw new IllegalArgumentException("Wallet credit percentage must be between 0 and 100.");
+
+        if (walletPercent.compareTo(ZERO) < 0
+                || walletPercent.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException(
+                    "Wallet credit percentage must be between 0 and 100.");
         }
-        if (walletRedeem.compareTo(ZERO) < 0) throw new IllegalArgumentException("Wallet redemption cannot be negative.");
+
+        if (walletRedeem.compareTo(ZERO) < 0) {
+            throw new IllegalArgumentException("Wallet redemption cannot be negative.");
+        }
+
         String customerKey = trimToNull(request.getCustomerPhone()) == null
                 ? null : normalizeIndianMobile(request.getCustomerPhone());
-        if ((walletPercent.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0) && customerKey == null) {
-            throw new IllegalArgumentException("A registered customer mobile number is required to earn or redeem wallet money.");
+
+        if ((walletPercent.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)
+                && customerKey == null) {
+            throw new IllegalArgumentException(
+                    "A registered customer mobile number is required to earn or redeem wallet money.");
         }
+
         BigDecimal walletBalance = ZERO;
-        if (customerKey != null && (walletPercent.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)) {
-            jdbcTemplate.update("INSERT INTO customer_wallet_accounts (customer_key, balance) VALUES (?, 0.00) ON DUPLICATE KEY UPDATE customer_key = VALUES(customer_key)", customerKey);
-            walletBalance = jdbcTemplate.queryForObject("SELECT balance FROM customer_wallet_accounts WHERE customer_key = ? FOR UPDATE", BigDecimal.class, customerKey);
+
+        if (customerKey != null
+                && (walletPercent.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)) {
+            jdbcTemplate.update(
+                    "INSERT INTO customer_wallet_accounts (customer_key, balance) VALUES (?, 0.00) "
+                            + "ON DUPLICATE KEY UPDATE customer_key = VALUES(customer_key)",
+                    customerKey);
+
+            walletBalance = jdbcTemplate.queryForObject(
+                    "SELECT balance FROM customer_wallet_accounts WHERE customer_key = ? FOR UPDATE",
+                    BigDecimal.class, customerKey);
         }
+
         if (walletRedeem.compareTo(walletBalance) > 0) {
-            throw new IllegalArgumentException("Wallet balance is insufficient. Available: " + walletBalance);
+            throw new IllegalArgumentException(
+                    "Wallet balance is insufficient. Available: " + walletBalance);
         }
-        BigDecimal walletEarned = subtotal.multiply(walletPercent).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+
+        BigDecimal walletEarned = subtotal.multiply(walletPercent)
+                .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+
         BigDecimal amountAfterDiscount = subtotal.subtract(discount).setScale(2);
-        if (walletRedeem.compareTo(amountAfterDiscount) > 0) throw new IllegalArgumentException("Wallet redemption cannot exceed the amount due after discount.");
+        if (walletRedeem.compareTo(amountAfterDiscount) > 0) {
+            throw new IllegalArgumentException(
+                    "Wallet redemption cannot exceed the amount due after discount.");
+        }
+
         BigDecimal grandTotal = amountAfterDiscount.subtract(walletRedeem).setScale(2);
-        if (grandTotal.compareTo(ZERO) < 0) throw new IllegalArgumentException("Sale total cannot be negative");
+
+        if (grandTotal.compareTo(ZERO) < 0) {
+            throw new IllegalArgumentException("Sale total cannot be negative");
+        }
 
         BigDecimal balanceDue = validateAndAttachPayments(request, sale, grandTotal);
+
         if (walletEarned.compareTo(ZERO) > 0 && balanceDue.compareTo(ZERO) > 0) {
-            throw new IllegalArgumentException("Wallet rewards can be credited only when the bill is fully paid.");
+            throw new IllegalArgumentException(
+                    "Wallet rewards can be credited only when the bill is fully paid.");
         }
 
         sale.setSubtotal(subtotal.setScale(2));
@@ -435,42 +579,58 @@ public class PosCheckoutService {
         sale.setWalletAmountEarned(walletEarned);
         sale.setWalletAmountRedeemed(walletRedeem);
 
-        // Allocate the business invoice series number in the same transaction as the sale.
-        // Unit tests and legacy standalone constructions may omit the optional allocator.
         if (invoiceNumberService != null) {
             sale.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
         }
 
-        // Flush first to obtain the immutable sale ID used by the stock movement audit trail.
         saleRepository.saveAndFlush(sale);
 
-        if (customerKey != null && (walletEarned.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)) {
-            BigDecimal nextWalletBalance = walletBalance.subtract(walletRedeem).add(walletEarned).setScale(2);
-            jdbcTemplate.update("UPDATE customer_wallet_accounts SET balance = ? WHERE customer_key = ?", nextWalletBalance, customerKey);
-            if (walletRedeem.compareTo(ZERO) > 0) jdbcTemplate.update(
-                    "INSERT INTO customer_wallet_transactions (customer_key, transaction_type, amount, reference_key, sale_id) VALUES (?, 'REDEEM', ?, ?, ?)",
-                    customerKey, walletRedeem, "POS-WALLET-REDEEM:" + idempotencyKey, sale.getId());
-            if (walletEarned.compareTo(ZERO) > 0) jdbcTemplate.update(
-                    "INSERT INTO customer_wallet_transactions (customer_key, transaction_type, amount, reference_key, sale_id) VALUES (?, 'EARN', ?, ?, ?)",
-                    customerKey, walletEarned, "POS-WALLET-EARN:" + idempotencyKey, sale.getId());
+        if (customerKey != null
+                && (walletEarned.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)) {
+            BigDecimal nextWalletBalance = walletBalance.subtract(walletRedeem)
+                    .add(walletEarned).setScale(2);
+
+            jdbcTemplate.update(
+                    "UPDATE customer_wallet_accounts SET balance = ? WHERE customer_key = ?",
+                    nextWalletBalance, customerKey);
+
+            if (walletRedeem.compareTo(ZERO) > 0) {
+                jdbcTemplate.update(
+                        "INSERT INTO customer_wallet_transactions "
+                                + "(customer_key, transaction_type, amount, reference_key, sale_id) "
+                                + "VALUES (?, 'REDEEM', ?, ?, ?)",
+                        customerKey, walletRedeem,
+                        "POS-WALLET-REDEEM:" + idempotencyKey, sale.getId());
+            }
+
+            if (walletEarned.compareTo(ZERO) > 0) {
+                jdbcTemplate.update(
+                        "INSERT INTO customer_wallet_transactions "
+                                + "(customer_key, transaction_type, amount, reference_key, sale_id) "
+                                + "VALUES (?, 'EARN', ?, ?, ?)",
+                        customerKey, walletEarned,
+                        "POS-WALLET-EARN:" + idempotencyKey, sale.getId());
+            }
         }
 
         int paymentIndex = 0;
+
         for (PosPayment payment : sale.getPayments()) {
-            if ("CASH".equals(payment.getPaymentMethod()) && payment.getAmount().compareTo(ZERO) > 0) {
+            if ("CASH".equals(payment.getPaymentMethod())
+                    && payment.getAmount().compareTo(ZERO) > 0) {
                 shiftService.recordCashSale(
                         shift,
                         payment.getAmount(),
                         "POS-CASH:" + idempotencyKey + ":" + paymentIndex,
                         authenticatedUsername,
-                        sale.getId()
-                );
+                        sale.getId());
             }
             paymentIndex++;
         }
 
         for (PosSaleItem item : sale.getItems()) {
             String movementKey = "POS:" + idempotencyKey + ":" + item.getVariantId();
+
             inventoryService.sellStockByAdmin(
                     location.getId(),
                     item.getVariantId(),
@@ -479,19 +639,12 @@ public class PosCheckoutService {
                     cashier.getId(),
                     "POS sale " + sale.getInvoiceNumber(),
                     "POS_SALE",
-                    sale.getId()
-            );
-            // Read the cost only after the inventory service has acquired the
-            // location/product/variant/balance locks and committed the movement
-            // in this transaction. This avoids stale pre-lock entity snapshots
-            // when online checkout and POS race for the same final unit.
+                    sale.getId());
+
             item.setUnitCostSnapshot(
-                    inventoryService.getAverageUnitCost(location.getId(), item.getVariantId())
-            );
+                    inventoryService.getAverageUnitCost(location.getId(), item.getVariantId()));
         }
 
-        // Enqueue the WhatsApp bill in the successful, read-write POS checkout transaction.
-        // Never write to the outbox from getSale(), which is a read-only endpoint.
         if (whatsAppBillService != null) {
             whatsAppBillService.enqueueForSale(sale.getId(), sale.getCustomerPhone());
         }
@@ -502,6 +655,7 @@ public class PosCheckoutService {
     private void validateRequiredPrescription(Product product, PosSaleItemRequest item) {
         String category = product.getCategory() == null
                 ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
+
         Map<String, Object> prescription = item.getPrescription();
 
         if (category.contains("contact lens")) {
@@ -510,21 +664,26 @@ public class PosCheckoutService {
                     || !"contact".equalsIgnoreCase(String.valueOf(prescription.get("mode")))
                     || !"Contact Lens".equalsIgnoreCase(trimToNull(item.getPrescriptionType()))) {
                 throw new IllegalArgumentException(
-                        "Contact lens sales require a complete contact-lens prescription."
-                );
+                        "Contact lens sales require a complete contact-lens prescription.");
             }
-            Map<?, ?> right = prescription.get("right") instanceof Map<?, ?> rightValue ? rightValue : null;
-            Map<?, ?> left = prescription.get("left") instanceof Map<?, ?> leftValue ? leftValue : null;
+
+            Map<?, ?> right = prescription.get("right") instanceof Map<?, ?> rightValue
+                    ? rightValue : null;
+            Map<?, ?> left = prescription.get("left") instanceof Map<?, ?> leftValue
+                    ? leftValue : null;
+
             if (right == null && left == null) {
-                throw new IllegalArgumentException("Select at least one eye for the contact lens prescription.");
+                throw new IllegalArgumentException(
+                        "Select at least one eye for the contact lens prescription.");
             }
+
             int totalBoxes = 0;
             totalBoxes += validateContactEye(right, "right");
             totalBoxes += validateContactEye(left, "left");
+
             if (totalBoxes != item.getQuantity()) {
                 throw new IllegalArgumentException(
-                        "Contact lens sale quantity must equal the total number of prescribed boxes."
-                );
+                        "Contact lens sale quantity must equal the total number of prescribed boxes.");
             }
             return;
         }
@@ -534,38 +693,52 @@ public class PosCheckoutService {
         }
 
         String type = trimToNull(item.getPrescriptionType());
+
         if (type == null) {
-            throw new IllegalArgumentException("Select Frame Only or a prescription type for this eyeglass item.");
+            throw new IllegalArgumentException(
+                    "Select Frame Only or a prescription type for this eyeglass item.");
         }
+
         if ("Frame Only".equalsIgnoreCase(type)) {
             if (prescription != null && !prescription.isEmpty()) {
-                throw new IllegalArgumentException("Frame Only items cannot include prescription power details.");
+                throw new IllegalArgumentException(
+                        "Frame Only items cannot include prescription power details.");
             }
             return;
         }
+
         if (!Set.of("Single Vision", "Progressive", "Bifocal").contains(type)) {
             throw new IllegalArgumentException("Select a supported eyeglass prescription type.");
         }
+
         if (prescription == null || prescription.isEmpty()) {
-            throw new IllegalArgumentException("Eyeglass sales require saved manual or uploaded prescription details.");
+            throw new IllegalArgumentException(
+                    "Eyeglass sales require saved manual or uploaded prescription details.");
         }
+
         if (!Boolean.TRUE.equals(prescription.get("confirmedByCashier"))) {
-            throw new IllegalArgumentException("Confirm the eyeglass prescription details before completing checkout.");
+            throw new IllegalArgumentException(
+                    "Confirm the eyeglass prescription details before completing checkout.");
         }
 
         String mode = String.valueOf(prescription.getOrDefault("mode", "manual"))
                 .trim().toLowerCase(Locale.ROOT);
+
         if ("image".equals(mode)) {
-            return; // The signed upload is verified separately before it is stored.
+            return;
         }
+
         if (!"manual".equals(mode)) {
-            throw new IllegalArgumentException("Eyeglass prescription mode must be manual or image.");
+            throw new IllegalArgumentException(
+                    "Eyeglass prescription mode must be manual or image.");
         }
 
         boolean sameForBothEyes = Boolean.TRUE.equals(prescription.get("sameForBothEyes"));
         boolean hasCylinder = Boolean.TRUE.equals(prescription.get("hasCylinder"));
         boolean needsAddition = Boolean.TRUE.equals(prescription.get("needsAddition"));
+
         validateManualEye(prescription.get("right"), "right", hasCylinder, needsAddition);
+
         if (!sameForBothEyes) {
             validateManualEye(prescription.get("left"), "left", hasCylinder, needsAddition);
         }
@@ -573,35 +746,47 @@ public class PosCheckoutService {
 
     private int validateContactEye(Map<?, ?> eye, String label) {
         if (eye == null) return 0;
+
         if (prescriptionText(eye.get("sph")) == null) {
-            throw new IllegalArgumentException("Select SPH for the " + label + " contact lens eye.");
+            throw new IllegalArgumentException(
+                    "Select SPH for the " + label + " contact lens eye.");
         }
-        int boxes = positiveInteger(eye.get("boxes"), "Contact lens boxes for the " + label + " eye");
+
+        int boxes = positiveInteger(
+                eye.get("boxes"), "Contact lens boxes for the " + label + " eye");
+
         if (boxes > 6) {
-            throw new IllegalArgumentException("Contact lens boxes per eye cannot exceed six.");
+            throw new IllegalArgumentException(
+                    "Contact lens boxes per eye cannot exceed six.");
         }
+
         String cylinder = prescriptionText(eye.get("cyl"));
         String axis = prescriptionText(eye.get("axis"));
+
         if ((cylinder == null) != (axis == null)) {
-            throw new IllegalArgumentException("Select both CYL and Axis, or leave both empty, for the " + label + " eye.");
+            throw new IllegalArgumentException(
+                    "Select both CYL and Axis, or leave both empty, for the " + label + " eye.");
         }
+
         if (axis != null) validateAxis(axis, label);
+
         return boxes;
     }
 
     private void validateManualEye(
-            Object rawEye, String label, boolean hasCylinder, boolean needsAddition
-    ) {
+            Object rawEye, String label, boolean hasCylinder, boolean needsAddition) {
         if (!(rawEye instanceof Map<?, ?> eye)
                 || prescriptionText(eye.get("sph")) == null) {
             throw new IllegalArgumentException("Select SPH for the " + label + " eye.");
         }
+
         if (hasCylinder) {
             if (prescriptionText(eye.get("cyl")) == null) {
                 throw new IllegalArgumentException("Select CYL for the " + label + " eye.");
             }
             validateAxis(eye.get("axis"), label);
         }
+
         if (needsAddition && prescriptionText(eye.get("add")) == null) {
             throw new IllegalArgumentException("Select ADD for the " + label + " eye.");
         }
@@ -613,15 +798,19 @@ public class PosCheckoutService {
 
     private void validateAxis(Object rawAxis, String label) {
         int axis;
+
         try {
             String value = String.valueOf(rawAxis);
             if (!value.matches("\\d+")) throw new NumberFormatException();
             axis = Integer.parseInt(value);
         } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException("Enter a whole-number Axis from 0 to 180 for the " + label + " eye.");
+            throw new IllegalArgumentException(
+                    "Enter a whole-number Axis from 0 to 180 for the " + label + " eye.");
         }
+
         if (axis < 0 || axis > 180) {
-            throw new IllegalArgumentException("Axis must be between 0 and 180 for the " + label + " eye.");
+            throw new IllegalArgumentException(
+                    "Axis must be between 0 and 180 for the " + label + " eye.");
         }
     }
 
@@ -638,62 +827,96 @@ public class PosCheckoutService {
     private String serializePosPrescription(PosSaleItemRequest itemRequest) {
         Map<String, Object> prescription = itemRequest.getPrescription();
         List<Map<String, Object>> coatings = itemRequest.getCoatings();
-        if ((prescription == null || prescription.isEmpty()) && (coatings == null || coatings.isEmpty())) return null;
+
+        if ((prescription == null || prescription.isEmpty())
+                && (coatings == null || coatings.isEmpty())) {
+            return null;
+        }
 
         OrderService.validatePrescriptionPayload(prescription);
-        String mode = prescription == null ? "none" : String.valueOf(prescription.getOrDefault("mode", "manual"))
-                .trim().toLowerCase(Locale.ROOT);
+
+        String mode = prescription == null
+                ? "none"
+                : String.valueOf(prescription.getOrDefault("mode", "manual"))
+                        .trim().toLowerCase(Locale.ROOT);
+
         Map<String, Object> saved = new LinkedHashMap<>();
+
         if (coatings != null && !coatings.isEmpty()) {
             List<Map<String, Object>> safeCoatings = coatings.stream().map(coating -> {
                 Map<String, Object> safe = new LinkedHashMap<>();
                 safe.put("type", trimToNull(String.valueOf(coating.get("type"))));
                 safe.put("brand", trimToNull(String.valueOf(coating.get("brand"))));
-                safe.put("price", new BigDecimal(String.valueOf(coating.get("price"))).setScale(2));
+                safe.put("price", new BigDecimal(
+                        String.valueOf(coating.get("price"))).setScale(2));
                 return safe;
             }).toList();
+
             saved.put("coatings", safeCoatings);
         }
+
         if (prescription == null || prescription.isEmpty()) {
             saved.put("mode", "none");
+
         } else if ("image".equals(mode)) {
             if (!prescriptionStorage.verifyUploadedAsset(prescription)) {
-                throw new IllegalArgumentException("The uploaded prescription could not be verified.");
+                throw new IllegalArgumentException(
+                        "The uploaded prescription could not be verified.");
             }
-            for (String key : Set.of("mode", "publicId", "resourceType", "format", "version",
-                    "signature", "assetProof", "confirmedByCashier")) {
+
+            for (String key : Set.of("mode", "publicId", "resourceType", "format",
+                    "version", "signature", "assetProof", "confirmedByCashier")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
+
             String fileName = trimToNull(itemRequest.getPrescriptionFileName());
-            if (fileName == null) fileName = trimToNull(String.valueOf(prescription.getOrDefault("imageName", "")));
+
+            if (fileName == null) {
+                fileName = trimToNull(
+                        String.valueOf(prescription.getOrDefault("imageName", "")));
+            }
+
             if (fileName != null && fileName.length() > 255) {
                 throw new IllegalArgumentException("Prescription file name is too long.");
             }
+
             saved.put("imageName", fileName == null ? "Prescription upload" : fileName);
+
         } else if ("contact".equals(mode)) {
             if (!"contact".equalsIgnoreCase(itemRequest.getLensKind())) {
-                throw new IllegalArgumentException("Contact lens powers must use the contact prescription format.");
+                throw new IllegalArgumentException(
+                        "Contact lens powers must use the contact prescription format.");
             }
+
             saved.put("mode", "contact");
             saved.put("right", prescription.get("right"));
             saved.put("left", prescription.get("left"));
+
         } else if ("manual".equals(mode)) {
             if ("contact".equalsIgnoreCase(itemRequest.getLensKind())) {
-                throw new IllegalArgumentException("Contact lens powers must use the contact prescription format.");
+                throw new IllegalArgumentException(
+                        "Contact lens powers must use the contact prescription format.");
             }
-            for (String key : Set.of("mode", "sameForBothEyes", "hasCylinder", "needsAddition", "confirmedByCashier", "right", "left")) {
+
+            for (String key : Set.of("mode", "sameForBothEyes", "hasCylinder",
+                    "needsAddition", "confirmedByCashier", "right", "left")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
+
         } else if (!"none".equals(mode)) {
-            throw new IllegalArgumentException("Prescription mode must be manual, contact or image.");
+            throw new IllegalArgumentException(
+                    "Prescription mode must be manual, contact or image.");
         }
 
         try {
             String json = objectMapper.writeValueAsString(saved);
+
             if (json.length() > 8192) {
                 throw new IllegalArgumentException("Prescription details are too large.");
             }
+
             return json;
+
         } catch (JsonProcessingException exception) {
             throw new IllegalArgumentException("Prescription details are invalid.", exception);
         }
@@ -709,8 +932,10 @@ public class PosCheckoutService {
 
         List<PosPaymentRequest> paymentRequests = request.getPayments() == null
                 ? List.of() : request.getPayments();
+
         if (paymentRequests.isEmpty() && grandTotal.compareTo(ZERO) > 0) {
-            throw new IllegalArgumentException("At least one payment is required unless the wallet covers the full bill.");
+            throw new IllegalArgumentException(
+                    "At least one payment is required unless the wallet covers the full bill.");
         }
 
         for (PosPaymentRequest paymentRequest : paymentRequests) {
@@ -718,53 +943,59 @@ public class PosCheckoutService {
                 throw new IllegalArgumentException("Every payment needs a payment method");
             }
 
-            String method = paymentRequest.getPaymentMethod()
-                    .trim().toUpperCase(Locale.ROOT);
+            String method = paymentRequest.getPaymentMethod().trim().toUpperCase(Locale.ROOT);
+
             if (!PAYMENT_METHODS.contains(method)) {
                 throw new IllegalArgumentException(
-                        "Payment method must be CASH, UPI or CARD. Use multiple payment rows for split payments."
-                );
+                        "Payment method must be CASH, UPI or CARD. Use multiple payment rows for split payments.");
             }
+
             if (!seenPaymentMethods.add(method)) {
                 throw new IllegalArgumentException(
-                        "Each payment method can appear only once in a split payment"
-                );
+                        "Each payment method can appear only once in a split payment");
             }
 
             BigDecimal amount = money(paymentRequest.getAmount(), "Payment amount");
+
             if (amount.compareTo(ZERO) < 0) {
                 throw new IllegalArgumentException("Payment amount cannot be negative");
             }
+
             if (amount.compareTo(ZERO) == 0 && grandTotal.compareTo(ZERO) > 0) {
-                throw new IllegalArgumentException("Payment amount must be greater than zero unless the wallet covers the full bill.");
+                throw new IllegalArgumentException(
+                        "Payment amount must be greater than zero unless the wallet covers the full bill.");
             }
 
             BigDecimal tendered = paymentRequest.getTenderedAmount();
             BigDecimal change = ZERO;
+
             if ("CASH".equals(method)) {
                 if (tendered == null || tendered.compareTo(amount) < 0) {
                     throw new IllegalArgumentException(
-                            "Cash tendered must be greater than or equal to the cash payment amount"
-                    );
+                            "Cash tendered must be greater than or equal to the cash payment amount");
                 }
+
                 tendered = money(tendered, "Cash tendered");
                 change = tendered.subtract(amount).setScale(2);
+
             } else if (tendered != null) {
                 throw new IllegalArgumentException(
-                        "Tendered amount is only supported for cash payments"
-                );
+                        "Tendered amount is only supported for cash payments");
             }
 
             String reference = trimToNull(paymentRequest.getTransactionReference());
-            if (amount.compareTo(ZERO) > 0 && !"CASH".equals(method) && (reference == null || reference.isBlank())) {
-                throw new IllegalArgumentException("A transaction reference is required for UPI and card payments");
-            }
-            if (reference != null && reference.length() > 150) {
-                throw new IllegalArgumentException("Payment reference cannot exceed 150 characters");
+
+            if (amount.compareTo(ZERO) > 0 && !"CASH".equals(method)
+                    && (reference == null || reference.isBlank())) {
+                throw new IllegalArgumentException(
+                        "A transaction reference is required for UPI and card payments");
             }
 
-            // A fully wallet-funded bill has no cash/card/UPI tender. Accept a zero
-            // placeholder from older clients, but never persist a zero payment row.
+            if (reference != null && reference.length() > 150) {
+                throw new IllegalArgumentException(
+                        "Payment reference cannot exceed 150 characters");
+            }
+
             if (amount.compareTo(ZERO) == 0 && grandTotal.compareTo(ZERO) == 0) {
                 continue;
             }
@@ -776,35 +1007,43 @@ public class PosCheckoutService {
             payment.setTenderedAmount(tendered);
             payment.setChangeAmount(change);
             payment.setTransactionReference(reference);
-            sale.getPayments().add(payment);
 
+            sale.getPayments().add(payment);
             paymentTotal = paymentTotal.add(amount);
         }
 
         if (paymentTotal.compareTo(grandTotal) > 0) {
-            throw new IllegalArgumentException("Payment amounts cannot exceed the sale total");
+            throw new IllegalArgumentException(
+                    "Payment amounts cannot exceed the sale total");
         }
+
         BigDecimal balanceDue = grandTotal.subtract(paymentTotal).setScale(2);
+
         if (balanceDue.compareTo(ZERO) > 0) {
             if (trimToNull(request.getCustomerPhone()) == null) {
                 throw new IllegalArgumentException(
-                        "Enter a valid customer mobile number to record an unpaid balance."
-                );
+                        "Enter a valid customer mobile number to record an unpaid balance.");
             }
+
             normalizeIndianMobile(request.getCustomerPhone());
         }
+
         return balanceDue;
     }
 
     private void validateCustomer(PosCheckoutRequest request) {
         String name = trimToNull(request.getCustomerName());
         String phone = trimToNull(request.getCustomerPhone());
+
         if (name != null && name.length() > 150) {
             throw new IllegalArgumentException("Customer name cannot exceed 150 characters");
         }
+
         if ((name == null) != (phone == null)) {
-            throw new IllegalArgumentException("Enter both customer name and mobile number, or leave both blank for a walk-in sale.");
+            throw new IllegalArgumentException(
+                    "Enter both customer name and mobile number, or leave both blank for a walk-in sale.");
         }
+
         if (phone != null) {
             normalizeIndianMobile(phone);
         }
@@ -812,32 +1051,42 @@ public class PosCheckoutService {
 
     private String normalizeIndianMobile(String phone) {
         String value = phone == null ? "" : phone.trim();
+
         if (value.isEmpty() || !value.matches("[+0-9()\\s-]+")) {
-            throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
+            throw new IllegalArgumentException(
+                    "Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
         }
+
         String digits = value.replaceAll("[^0-9]", "");
+
         if (digits.length() == 10) return digits;
-        if (digits.length() == 12 && digits.startsWith("91")) return digits.substring(2);
-        throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            return digits.substring(2);
+        }
+
+        throw new IllegalArgumentException(
+                "Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
     }
 
     private BigDecimal money(BigDecimal value, String field) {
         if (value == null) {
             throw new IllegalArgumentException(field + " is required");
         }
+
         try {
             return value.setScale(2, java.math.RoundingMode.UNNECESSARY);
         } catch (ArithmeticException exception) {
-            throw new IllegalArgumentException(field + " can have at most 2 decimal places");
+            throw new IllegalArgumentException(
+                    field + " can have at most 2 decimal places");
         }
     }
 
     private String normalizeIdempotencyKey(String key) {
         if (key == null || key.isBlank() || key.trim().length() > 100) {
             throw new IllegalArgumentException(
-                    "A checkout idempotency key of 1 to 100 characters is required"
-            );
+                    "A checkout idempotency key of 1 to 100 characters is required");
         }
+
         return key.trim();
     }
 
@@ -860,7 +1109,8 @@ public class PosCheckoutService {
                     ))
                     .toList();
 
-            var payments = (request.getPayments() == null ? List.<PosPaymentRequest>of() : request.getPayments()).stream()
+            var payments = (request.getPayments() == null
+                    ? List.<PosPaymentRequest>of() : request.getPayments()).stream()
                     .map(payment -> new CheckoutFingerprintPayment(
                             payment.getPaymentMethod() == null
                                     ? null
@@ -895,32 +1145,44 @@ public class PosCheckoutService {
 
             byte[] bytes = objectMapper.writeValueAsBytes(canonicalRequest);
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+
             return HexFormat.of().formatHex(digest);
+
         } catch (JsonProcessingException | java.security.NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("Unable to fingerprint POS checkout request", exception);
+            throw new IllegalStateException(
+                    "Unable to fingerprint POS checkout request", exception);
         }
     }
 
     private String fingerprintPrescription(Map<String, Object> prescription) {
         if (prescription == null || prescription.isEmpty()) return null;
+
         try {
-            return objectMapper.writeValueAsString(canonicalizePrescriptionValue(prescription));
+            return objectMapper.writeValueAsString(
+                    canonicalizePrescriptionValue(prescription));
         } catch (JsonProcessingException exception) {
-            throw new IllegalArgumentException("Prescription details cannot be fingerprinted.", exception);
+            throw new IllegalArgumentException(
+                    "Prescription details cannot be fingerprinted.", exception);
         }
     }
 
     private Object canonicalizePrescriptionValue(Object value) {
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> sorted = new TreeMap<>();
+
             for (Map.Entry<?, ?> entry : map.entrySet()) {
-                sorted.put(String.valueOf(entry.getKey()), canonicalizePrescriptionValue(entry.getValue()));
+                sorted.put(
+                        String.valueOf(entry.getKey()),
+                        canonicalizePrescriptionValue(entry.getValue()));
             }
+
             return sorted;
         }
+
         if (value instanceof List<?> list) {
             return list.stream().map(this::canonicalizePrescriptionValue).toList();
         }
+
         return value;
     }
 
@@ -928,10 +1190,13 @@ public class PosCheckoutService {
         if (coatings == null || coatings.isEmpty()) {
             return null;
         }
+
         try {
-            return objectMapper.writeValueAsString(canonicalizePrescriptionValue(coatings));
+            return objectMapper.writeValueAsString(
+                    canonicalizePrescriptionValue(coatings));
         } catch (JsonProcessingException exception) {
-            throw new IllegalArgumentException("Coating details cannot be fingerprinted.", exception);
+            throw new IllegalArgumentException(
+                    "Coating details cannot be fingerprinted.", exception);
         }
     }
 
@@ -980,7 +1245,8 @@ public class PosCheckoutService {
         try {
             return objectMapper.writeValueAsString(variant.getAttributes());
         } catch (JsonProcessingException exception) {
-            throw new IllegalStateException("Unable to snapshot product variant attributes", exception);
+            throw new IllegalStateException(
+                    "Unable to snapshot product variant attributes", exception);
         }
     }
 
@@ -988,6 +1254,7 @@ public class PosCheckoutService {
         if (value == null || value.isBlank()) {
             return null;
         }
+
         return value.trim();
     }
 }
