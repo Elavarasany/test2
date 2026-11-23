@@ -66,6 +66,23 @@ public class PosCheckoutService {
     @Autowired(required = false)
     private PosInvoiceNumberService invoiceNumberService;
 
+    // Compatibility constructor for callers that provide location access
+    // but do not use prescription storage or customer account linking.
+    public PosCheckoutService(
+            PosSaleRepository saleRepository,
+            ProductRepository productRepository,
+            ProductVariantRepository variantRepository,
+            InventoryLocationRepository locationRepository,
+            AdminRepository adminRepository,
+            InventoryService inventoryService,
+            PosShiftService shiftService,
+            ObjectMapper objectMapper,
+            AdminLocationAccessService locationAccessService
+    ) {
+        this(saleRepository, productRepository, variantRepository, locationRepository,
+                adminRepository, inventoryService, shiftService, objectMapper, locationAccessService, null);
+    }
+
     @Autowired
     public PosCheckoutService(
             PosSaleRepository saleRepository,
