@@ -41,6 +41,10 @@ public class PosSale {
     @Column(name = "customer_phone", length = 30)
     private String customerPhone;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "customer_id")
+    private Customer customer;
+
     @Column(name = "location_id", nullable = false)
     private Long locationId;
 
@@ -108,6 +112,8 @@ public class PosSale {
     public void setCustomerName(String customerName) { this.customerName = customerName; }
     public String getCustomerPhone() { return customerPhone; }
     public void setCustomerPhone(String customerPhone) { this.customerPhone = customerPhone; }
+    public Customer getCustomer() { return customer; }
+    public void setCustomer(Customer customer) { this.customer = customer; }
     public Long getLocationId() { return locationId; }
     public void setLocationId(Long locationId) { this.locationId = locationId; }
     public Long getShiftId() { return shiftId; }
