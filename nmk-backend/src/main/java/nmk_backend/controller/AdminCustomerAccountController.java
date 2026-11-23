@@ -46,7 +46,7 @@ public class AdminCustomerAccountController {
         Page<Customer> result = term.isEmpty()
                 ? customers.findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt")))
                 : customers.findAllByNameContainingIgnoreCaseOrMobileNumberContainingIgnoreCaseOrEmailContainingIgnoreCase(
-                    term, term, term, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt")));
+                    term, term, term, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt"))));
         return ResponseEntity.ok(result.map(this::summary));
     }
 
