@@ -24,6 +24,10 @@ public class Order {
     @Column(name = "whatsapp_opt_in", nullable = false)
     private boolean whatsappOptIn = false;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "customer_id")
+    private Customer customer;
+
     @Column(length = 1000)
     private String address;
 
@@ -139,8 +143,21 @@ public class Order {
         this.phone = phone;
     }
 
-    public boolean isWhatsappOptIn() { return whatsappOptIn; }
-    public void setWhatsappOptIn(boolean value) { this.whatsappOptIn = value; }
+    public boolean isWhatsappOptIn() {
+        return whatsappOptIn;
+    }
+
+    public void setWhatsappOptIn(boolean value) {
+        this.whatsappOptIn = value;
+    }
+
+    public Customer getCustomer() {
+        return customer;
+    }
+
+    public void setCustomer(Customer customer) {
+        this.customer = customer;
+    }
     public String getAddress() {
         return address;
     }
