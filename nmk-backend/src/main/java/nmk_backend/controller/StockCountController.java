@@ -9,6 +9,7 @@ import nmk_backend.service.AdminLocationAccessService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -29,28 +30,7 @@ public class StockCountController {
         this.stockCountService = stockCountService;
         this.authorizationService = authorizationService;
         this.locationAccessService = locationAccessService;
-        private ResponseEntity<?> locationAccessFailure(Authentication authentication, Long locationId) {
-        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", "Staff authentication is required"));
-        }
-        String role = authentication.getAuthorities().stream()
-                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
-                .filter(authority -> authority.startsWith("ROLE_"))
-                .map(authority -> authority.substring(5))
-                .findFirst().orElse("CASHIER");
-        try {
-            locationAccessService.assertCanAccess(authentication.getName(), role, locationId);
-            return null;
-        } catch (IllegalArgumentException exception) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
-                    "message", exception.getMessage() == null
-                            ? "You are not assigned to this inventory location"
-                            : exception.getMessage()
-            ));
-        }
     }
-}
 
     @GetMapping("/current")
     public ResponseEntity<?> getCurrent(
@@ -170,6 +150,28 @@ public class StockCountController {
             return ResponseEntity.ok(stockCountService.cancel(sessionId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
             return ResponseEntity.badRequest().body(Map.of("message", exception.getMessage()));
+        }
+    }
+
+    private ResponseEntity<?> locationAccessFailure(Authentication authentication, Long locationId) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Staff authentication is required"));
+        }
+        String role = authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .filter(authority -> authority.startsWith("ROLE_"))
+                .map(authority -> authority.substring(5))
+                .findFirst().orElse("CASHIER");
+        try {
+            locationAccessService.assertCanAccess(authentication.getName(), role, locationId);
+            return null;
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "message", exception.getMessage() == null
+                            ? "You are not assigned to this inventory location"
+                            : exception.getMessage()
+            ));
         }
     }
 }
