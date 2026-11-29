@@ -1,5 +1,6 @@
 package nmk_backend.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +30,8 @@ import java.util.Comparator;
 import java.util.Set;
 import java.util.Map;
 import java.util.LinkedHashMap;
+import java.util.TreeMap;
+import java.util.List;
 
 @Service
 public class PosCheckoutService {
@@ -606,7 +609,13 @@ public class PosCheckoutService {
                     .map(item -> new CheckoutFingerprintItem(
                             item.getProductId(),
                             item.getVariantId(),
-                            item.getQuantity()
+                            item.getQuantity(),
+                            trimToNull(item.getPrescriptionType()),
+                            trimToNull(item.getLensType()),
+                            item.getPhotochromic(),
+                            trimToNull(item.getLensKind()),
+                            trimToNull(item.getPrescriptionFileName()),
+                            fingerprintPrescription(item.getPrescription())
                     ))
                     .toList();
 
@@ -649,6 +658,29 @@ public class PosCheckoutService {
         }
     }
 
+    private String fingerprintPrescription(Map<String, Object> prescription) {
+        if (prescription == null || prescription.isEmpty()) return null;
+        try {
+            return objectMapper.writeValueAsString(canonicalizePrescriptionValue(prescription));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalArgumentException("Prescription details cannot be fingerprinted.", exception);
+        }
+    }
+
+    private Object canonicalizePrescriptionValue(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> sorted = new TreeMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                sorted.put(String.valueOf(entry.getKey()), canonicalizePrescriptionValue(entry.getValue()));
+            }
+            return sorted;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream().map(this::canonicalizePrescriptionValue).toList();
+        }
+        return value;
+    }
+
     private BigDecimal canonicalAmount(BigDecimal value) {
         return value == null ? null : value.stripTrailingZeros();
     }
@@ -665,10 +697,17 @@ public class PosCheckoutService {
     ) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private record CheckoutFingerprintItem(
             Long productId,
             Long variantId,
-            Integer quantity
+            Integer quantity,
+            String prescriptionType,
+            String lensType,
+            Boolean photochromic,
+            String lensKind,
+            String prescriptionFileName,
+            String prescriptionJson
     ) {
     }
 

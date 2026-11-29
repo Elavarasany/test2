@@ -211,6 +211,45 @@ class PosCheckoutServiceTest {
     }
 
     @Test
+    void reusingIdempotencyKeyWithDifferentPrescriptionIsRejected() {
+        PosCheckoutRequest original = validRequest();
+        PosSaleItemRequest originalItem = original.getItems().get(0);
+        originalItem.setPrescriptionType("Single Vision");
+        originalItem.setLensKind("eyeglasses");
+        originalItem.setPrescription(Map.of(
+                "mode", "manual",
+                "right", Map.of("sph", "-1.00", "cyl", "", "axis", "", "add", ""),
+                "left", Map.of("sph", "-1.00", "cyl", "", "axis", "", "add", "")
+        ));
+        String originalFingerprint = ReflectionTestUtils.invokeMethod(
+                service, "fingerprint", original, "admin"
+        );
+
+        PosSale existing = new PosSale();
+        existing.setIdempotencyKey("key-1");
+        existing.setRequestFingerprint(originalFingerprint);
+        when(saleRepository.findByIdempotencyKey("key-1")).thenReturn(Optional.of(existing));
+
+        PosCheckoutRequest changed = validRequest();
+        PosSaleItemRequest changedItem = changed.getItems().get(0);
+        changedItem.setPrescriptionType("Single Vision");
+        changedItem.setLensKind("eyeglasses");
+        changedItem.setPrescription(Map.of(
+                "mode", "manual",
+                "right", Map.of("sph", "-2.00", "cyl", "", "axis", "", "add", ""),
+                "left", Map.of("sph", "-2.00", "cyl", "", "axis", "", "add", "")
+        ));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.checkout(changed, "admin")
+        );
+
+        assertTrue(exception.getMessage().contains("different checkout details"));
+        verifyNoInteractions(inventoryService);
+    }
+
+    @Test
     void reusingIdempotencyKeyWithDifferentShiftIsRejected() {
         PosCheckoutRequest originalRequest = validRequest();
         String originalFingerprint = ReflectionTestUtils.invokeMethod(
