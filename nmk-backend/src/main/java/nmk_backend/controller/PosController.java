@@ -4,6 +4,9 @@ import nmk_backend.dto.PosCheckoutRequest;
 import nmk_backend.dto.PosSaleResponse;
 import nmk_backend.dto.PosCatalogResponse;
 import nmk_backend.dto.PosLocationResponse;
+import nmk_backend.dto.PosCustomerOrderHistoryResponse;
+import nmk_backend.entity.Order;
+import nmk_backend.repository.OrderRepository;
 import nmk_backend.service.PosCatalogService;
 import nmk_backend.service.PosCheckoutService;
 import jakarta.validation.Valid;
@@ -15,7 +18,13 @@ import org.springframework.web.bind.annotation.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Sort;
 
 import java.util.Map;
@@ -28,13 +37,24 @@ public class PosController {
 
     private final PosCheckoutService checkoutService;
     private final PosCatalogService catalogService;
+    private final OrderRepository orderRepository;
 
     public PosController(
             PosCheckoutService checkoutService,
             PosCatalogService catalogService
     ) {
+        this(checkoutService, catalogService, null);
+    }
+
+    @Autowired
+    public PosController(
+            PosCheckoutService checkoutService,
+            PosCatalogService catalogService,
+            OrderRepository orderRepository
+    ) {
         this.checkoutService = checkoutService;
         this.catalogService = catalogService;
+        this.orderRepository = orderRepository;
     }
 
     @GetMapping("/locations")
@@ -95,6 +115,40 @@ public class PosController {
         return ResponseEntity.ok(checkoutService.getCustomerSales(
                 phone, pageable, authentication.getName(), authenticatedRole(authentication)
         ));
+    }
+
+    @GetMapping("/customers/online-history")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> getOnlineCustomerHistory(
+            @RequestParam String phone,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size
+    ) {
+        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
+        if (page < 0 || size < 1 || size > 100 || digits.length() < 10 || digits.length() > 15) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Enter a valid customer phone number."));
+        }
+        if (orderRepository == null) {
+            throw new IllegalStateException("Online customer history is unavailable.");
+        }
+        PageRequest pageable = PageRequest.of(page, size);
+        Page<Long> idPage = orderRepository.findCustomerOrderIdsByPhoneLastTen(
+                digits.substring(digits.length() - 10), pageable
+        );
+        if (idPage.isEmpty()) {
+            return ResponseEntity.ok(new PageImpl<>(
+                    List.of(), pageable, idPage.getTotalElements()
+            ));
+        }
+        Map<Long, Order> ordersById = orderRepository.findWithItemsByIdIn(idPage.getContent())
+                .stream()
+                .collect(Collectors.toMap(Order::getId, order -> order));
+        List<PosCustomerOrderHistoryResponse> content = idPage.getContent().stream()
+                .map(ordersById::get)
+                .filter(java.util.Objects::nonNull)
+                .map(PosCustomerOrderHistoryResponse::from)
+                .toList();
+        return ResponseEntity.ok(new PageImpl<>(content, pageable, idPage.getTotalElements()));
     }
 
     @GetMapping("/sales/{saleId}/items/{itemId}/prescription")

@@ -88,6 +88,12 @@ public class SecurityConfig {
                         // Linked exchanges combine a return and replacement sale and require manager or administrator authority.
                         .requestMatchers(HttpMethod.POST, "/api/admin/pos/sales/*/exchange")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        // POS customer history and its private prescription files are available to all POS staff.
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/admin/pos/customers/history",
+                                "/api/admin/pos/customers/online-history",
+                                "/api/admin/pos/sales/*/items/*/prescription")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         // Cashiers may sell but cannot browse the full sales ledger.
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/sales", "/api/admin/pos/sales/**")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
@@ -109,6 +115,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/procurement/**")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
 
+                        // POS staff may open a customer's uploaded prescription from the limited history view.
+                        .requestMatchers(HttpMethod.GET, "/api/admin/orders/*/items/*/prescription")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
                         .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**").permitAll()
