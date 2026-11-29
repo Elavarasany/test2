@@ -158,6 +158,19 @@ public class InventoryService {
     }
 
     @Transactional
+    public InventoryBalance sellStockByAdmin(
+            Long locationId, Long variantId, int quantity,
+            String idempotencyKey, Long actorAdminId, String reason,
+            String referenceType, Long referenceId
+    ) {
+        validateQuantity(quantity);
+        validateAdminActor(actorAdminId);
+        return execute(locationId, variantId, quantity, idempotencyKey,
+                null, actorAdminId, reason, "SALE", -quantity, 0,
+                false, referenceType, referenceId);
+    }
+
+    @Transactional
     public InventoryBalance updateReorderLevel(
             Long locationId, Long variantId, int reorderLevel,
             String actorUsername
@@ -267,6 +280,25 @@ public class InventoryService {
     }
 
     @Transactional
+    public InventoryBalance receivePurchaseOrderStockByAdmin(
+            Long locationId, Long variantId, int quantity,
+            String idempotencyKey, Long actorAdminId, String reason,
+            Long goodsReceiptId
+    ) {
+        validateQuantity(quantity);
+        validateAdminActor(actorAdminId);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new InvalidInventoryOperationException("A purchase receipt reason is required");
+        }
+        if (goodsReceiptId == null || goodsReceiptId <= 0) {
+            throw new InvalidInventoryOperationException("A valid goods receipt reference is required");
+        }
+        return execute(locationId, variantId, quantity, idempotencyKey,
+                null, actorAdminId, reason.trim(), "RECEIPT", quantity, 0,
+                true, "GOODS_RECEIPT", goodsReceiptId);
+    }
+
+    @Transactional
     public InventoryBalance returnStockToSupplier(
             Long locationId, Long variantId, int quantity,
             String idempotencyKey, Long actorStaffId, String reason,
@@ -284,6 +316,25 @@ public class InventoryService {
                 reason.trim(), "SUPPLIER_RETURN", -quantity, 0, false,
                 "SUPPLIER_RETURN", supplierReturnId
         );
+    }
+
+    @Transactional
+    public InventoryBalance returnStockToSupplierByAdmin(
+            Long locationId, Long variantId, int quantity,
+            String idempotencyKey, Long actorAdminId, String reason,
+            Long supplierReturnId
+    ) {
+        validateQuantity(quantity);
+        validateAdminActor(actorAdminId);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new InvalidInventoryOperationException("A supplier return reason is required");
+        }
+        if (supplierReturnId == null || supplierReturnId <= 0) {
+            throw new InvalidInventoryOperationException("A valid supplier return reference is required");
+        }
+        return execute(locationId, variantId, quantity, idempotencyKey,
+                null, actorAdminId, reason.trim(), "SUPPLIER_RETURN", -quantity, 0,
+                false, "SUPPLIER_RETURN", supplierReturnId);
     }
 
     @Transactional
@@ -309,6 +360,27 @@ public class InventoryService {
     }
 
     @Transactional
+    public InventoryBalance applyStockCountVarianceByAdmin(
+            Long locationId, Long variantId, int quantityDelta,
+            String idempotencyKey, Long actorAdminId, String reason,
+            Long stockCountSessionId
+    ) {
+        validateAdminActor(actorAdminId);
+        if (quantityDelta == 0) {
+            throw new InvalidInventoryOperationException("A zero stock count variance does not create a movement");
+        }
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new InvalidInventoryOperationException("A stock count variance reason is required");
+        }
+        if (stockCountSessionId == null || stockCountSessionId <= 0) {
+            throw new InvalidInventoryOperationException("A valid stock count session reference is required");
+        }
+        return execute(locationId, variantId, Math.abs(quantityDelta), idempotencyKey,
+                null, actorAdminId, reason.trim(), "COUNT_VARIANCE", quantityDelta, 0,
+                quantityDelta > 0, "STOCK_COUNT", stockCountSessionId);
+    }
+
+    @Transactional
     public InventoryBalance restockCustomerReturn(
             Long locationId, Long variantId, int quantity,
             String idempotencyKey, Long actorStaffId, String reason,
@@ -328,6 +400,26 @@ public class InventoryService {
                 reason.trim(), "CUSTOMER_RETURN_RESTOCK", quantity, 0, false,
                 "POS_RETURN", returnId
         );
+    }
+
+    @Transactional
+    public InventoryBalance restockCustomerReturnByAdmin(
+            Long locationId, Long variantId, int quantity,
+            String idempotencyKey, Long actorAdminId, String reason,
+            Long returnId
+    ) {
+        validateQuantity(quantity);
+        validateAdminActor(actorAdminId);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new InvalidInventoryOperationException(
+                    "A customer return restock reason of 1 to 500 characters is required");
+        }
+        if (returnId == null || returnId <= 0) {
+            throw new InvalidInventoryOperationException("A valid return reference is required");
+        }
+        return execute(locationId, variantId, quantity, idempotencyKey,
+                null, actorAdminId, reason.trim(), "CUSTOMER_RETURN_RESTOCK", quantity, 0,
+                false, "POS_RETURN", returnId);
     }
 
     @Transactional
@@ -659,6 +751,12 @@ public class InventoryService {
         movementRepository.saveAndFlush(movement);
 
         return balance;
+    }
+
+    private void validateAdminActor(Long actorAdminId) {
+        if (actorAdminId == null || actorAdminId <= 0) {
+            throw new InvalidInventoryOperationException("A valid admin identity is required");
+        }
     }
 
     private void validateQuantity(int quantity) {

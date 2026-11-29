@@ -127,7 +127,7 @@ class PosReturnServiceTest {
         assertEquals(1, response.items().size());
         assertEquals("RESTOCK", response.items().get(0).restockDisposition());
 
-        verify(inventoryService).restockCustomerReturn(
+        verify(inventoryService).restockCustomerReturnByAdmin(
                 eq(1L), eq(101L), eq(1),
                 eq("POS-RETURN-STOCK:return-key-1:11"),
                 eq(7L), contains("RET-TEST-0001"), eq(50L)
@@ -199,12 +199,12 @@ class PosReturnServiceTest {
         assertEquals("180.00", response.refundTotal().toPlainString());
         assertEquals(2, response.items().size());
         assertEquals(2, response.items().stream().mapToInt(PosReturnResponse.ItemResponse::quantity).sum());
-        verify(inventoryService).restockCustomerReturn(
+        verify(inventoryService).restockCustomerReturnByAdmin(
                 eq(1L), eq(101L), eq(1),
                 eq("POS-RETURN-STOCK:void-key-1:11"),
                 eq(7L), contains("RET-TEST-0001"), eq(50L)
         );
-        verify(inventoryService).restockCustomerReturn(
+        verify(inventoryService).restockCustomerReturnByAdmin(
                 eq(1L), eq(102L), eq(1),
                 eq("POS-RETURN-STOCK:void-key-1:12"),
                 eq(7L), contains("RET-TEST-0001"), eq(50L)

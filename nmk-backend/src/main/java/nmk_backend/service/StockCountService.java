@@ -229,7 +229,7 @@ public class StockCountService {
             int variance = line.getCountedQuantity() - line.getSnapshotOnHand();
             if (variance == 0) continue;
 
-            inventoryService.applyStockCountVariance(
+            inventoryService.applyStockCountVarianceByAdmin(
                     location.getId(),
                     line.getVariant().getId(),
                     variance,

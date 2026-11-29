@@ -230,7 +230,7 @@ class ProcurementServiceTest {
         assertEquals("GR-TEST-070", response.receiptNumber());
         assertEquals(4, orderItem.getReceivedQuantity());
         assertEquals("PARTIALLY_RECEIVED", order.getStatus());
-        verify(inventoryService).receivePurchaseOrderStock(
+        verify(inventoryService).receivePurchaseOrderStockByAdmin(
                 1L, 5L, 4, "GR:gr-key-1:200", 7L,
                 "Supplier delivery received and checked", 70L
         );
@@ -267,7 +267,7 @@ class ProcurementServiceTest {
         assertEquals(4, orderItem.getReceivedQuantity());
         assertEquals("PARTIALLY_RECEIVED", order.getStatus());
         verify(goodsReceiptRepository, times(1)).saveAndFlush(any(GoodsReceipt.class));
-        verify(inventoryService, times(1)).receivePurchaseOrderStock(
+        verify(inventoryService, times(1)).receivePurchaseOrderStockByAdmin(
                 1L, 5L, 4, "GR:gr-retry-key:200", 7L,
                 "Supplier delivery received and checked", 71L
         );
@@ -329,7 +329,7 @@ class ProcurementServiceTest {
         assertEquals(first.returnNumber(), retry.returnNumber());
         assertEquals(2, orderItem.getReturnedQuantity());
         verify(supplierReturnRepository, times(1)).saveAndFlush(any(SupplierReturn.class));
-        verify(inventoryService, times(1)).returnStockToSupplier(
+        verify(inventoryService, times(1)).returnStockToSupplierByAdmin(
                 1L, 5L, 2, "SUP-RET:supplier-return-retry:200", 7L,
                 "Damaged shipment", 81L
         );

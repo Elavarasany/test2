@@ -300,7 +300,7 @@ public class PosReturnService {
 
         for (PosReturnItem returnItem : returnRecord.getItems()) {
             if ("RESTOCK".equals(returnItem.getRestockDisposition())) {
-                inventoryService.restockCustomerReturn(
+                inventoryService.restockCustomerReturnByAdmin(
                         sale.getLocationId(),
                         returnItem.getSaleItem().getVariantId(),
                         returnItem.getQuantity(),

@@ -282,6 +282,26 @@ class InventoryServiceTest {
     }
 
     @Test
+    void sellStockByAdminRecordsAdminActorAndNeverStaffActor() {
+        stubLocation();
+        stubActiveProductAndVariant();
+        stubNewMovement();
+        stubExistingBalance();
+
+        inventoryService.sellStockByAdmin(
+                1L, 2L, 1, "POS-ADMIN-SALE-001", 77L,
+                "POS sale by admin", "POS_SALE", 100L
+        );
+
+        ArgumentCaptor<StockMovement> captor =
+                ArgumentCaptor.forClass(StockMovement.class);
+        verify(movementRepository).saveAndFlush(captor.capture());
+        assertNull(captor.getValue().getActorStaffId());
+        assertEquals(77L, captor.getValue().getActorAdminId());
+        assertEquals("SALE", captor.getValue().getMovementType());
+    }
+
+    @Test
     void updatesLocationSpecificReorderLevelWithActorAudit() {
         stubLocation();
         when(variantRepository.findById(2L)).thenReturn(Optional.of(variant));

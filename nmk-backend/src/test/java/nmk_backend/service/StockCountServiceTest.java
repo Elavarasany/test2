@@ -127,7 +127,7 @@ class StockCountServiceTest {
         assertFalse(location.isStockCountLocked());
         assertEquals("POSTED", response.status());
         assertEquals("admin.one", response.postedByUsername());
-        verify(inventoryService).applyStockCountVariance(
+        verify(inventoryService).applyStockCountVarianceByAdmin(
                 1L, 5L, 2, "STOCK-COUNT:8:5", 3L,
                 "Physical stock count session 8: Quarterly physical count", 8L
         );

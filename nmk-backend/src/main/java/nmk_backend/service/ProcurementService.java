@@ -422,7 +422,7 @@ public class ProcurementService {
 
         goodsReceiptRepository.saveAndFlush(receipt);
         for (GoodsReceiptItem item : receipt.getItems()) {
-            inventoryService.receivePurchaseOrderStock(
+            inventoryService.receivePurchaseOrderStockByAdmin(
                     order.getLocation().getId(),
                     item.getPurchaseOrderItem().getVariant().getId(),
                     item.getQuantity(),
@@ -495,7 +495,7 @@ public class ProcurementService {
 
         supplierReturnRepository.saveAndFlush(supplierReturn);
         for (SupplierReturnItem item : supplierReturn.getItems()) {
-            inventoryService.returnStockToSupplier(
+            inventoryService.returnStockToSupplierByAdmin(
                     order.getLocation().getId(),
                     item.getPurchaseOrderItem().getVariant().getId(),
                     item.getQuantity(),
