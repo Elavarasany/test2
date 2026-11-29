@@ -117,6 +117,10 @@ public class StockCountController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        if (authorizationToken == null || authorizationToken.isBlank()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Fresh password authorization is required"));
+        }
         try {
             var session = stockCountService.getSession(sessionId);
             ResponseEntity<?> denied = locationAccessFailure(authentication, session.locationId());
@@ -138,6 +142,10 @@ public class StockCountController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        if (authorizationToken == null || authorizationToken.isBlank()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Fresh password authorization is required"));
+        }
         try {
             var session = stockCountService.getSession(sessionId);
             ResponseEntity<?> denied = locationAccessFailure(authentication, session.locationId());
