@@ -130,11 +130,11 @@ public class AdminOrderController {
         }
         if (normalizedEmail != null) normalizedPhone = null;
 
-        Pageable pageable = PageRequest.of(
-                page, size, Sort.by(Sort.Order.desc("orderDate"), Sort.Order.desc("id"))
-        );
         Page<Long> idPage;
         if (normalizedEmail != null) {
+            Pageable pageable = PageRequest.of(
+                    page, size, Sort.by(Sort.Order.desc("orderDate"), Sort.Order.desc("id"))
+            );
             idPage = orderRepository.findCustomerOrderIds(normalizedEmail, null, pageable);
         } else {
             String digits = normalizedPhone.replaceAll("[^0-9]", "");
@@ -142,7 +142,7 @@ public class AdminOrderController {
                 return ResponseEntity.badRequest().body(Map.of("message", "Enter a valid customer phone number."));
             }
             idPage = orderRepository.findCustomerOrderIdsByPhoneLastTen(
-                    digits.substring(digits.length() - 10), pageable
+                    digits.substring(digits.length() - 10), PageRequest.of(page, size)
             );
         }
         return ResponseEntity.ok(toOrderResponsePage(idPage));

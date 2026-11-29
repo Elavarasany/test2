@@ -135,6 +135,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
         SELECT o.id
         FROM customer_orders o
         WHERE RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) = :lastTen
+        ORDER BY o.order_date DESC, o.id DESC
         """,
         countQuery = """
         SELECT COUNT(o.id)
