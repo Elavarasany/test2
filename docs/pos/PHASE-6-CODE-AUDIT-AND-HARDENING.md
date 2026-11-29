@@ -83,7 +83,9 @@ Also review the intended location policy for supplier accounts and supplier bill
 
 - Changes are isolated to `audit/backend-schema-and-safety-fixes`.
 - Draft PR #2 is open against `main`; it has not been merged.
-- GitHub Actions Backend CI was started by the PR. Its final result must be checked before treating this branch as verified.
+- GitHub Actions Backend CI passed on branch head `82231ab2d3dbe59138a0e319b16e4cb618b02786`.
+- Maven suite: 456 tests, 0 failures, 0 errors.
+- MySQL 8.4 integration/concurrency job: passed.
 - No Aiven or other production database was changed.
 - No SQL migration was executed.
 
