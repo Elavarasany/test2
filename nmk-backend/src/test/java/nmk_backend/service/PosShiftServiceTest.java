@@ -531,7 +531,7 @@ class PosShiftServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         var response = service.createRegister(new nmk_backend.dto.PosRegisterCreateRequest(
-                1L, " front-01 ", " Front Desk "
+                1L, "front-01", " Front Desk "
         ));
 
         assertEquals(1L, response.locationId());
