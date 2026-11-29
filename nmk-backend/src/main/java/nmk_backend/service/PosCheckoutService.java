@@ -1,6 +1,7 @@
 package nmk_backend.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import nmk_backend.dto.PosCheckoutRequest;
 import nmk_backend.dto.PosPaymentRequest;
@@ -26,6 +27,8 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Comparator;
 import java.util.Set;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 @Service
 public class PosCheckoutService {
@@ -42,6 +45,7 @@ public class PosCheckoutService {
     private final PosShiftService shiftService;
     private final ObjectMapper objectMapper;
     private final AdminLocationAccessService locationAccessService;
+    private final PrescriptionCloudinaryService prescriptionStorage;
 
     public PosCheckoutService(
             PosSaleRepository saleRepository,
@@ -54,7 +58,22 @@ public class PosCheckoutService {
             ObjectMapper objectMapper
     ) {
         this(saleRepository, productRepository, variantRepository, locationRepository,
-                adminRepository, inventoryService, shiftService, objectMapper, null);
+                adminRepository, inventoryService, shiftService, objectMapper, null, null);
+    }
+
+    public PosCheckoutService(
+            PosSaleRepository saleRepository,
+            ProductRepository productRepository,
+            ProductVariantRepository variantRepository,
+            InventoryLocationRepository locationRepository,
+            AdminRepository adminRepository,
+            InventoryService inventoryService,
+            PosShiftService shiftService,
+            ObjectMapper objectMapper,
+            AdminLocationAccessService locationAccessService
+    ) {
+        this(saleRepository, productRepository, variantRepository, locationRepository,
+                adminRepository, inventoryService, shiftService, objectMapper, locationAccessService, null);
     }
 
     @Autowired
@@ -67,7 +86,8 @@ public class PosCheckoutService {
             InventoryService inventoryService,
             PosShiftService shiftService,
             ObjectMapper objectMapper,
-            AdminLocationAccessService locationAccessService
+            AdminLocationAccessService locationAccessService,
+            PrescriptionCloudinaryService prescriptionStorage
     ) {
         this.saleRepository = saleRepository;
         this.productRepository = productRepository;
@@ -78,6 +98,72 @@ public class PosCheckoutService {
         this.shiftService = shiftService;
         this.objectMapper = objectMapper;
         this.locationAccessService = locationAccessService;
+        this.prescriptionStorage = prescriptionStorage;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PosSaleResponse> getCustomerSales(
+            String phone,
+            Pageable pageable,
+            String username,
+            String role
+    ) {
+        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
+        if (digits.length() < 10 || digits.length() > 15) {
+            throw new IllegalArgumentException("Enter a valid customer phone number with at least 10 digits.");
+        }
+        String lastTen = digits.substring(digits.length() - 10);
+        Page<PosSale> sales;
+        if (locationAccessService != null && !"ADMIN".equalsIgnoreCase(role)) {
+            var allowedLocations = locationAccessService.getAccessibleLocationIds(username, role);
+            sales = allowedLocations.isEmpty() ? Page.empty(pageable)
+                    : saleRepository.findCustomerHistoryByPhoneAndLocationIdIn(lastTen, allowedLocations, pageable);
+        } else {
+            sales = saleRepository.findCustomerHistoryByPhone(lastTen, pageable);
+        }
+        return sales.map(PosSaleResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getPrescriptionAccess(
+            Long saleId,
+            Long itemId,
+            String username,
+            String role
+    ) {
+        PosSale sale = saleRepository.findById(saleId)
+                .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
+        if (locationAccessService != null) {
+            locationAccessService.assertCanAccess(username, role, sale.getLocationId());
+        }
+        PosSaleItem item = sale.getItems().stream()
+                .filter(candidate -> itemId.equals(candidate.getId()))
+                .findFirst()
+                .orElseThrow(() -> new InventoryNotFoundException("POS sale item was not found"));
+        if (item.getPrescriptionJson() == null || item.getPrescriptionJson().isBlank()) {
+            throw new IllegalArgumentException("This sale item has no saved prescription.");
+        }
+        try {
+            Map<String, Object> prescription = objectMapper.readValue(
+                    item.getPrescriptionJson(), new TypeReference<Map<String, Object>>() {});
+            if (!"image".equalsIgnoreCase(String.valueOf(prescription.get("mode")))) {
+                throw new IllegalArgumentException("This item has manually entered power details, not an uploaded file.");
+            }
+            String publicId = String.valueOf(prescription.getOrDefault("publicId", ""));
+            if (!publicId.isBlank()) {
+                if (prescriptionStorage == null) {
+                    throw new IllegalStateException("Private prescription storage is unavailable.");
+                }
+                return Map.of("url", prescriptionStorage.createPrivateDownloadUrl(prescription), "expiresInSeconds", 300);
+            }
+            String legacyUrl = String.valueOf(prescription.getOrDefault("imageUrl", ""));
+            if (OrderService.isAllowedPrescriptionImageUrl(legacyUrl)) {
+                return Map.of("url", legacyUrl, "legacyPublicAsset", true);
+            }
+            throw new IllegalArgumentException("The saved prescription file is unavailable.");
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("The saved prescription could not be read.", exception);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -298,6 +384,10 @@ public class PosCheckoutService {
             saleItem.setVariantName(variant.getVariantName());
             saleItem.setVariantAttributesJson(serializeAttributes(variant));
             saleItem.setQuantity(itemRequest.getQuantity());
+            saleItem.setPrescriptionType(trimToNull(itemRequest.getPrescriptionType()));
+            saleItem.setLensType(trimToNull(itemRequest.getLensType()));
+            saleItem.setPhotochromic(itemRequest.getPhotochromic());
+            saleItem.setPrescriptionJson(serializePosPrescription(itemRequest));
             saleItem.setUnitPrice(unitPrice);
             saleItem.setLineTotal(lineTotal);
             sale.getItems().add(saleItem);
@@ -349,6 +439,58 @@ public class PosCheckoutService {
         }
 
         return PosSaleResponse.from(sale);
+    }
+
+    private String serializePosPrescription(PosSaleItemRequest itemRequest) {
+        Map<String, Object> prescription = itemRequest.getPrescription();
+        if (prescription == null || prescription.isEmpty()) return null;
+
+        OrderService.validatePrescriptionPayload(prescription);
+        String mode = String.valueOf(prescription.getOrDefault("mode", "manual"))
+                .trim().toLowerCase(Locale.ROOT);
+        Map<String, Object> saved = new LinkedHashMap<>();
+
+        if ("image".equals(mode)) {
+            if (prescriptionStorage == null || !prescriptionStorage.verifyUploadedAsset(prescription)) {
+                throw new IllegalArgumentException("The uploaded prescription could not be verified.");
+            }
+            for (String key : Set.of("mode", "publicId", "resourceType", "format", "version",
+                    "signature", "assetProof")) {
+                if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
+            }
+            String fileName = trimToNull(itemRequest.getPrescriptionFileName());
+            if (fileName == null) fileName = trimToNull(String.valueOf(prescription.getOrDefault("imageName", "")));
+            if (fileName != null && fileName.length() > 255) {
+                throw new IllegalArgumentException("Prescription file name is too long.");
+            }
+            saved.put("imageName", fileName == null ? "Prescription upload" : fileName);
+        } else if ("contact".equals(mode)) {
+            if (!"contact".equalsIgnoreCase(itemRequest.getLensKind())) {
+                throw new IllegalArgumentException("Contact lens powers must use the contact prescription format.");
+            }
+            saved.put("mode", "contact");
+            saved.put("right", prescription.get("right"));
+            saved.put("left", prescription.get("left"));
+        } else if ("manual".equals(mode)) {
+            if ("contact".equalsIgnoreCase(itemRequest.getLensKind())) {
+                throw new IllegalArgumentException("Contact lens powers must use the contact prescription format.");
+            }
+            for (String key : Set.of("mode", "sameForBothEyes", "hasCylinder", "needsAddition", "right", "left")) {
+                if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
+            }
+        } else {
+            throw new IllegalArgumentException("Prescription mode must be manual, contact or image.");
+        }
+
+        try {
+            String json = objectMapper.writeValueAsString(saved);
+            if (json.length() > 8192) {
+                throw new IllegalArgumentException("Prescription details are too large.");
+            }
+            return json;
+        } catch (JsonProcessingException exception) {
+            throw new IllegalArgumentException("Prescription details are invalid.", exception);
+        }
     }
 
     private void validateAndAttachPayments(

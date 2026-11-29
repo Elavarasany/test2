@@ -142,6 +142,29 @@ class PosCheckoutServiceTest {
     }
 
     @Test
+    void checkoutPersistsContactLensPrescriptionWithSaleItem() {
+        PosCheckoutRequest request = validRequest();
+        PosSaleItemRequest item = request.getItems().get(0);
+        item.setPrescriptionType("Contact Lens");
+        item.setLensKind("contact");
+        Map<String, Object> right = new java.util.LinkedHashMap<>();
+        right.put("sph", "-1.00");
+        right.put("cyl", "");
+        right.put("axis", "");
+        right.put("boxes", 1);
+        Map<String, Object> prescription = new java.util.LinkedHashMap<>();
+        prescription.put("mode", "contact");
+        prescription.put("right", right);
+        prescription.put("left", null);
+        item.setPrescription(prescription);
+
+        var response = service.checkout(request, "admin");
+
+        assertEquals("contact", response.items().get(0).prescription().get("mode"));
+        assertEquals("Contact Lens", response.items().get(0).prescriptionType());
+    }
+
+    @Test
     void sameIdempotencyKeyAndSameRequestReturnsExistingSaleWithoutSellingAgain() throws Exception {
         PosCheckoutRequest request = validRequest();
         String fingerprint = ReflectionTestUtils.invokeMethod(

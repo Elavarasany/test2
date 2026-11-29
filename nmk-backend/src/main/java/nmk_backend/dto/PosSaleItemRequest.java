@@ -3,6 +3,9 @@ package nmk_backend.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+import java.util.Map;
 
 public class PosSaleItemRequest {
 
@@ -17,6 +20,22 @@ public class PosSaleItemRequest {
     @NotNull
     @Positive
     private Integer quantity;
+
+    @Size(max = 50)
+    private String prescriptionType;
+
+    @Size(max = 100)
+    private String lensType;
+
+    private Boolean photochromic;
+
+    @Size(max = 20)
+    private String lensKind;
+
+    @Size(max = 255)
+    private String prescriptionFileName;
+
+    private Map<String, Object> prescription;
 
     public Long getProductId() {
         return productId;
@@ -41,4 +60,17 @@ public class PosSaleItemRequest {
     public void setQuantity(Integer quantity) {
         this.quantity = quantity;
     }
+
+    public String getPrescriptionType() { return prescriptionType; }
+    public void setPrescriptionType(String prescriptionType) { this.prescriptionType = prescriptionType; }
+    public String getLensType() { return lensType; }
+    public void setLensType(String lensType) { this.lensType = lensType; }
+    public Boolean getPhotochromic() { return photochromic; }
+    public void setPhotochromic(Boolean photochromic) { this.photochromic = photochromic; }
+    public String getLensKind() { return lensKind; }
+    public void setLensKind(String lensKind) { this.lensKind = lensKind; }
+    public String getPrescriptionFileName() { return prescriptionFileName; }
+    public void setPrescriptionFileName(String prescriptionFileName) { this.prescriptionFileName = prescriptionFileName; }
+    public Map<String, Object> getPrescription() { return prescription; }
+    public void setPrescription(Map<String, Object> prescription) { this.prescription = prescription; }
 }

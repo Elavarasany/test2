@@ -34,6 +34,43 @@ public interface PosSaleRepository extends JpaRepository<PosSale, Long> {
 
     Page<PosSale> findByLocationIdIn(java.util.Collection<Long> locationIds, Pageable pageable);
 
+    @Query(value = """
+        SELECT s.* FROM pos_sales s
+        WHERE s.status = 'COMPLETED'
+          AND RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) = :lastTen
+        ORDER BY s.created_at DESC, s.id DESC
+        """,
+        countQuery = """
+        SELECT COUNT(*) FROM pos_sales s
+        WHERE s.status = 'COMPLETED'
+          AND RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) = :lastTen
+        """,
+        nativeQuery = true)
+    Page<PosSale> findCustomerHistoryByPhone(
+            @Param("lastTen") String lastTen,
+            Pageable pageable
+    );
+
+    @Query(value = """
+        SELECT s.* FROM pos_sales s
+        WHERE s.status = 'COMPLETED'
+          AND RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) = :lastTen
+          AND s.location_id IN (:locationIds)
+        ORDER BY s.created_at DESC, s.id DESC
+        """,
+        countQuery = """
+        SELECT COUNT(*) FROM pos_sales s
+        WHERE s.status = 'COMPLETED'
+          AND RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) = :lastTen
+          AND s.location_id IN (:locationIds)
+        """,
+        nativeQuery = true)
+    Page<PosSale> findCustomerHistoryByPhoneAndLocationIdIn(
+            @Param("lastTen") String lastTen,
+            @Param("locationIds") java.util.Collection<Long> locationIds,
+            Pageable pageable
+    );
+
     @Query("""
         SELECT s FROM PosSale s
         WHERE s.locationId = :locationId

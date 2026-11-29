@@ -51,6 +51,18 @@ public class PosSaleItem {
     @Column(name = "line_total", nullable = false, precision = 12, scale = 2)
     private BigDecimal lineTotal;
 
+    @Column(name = "prescription_type", length = 50)
+    private String prescriptionType;
+
+    @Column(name = "lens_type", length = 100)
+    private String lensType;
+
+    @Column(name = "photochromic")
+    private Boolean photochromic;
+
+    @Column(name = "prescription_json", columnDefinition = "TEXT")
+    private String prescriptionJson;
+
     public Long getId() {
         return id;
     }
@@ -134,4 +146,13 @@ public class PosSaleItem {
     public void setLineTotal(BigDecimal lineTotal) {
         this.lineTotal = lineTotal;
     }
+
+    public String getPrescriptionType() { return prescriptionType; }
+    public void setPrescriptionType(String prescriptionType) { this.prescriptionType = prescriptionType; }
+    public String getLensType() { return lensType; }
+    public void setLensType(String lensType) { this.lensType = lensType; }
+    public Boolean getPhotochromic() { return photochromic; }
+    public void setPhotochromic(Boolean photochromic) { this.photochromic = photochromic; }
+    public String getPrescriptionJson() { return prescriptionJson; }
+    public void setPrescriptionJson(String prescriptionJson) { this.prescriptionJson = prescriptionJson; }
 }

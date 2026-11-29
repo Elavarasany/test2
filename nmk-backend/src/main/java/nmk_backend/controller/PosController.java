@@ -77,6 +77,40 @@ public class PosController {
         return ResponseEntity.ok(result);
     }
 
+    @GetMapping("/customers/history")
+    public ResponseEntity<?> getCustomerHistory(
+            @RequestParam String phone,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            Authentication authentication
+    ) {
+        if (page < 0 || size < 1 || size > 100
+                || phone == null || phone.replaceAll("[^0-9]", "").length() < 10
+                || phone.replaceAll("[^0-9]", "").length() > 15) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Enter a valid customer phone number and use page >= 0 with size between 1 and 100."
+            ));
+        }
+        PageRequest pageable = PageRequest.of(page, size);
+        return ResponseEntity.ok(checkoutService.getCustomerSales(
+                phone, pageable, authentication.getName(), authenticatedRole(authentication)
+        ));
+    }
+
+    @GetMapping("/sales/{saleId}/items/{itemId}/prescription")
+    public ResponseEntity<?> getSaleItemPrescription(
+            @PathVariable Long saleId,
+            @PathVariable Long itemId,
+            Authentication authentication
+    ) {
+        if (saleId == null || saleId <= 0 || itemId == null || itemId <= 0) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(checkoutService.getPrescriptionAccess(
+                saleId, itemId, authentication.getName(), authenticatedRole(authentication)
+        ));
+    }
+
     @GetMapping("/sales/{saleId}")
     public ResponseEntity<?> getSale(@PathVariable Long saleId, Authentication authentication) {
         if (saleId <= 0) {
