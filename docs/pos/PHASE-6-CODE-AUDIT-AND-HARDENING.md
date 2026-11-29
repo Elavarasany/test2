@@ -4,7 +4,7 @@
 **Repository:** `Elavarasany/test2`  
 **Audited base:** `main` at `194580025c172b1d8240a07056d64c1a78016a43`  
 **Working branch:** `audit/backend-schema-and-safety-fixes`  
-**Pull request:** #2 — draft, not merged
+**Pull request:** #2 — reviewed for merge into `main`; production deployment remains gated
 
 ## 1. Scope inspected
 
@@ -66,9 +66,11 @@ Important conflicts and gaps identified in the manual migration set:
 
 Hibernate `ddl-auto=update` can update JPA-mapped tables; it does not create or reconcile manual-only tables and triggers. It is not a replacement for a reviewed migration history.
 
-## 4. Still required before claiming full schema parity
+## 4. JPA-generated schema verification and remaining live-schema gate
 
-A schema-only export from the exact database being tested is still required. Without it, this audit cannot prove every table's column types, nullability, defaults, indexes, foreign keys, triggers or row compatibility.
+The backend MySQL 8.4 integration-test profile uses `spring.jpa.hibernate.ddl-auto=create-drop` with Flyway disabled. This causes Hibernate to create the mapped tables from the JPA entity metadata in an isolated disposable MySQL test database before the integration tests run. The latest Backend CI run on this branch head passed. This verifies that the mapped entity model can generate a schema on the tested MySQL version and that the integration suite passes against that generated schema.
+
+This is not a comparison against the existing Aiven database. A schema-only export from the exact Aiven database is still required before claiming live schema parity. Without it, this audit cannot prove that every existing table has matching column types, nullability, defaults, indexes, foreign keys, triggers or row compatibility. Do not run production DDL, change the production Hibernate mode, or deploy schema-dependent changes until that comparison and a restore-tested staging rehearsal are complete.
 
 After receiving the export, compare it against:
 
@@ -81,12 +83,10 @@ Also review the intended location policy for supplier accounts and supplier bill
 
 ## 5. Validation status
 
-- Changes are isolated to `audit/backend-schema-and-safety-fixes`.
-- Draft PR #2 is open against `main`; it has not been merged.
-- GitHub Actions Backend CI passed on branch head `82231ab2d3dbe59138a0e319b16e4cb618b02786`.
-- Maven suite: 456 tests, 0 failures, 0 errors.
-- MySQL 8.4 integration/concurrency job: passed.
+- JPA entity-generated schema creation and the integration suite run against isolated MySQL 8.4 passed in Backend CI for branch head `6b8c686786211b19646a56cc7acc8b8bb001542e` (run `46249654026`).
+- The preceding code-validation run on `82231ab2d3dbe59138a0e319b16e4cb618b02786` also passed (run `46249532649`).
+- Maven suite reported: 456 tests, 0 failures, 0 errors.
 - No Aiven or other production database was changed.
 - No SQL migration was executed.
-
-**Do not merge or deploy until CI is green and the exact database schema export has been reconciled.**
+- The code and tests may be merged into `main` as the latest reviewed backend source baseline. This merge does not authorize deployment or production schema changes.
+- Live Aiven schema parity remains unverified until its schema-only export is compared with all JPA entities, repository SQL, manual scripts and Flyway migrations.
