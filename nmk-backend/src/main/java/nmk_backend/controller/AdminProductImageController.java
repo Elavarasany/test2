@@ -15,7 +15,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
+import java.util.stream.Stream;
 
 @RestController
 @RequestMapping("/api/admin/products/image-suggestions")
@@ -47,9 +47,7 @@ public class AdminProductImageController {
             );
         }
 
-        String query = StreamSupport.stream(
-                        List.of(brand, shape, color, category, gender).spliterator(), false
-                )
+        String query = Stream.of(brand, shape, color, category, gender)
                 .filter(value -> value != null && !value.isBlank())
                 .map(String::trim)
                 .collect(Collectors.joining(" "));
