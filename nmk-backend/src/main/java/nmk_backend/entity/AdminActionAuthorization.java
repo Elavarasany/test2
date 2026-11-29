@@ -1,4 +1,3 @@
-
 package nmk_backend.entity;
 
 import jakarta.persistence.*;
@@ -20,7 +19,7 @@ public class AdminActionAuthorization {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    @Column(name = "token_hash", nullable = false, length = 64)
     private String tokenHash;
 
     @Column(name = "admin_username", nullable = false, length = 100)
