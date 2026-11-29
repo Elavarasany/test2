@@ -518,4 +518,62 @@ class PosShiftServiceTest {
         assertNotNull(response);
         assertEquals("cashier.one", response.openedByUsername());
     }
+
+    @Test
+    void createRegisterNormalizesCodeAndTrimsName() {
+        InventoryLocation location = new InventoryLocation();
+        location.setId(1L);
+        location.setActive(true);
+        when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
+        when(registerRepository.existsByLocationIdAndRegisterCodeIgnoreCase(1L, "FRONT-01"))
+                .thenReturn(false);
+        when(registerRepository.saveAndFlush(any(PosRegister.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = service.createRegister(new nmk_backend.dto.PosRegisterCreateRequest(
+                1L, " front-01 ", " Front Desk "
+        ));
+
+        assertEquals(1L, response.locationId());
+        assertEquals("FRONT-01", response.registerCode());
+        assertEquals("Front Desk", response.name());
+
+        var captor = org.mockito.ArgumentCaptor.forClass(PosRegister.class);
+        verify(registerRepository).saveAndFlush(captor.capture());
+        assertSame(location, captor.getValue().getLocation());
+        assertTrue(captor.getValue().isActive());
+    }
+
+    @Test
+    void createRegisterRejectsDuplicateCodeAtTheSameLocation() {
+        InventoryLocation location = new InventoryLocation();
+        location.setId(1L);
+        location.setActive(true);
+        when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
+        when(registerRepository.existsByLocationIdAndRegisterCodeIgnoreCase(1L, "FRONT-01"))
+                .thenReturn(true);
+
+        assertThrows(IllegalArgumentException.class, () -> service.createRegister(
+                new nmk_backend.dto.PosRegisterCreateRequest(1L, "FRONT-01", "Front Desk")
+        ));
+
+        verify(registerRepository, never()).saveAndFlush(any(PosRegister.class));
+    }
+
+    @Test
+    void createRegisterRejectsInactiveLocationBeforeCheckingRegisterCode() {
+        InventoryLocation location = new InventoryLocation();
+        location.setId(1L);
+        location.setActive(false);
+        when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
+
+        assertThrows(IllegalArgumentException.class, () -> service.createRegister(
+                new nmk_backend.dto.PosRegisterCreateRequest(1L, "FRONT-01", "Front Desk")
+        ));
+
+        verify(registerRepository, never())
+                .existsByLocationIdAndRegisterCodeIgnoreCase(anyLong(), anyString());
+        verify(registerRepository, never()).saveAndFlush(any(PosRegister.class));
+    }
+
 }
