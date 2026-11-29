@@ -25,10 +25,9 @@ public class AdminProductImageController {
     private final String pexelsApiKey;
 
     public AdminProductImageController(
-            RestClient.Builder restClientBuilder,
             @Value("${pexels.api.key:}") String pexelsApiKey
     ) {
-        this.restClient = restClientBuilder.baseUrl("https://api.pexels.com").build();
+        this.restClient = RestClient.builder().baseUrl("https://api.pexels.com").build();
         this.pexelsApiKey = pexelsApiKey == null ? "" : pexelsApiKey.trim();
     }
 
