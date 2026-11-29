@@ -23,9 +23,18 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
             """)
     Page<Long> findHistoryIds(Pageable pageable);
 
+    @Query("""
+            select purchaseOrder.id from PurchaseOrder purchaseOrder
+            where purchaseOrder.location.id in :locationIds
+            order by purchaseOrder.createdAt desc, purchaseOrder.id desc
+            """)
+    Page<Long> findHistoryIdsByLocationIds(
+            @Param("locationIds") List<Long> locationIds,
+            Pageable pageable
+    );
+
     @EntityGraph(attributePaths = {"items", "items.variant", "items.variant.product", "supplier", "location"})
     List<PurchaseOrder> findAllByIdIn(List<Long> ids);
-
 
     Optional<PurchaseOrder> findByIdempotencyKey(String idempotencyKey);
 

@@ -7,12 +7,14 @@ import nmk_backend.dto.InventoryReceiptRequest;
 import nmk_backend.dto.InventoryReorderLevelRequest;
 import nmk_backend.entity.Admin;
 import nmk_backend.repository.AdminRepository;
-import nmk_backend.service.InventoryService;
 import nmk_backend.service.AdminActionAuthorizationService;
+import nmk_backend.service.AdminLocationAccessService;
+import nmk_backend.service.InventoryService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -24,19 +26,27 @@ public class InventoryController {
     private final InventoryService inventoryService;
     private final AdminRepository adminRepository;
     private final AdminActionAuthorizationService authorizationService;
+    private final AdminLocationAccessService locationAccessService;
 
     public InventoryController(
             InventoryService inventoryService,
             AdminRepository adminRepository,
-            AdminActionAuthorizationService authorizationService
+            AdminActionAuthorizationService authorizationService,
+            AdminLocationAccessService locationAccessService
     ) {
         this.inventoryService = inventoryService;
         this.adminRepository = adminRepository;
         this.authorizationService = authorizationService;
+        this.locationAccessService = locationAccessService;
     }
 
     @GetMapping("/low-stock")
-    public ResponseEntity<?> getLowStock(@RequestParam Long locationId) {
+    public ResponseEntity<?> getLowStock(
+            @RequestParam Long locationId,
+            Authentication authentication
+    ) {
+        ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(inventoryService.getLowStockBalances(locationId));
         } catch (IllegalArgumentException exception) {
@@ -49,8 +59,11 @@ public class InventoryController {
             @RequestParam Long locationId,
             @RequestParam(required = false) Long variantId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size
+            @RequestParam(defaultValue = "50") int size,
+            Authentication authentication
     ) {
+        ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(
                     inventoryService.getMovementHistory(locationId, variantId, page, size)
@@ -74,6 +87,8 @@ public class InventoryController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", "Admin authentication is required"));
         }
+        ResponseEntity<?> denied = locationAccessFailure(authentication, request.locationId());
+        if (denied != null) return denied;
         try {
             var balance = inventoryService.updateReorderLevel(
                     request.locationId(), request.variantId(),
@@ -99,6 +114,9 @@ public class InventoryController {
                     Map.of("message", "Admin authentication is required")
             );
         }
+
+        ResponseEntity<?> denied = locationAccessFailure(authentication, request.getLocationId());
+        if (denied != null) return denied;
 
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "INVENTORY_ADJUSTMENT");
@@ -150,6 +168,9 @@ public class InventoryController {
             );
         }
 
+        ResponseEntity<?> denied = locationAccessFailure(authentication, request.getLocationId());
+        if (denied != null) return denied;
+
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "INVENTORY_RECEIPT");
         } catch (IllegalArgumentException exception) {
@@ -178,12 +199,36 @@ public class InventoryController {
                     .body(InventoryBalanceResponse.from(balance));
 
         } catch (DataIntegrityViolationException exception) {
-            // A concurrent request may win the globally unique movement-key insert.
-            // The service transaction is rolled back before control reaches this catch.
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
                     "message",
                     "An inventory operation with this idempotency key conflicts with an existing operation. Verify the key and request details before retrying."
             ));
         }
+    }
+
+    private ResponseEntity<?> locationAccessFailure(Authentication authentication, Long locationId) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Staff authentication is required"));
+        }
+        try {
+            locationAccessService.assertCanAccess(authentication.getName(), authenticatedRole(authentication), locationId);
+            return null;
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "message", exception.getMessage() == null
+                            ? "You are not assigned to this inventory location"
+                            : exception.getMessage()
+            ));
+        }
+    }
+
+    private String authenticatedRole(Authentication authentication) {
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .filter(authority -> authority.startsWith("ROLE_"))
+                .map(authority -> authority.substring(5))
+                .findFirst()
+                .orElse("CASHIER");
     }
 }

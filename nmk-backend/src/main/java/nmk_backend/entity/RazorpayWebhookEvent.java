@@ -1,4 +1,3 @@
-
 package nmk_backend.entity;
 
 import jakarta.persistence.*;
@@ -23,7 +22,7 @@ public class RazorpayWebhookEvent {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "event_id", nullable = false, unique = true, length = 150)
+    @Column(name = "event_id", nullable = false, length = 150)
     private String eventId;
 
     @Column(name = "event_type", nullable = false, length = 100)

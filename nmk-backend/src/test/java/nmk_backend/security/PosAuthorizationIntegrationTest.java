@@ -535,15 +535,10 @@ class PosAuthorizationIntegrationTest {
     }
 
     @Test
-    void managerCanReadStockMovementHistory() throws Exception {
+    void managerCanReadStockMovementHistoryForAnAssignedLocation() throws Exception {
         String managerToken = tokenForRole("MANAGER");
-        InventoryLocation location = new InventoryLocation();
-        location.setCode("PM-" + java.util.UUID.randomUUID().toString().substring(0, 8));
-        location.setName("POS movement security test");
-        location.setActive(true);
-        InventoryLocation saved = locationRepository.saveAndFlush(location);
 
-        mockMvc.perform(get("/api/admin/inventory/movements?locationId=" + saved.getId())
+        mockMvc.perform(get("/api/admin/inventory/movements?locationId=" + testLocation.getId())
                 .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk());
     }
@@ -566,9 +561,9 @@ class PosAuthorizationIntegrationTest {
     }
 
     @Test
-    void managerCanReadCurrentPhysicalStockCount() throws Exception {
+    void managerCanReadCurrentPhysicalStockCountForAnAssignedLocation() throws Exception {
         String managerToken = tokenForRole("MANAGER");
-        mockMvc.perform(get("/api/admin/inventory/stock-counts/current?locationId=1")
+        mockMvc.perform(get("/api/admin/inventory/stock-counts/current?locationId=" + testLocation.getId())
                 .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk());
     }

@@ -5,6 +5,8 @@ import nmk_backend.dto.*;
 import nmk_backend.service.ProcurementService;
 import nmk_backend.service.SupplierAccountService;
 import nmk_backend.service.AdminActionAuthorizationService;
+import nmk_backend.service.AdminLocationAccessService;
+import nmk_backend.repository.PurchaseOrderRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,12 +23,21 @@ public class ProcurementController {
     private final ProcurementService procurementService;
     private final SupplierAccountService supplierAccountService;
     private final AdminActionAuthorizationService authorizationService;
+    private final AdminLocationAccessService locationAccessService;
+    private final PurchaseOrderRepository purchaseOrderRepository;
 
-    public ProcurementController(ProcurementService procurementService, SupplierAccountService supplierAccountService,
-                                 AdminActionAuthorizationService authorizationService) {
+    public ProcurementController(
+            ProcurementService procurementService,
+            SupplierAccountService supplierAccountService,
+            AdminActionAuthorizationService authorizationService,
+            AdminLocationAccessService locationAccessService,
+            PurchaseOrderRepository purchaseOrderRepository
+    ) {
         this.procurementService = procurementService;
         this.supplierAccountService = supplierAccountService;
         this.authorizationService = authorizationService;
+        this.locationAccessService = locationAccessService;
+        this.purchaseOrderRepository = purchaseOrderRepository;
     }
 
     @GetMapping("/suppliers")
@@ -70,8 +81,11 @@ public class ProcurementController {
     public ResponseEntity<?> getProcurementCostReport(
             @RequestParam Long locationId,
             @RequestParam java.time.LocalDate from,
-            @RequestParam java.time.LocalDate to
+            @RequestParam java.time.LocalDate to,
+            Authentication authentication
     ) {
+        ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.getProcurementCostReport(locationId, from, to));
         } catch (IllegalArgumentException exception) {
@@ -85,8 +99,11 @@ public class ProcurementController {
             @RequestParam java.time.LocalDate from,
             @RequestParam java.time.LocalDate to,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size
+            @RequestParam(defaultValue = "50") int size,
+            Authentication authentication
     ) {
+        ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.getProcurementCostReportEntries(
                     locationId, from, to, page, size
@@ -99,17 +116,30 @@ public class ProcurementController {
     @GetMapping("/purchase-orders")
     public ResponseEntity<?> getPurchaseOrders(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size
+            @RequestParam(defaultValue = "25") int size,
+            Authentication authentication
     ) {
         try {
-            return ResponseEntity.ok(procurementService.getPurchaseOrders(page, size));
+            if ("ADMIN".equals(role(authentication))) {
+                return ResponseEntity.ok(procurementService.getPurchaseOrders(page, size));
+            }
+            return ResponseEntity.ok(procurementService.getPurchaseOrders(
+                    page, size, locationAccessService.getAccessibleLocationIds(
+                            authentication.getName(), role(authentication)
+                    )
+            ));
         } catch (IllegalArgumentException exception) {
             return badRequest(exception);
         }
     }
 
     @GetMapping("/purchase-orders/{purchaseOrderId}")
-    public ResponseEntity<?> getPurchaseOrder(@PathVariable Long purchaseOrderId) {
+    public ResponseEntity<?> getPurchaseOrder(
+            @PathVariable Long purchaseOrderId,
+            Authentication authentication
+    ) {
+        ResponseEntity<?> denied = purchaseOrderAccessFailure(purchaseOrderId, authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.getPurchaseOrder(purchaseOrderId));
         } catch (IllegalArgumentException exception) {
@@ -121,8 +151,11 @@ public class ProcurementController {
     public ResponseEntity<?> getGoodsReceipts(
             @PathVariable Long purchaseOrderId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size
+            @RequestParam(defaultValue = "25") int size,
+            Authentication authentication
     ) {
+        ResponseEntity<?> denied = purchaseOrderAccessFailure(purchaseOrderId, authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.getGoodsReceipts(purchaseOrderId, page, size));
         } catch (IllegalArgumentException exception) {
@@ -134,8 +167,11 @@ public class ProcurementController {
     public ResponseEntity<?> getSupplierReturns(
             @PathVariable Long purchaseOrderId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size
+            @RequestParam(defaultValue = "25") int size,
+            Authentication authentication
     ) {
+        ResponseEntity<?> denied = purchaseOrderAccessFailure(purchaseOrderId, authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.getSupplierReturns(purchaseOrderId, page, size));
         } catch (IllegalArgumentException exception) {
@@ -148,6 +184,8 @@ public class ProcurementController {
             @Valid @RequestBody PurchaseOrderCreateRequest request,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = locationAccessFailure(authentication, request.locationId());
+        if (denied != null) return denied;
         try {
             return ResponseEntity.status(HttpStatus.CREATED).body(
                     procurementService.createPurchaseOrder(request, authentication.getName())
@@ -165,6 +203,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = purchaseOrderAccessFailure(purchaseOrderId, authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "PURCHASE_ORDER_SUBMIT");
         } catch (IllegalArgumentException exception) {
@@ -184,6 +224,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = purchaseOrderAccessFailure(purchaseOrderId, authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "GOODS_RECEIPT");
         } catch (IllegalArgumentException exception) {
@@ -207,6 +249,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = purchaseOrderAccessFailure(purchaseOrderId, authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "SUPPLIER_RETURN");
         } catch (IllegalArgumentException exception) {
@@ -342,6 +386,33 @@ public class ProcurementController {
             return ResponseEntity.ok(supplierAccountService.getLandedCostAllocations(billId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
             return badRequest(exception);
+        }
+    }
+
+    private ResponseEntity<?> purchaseOrderAccessFailure(Long purchaseOrderId, Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Staff authentication is required"));
+        }
+        var order = purchaseOrderRepository.findById(purchaseOrderId).orElse(null);
+        if (order == null) return null;
+        return locationAccessFailure(authentication, order.getLocation().getId());
+    }
+
+    private ResponseEntity<?> locationAccessFailure(Authentication authentication, Long locationId) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Staff authentication is required"));
+        }
+        try {
+            locationAccessService.assertCanAccess(authentication.getName(), role(authentication), locationId);
+            return null;
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "message", exception.getMessage() == null
+                            ? "You are not assigned to this inventory location"
+                            : exception.getMessage()
+            ));
         }
     }
 

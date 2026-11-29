@@ -235,6 +235,30 @@ public class ProcurementService {
         return new PageImpl<>(content, pageable, ids.getTotalElements());
     }
 
+    @Transactional(readOnly = true)
+    public Page<PurchaseOrderResponse> getPurchaseOrders(
+            int page, int size, List<Long> accessibleLocationIds
+    ) {
+        validateListPage(page, size);
+        if (accessibleLocationIds == null) {
+            return getPurchaseOrders(page, size);
+        }
+        var pageable = PageRequest.of(page, size, Sort.by(
+                Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        if (accessibleLocationIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        Page<Long> ids = purchaseOrderRepository.findHistoryIdsByLocationIds(
+                accessibleLocationIds, pageable
+        );
+        List<PurchaseOrderResponse> content = ids.isEmpty() ? List.of()
+                : purchaseOrderRepository.findAllByIdIn(ids.getContent()).stream()
+                .sorted(Comparator.comparing(PurchaseOrder::getCreatedAt).reversed()
+                        .thenComparing(PurchaseOrder::getId, Comparator.reverseOrder()))
+                .map(PurchaseOrderResponse::from).toList();
+        return new PageImpl<>(content, pageable, ids.getTotalElements());
+    }
+
     private void validateListPage(int page, int size) {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("Page must be non-negative and size must be between 1 and 100");
