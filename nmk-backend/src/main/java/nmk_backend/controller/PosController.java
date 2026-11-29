@@ -12,6 +12,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -21,6 +23,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/pos")
 public class PosController {
+
+    private static final Logger log = LoggerFactory.getLogger(PosController.class);
 
     private final PosCheckoutService checkoutService;
     private final PosCatalogService catalogService;
@@ -100,10 +104,18 @@ public class PosController {
             );
             return ResponseEntity.status(HttpStatus.CREATED).body(response);
         } catch (DataIntegrityViolationException exception) {
-            // Covers simultaneous requests racing on the unique sale/stock idempotency keys.
+            Throwable rootCause = exception.getMostSpecificCause();
+            log.error(
+                    "POS checkout database integrity failure. locationId={}, shiftId={}, idempotencyKey={}, rootCauseType={}",
+                    request.getLocationId(),
+                    request.getShiftId(),
+                    request.getIdempotencyKey(),
+                    rootCause == null ? "unknown" : rootCause.getClass().getSimpleName(),
+                    exception
+            );
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
                     "message",
-                    "A checkout with this idempotency key is already being processed or was already recorded. Retry using the same key to retrieve the completed sale."
+                    "Checkout was rejected by a database integrity constraint and the transaction was rolled back. Keep this idempotency key; do not retry with a new key until the database error has been checked."
             ));
         } catch (IllegalArgumentException exception) {
             return ResponseEntity.badRequest().body(Map.of(
