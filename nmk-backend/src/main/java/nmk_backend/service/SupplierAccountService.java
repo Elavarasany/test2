@@ -239,15 +239,25 @@ public class SupplierAccountService {
         }
 
         SupplierReturn supplierReturn = null;
+        Long directSupplierReturnId = null;
         if (request.supplierReturnId() != null) {
-            supplierReturn = supplierReturnRepository.findById(request.supplierReturnId())
-                    .orElseThrow(() -> new InventoryNotFoundException("Supplier return was not found"));
-            if (!supplierReturn.getPurchaseOrder().getSupplier().getId().equals(bill.getSupplier().getId())) {
-                throw new IllegalArgumentException("Supplier return belongs to a different supplier");
-            }
-            if (bill.getPurchaseOrder() == null
-                    || !bill.getPurchaseOrder().getId().equals(supplierReturn.getPurchaseOrder().getId())) {
-                throw new IllegalArgumentException("Supplier return must belong to the purchase order linked to this bill");
+            supplierReturn = supplierReturnRepository.findById(request.supplierReturnId()).orElse(null);
+            if (supplierReturn != null) {
+                if (!supplierReturn.getPurchaseOrder().getSupplier().getId().equals(bill.getSupplier().getId())) {
+                    throw new IllegalArgumentException("Supplier return belongs to a different supplier");
+                }
+                if (bill.getPurchaseOrder() == null
+                        || !bill.getPurchaseOrder().getId().equals(supplierReturn.getPurchaseOrder().getId())) {
+                    throw new IllegalArgumentException("Legacy supplier return must belong to the purchase order linked to this bill");
+                }
+            } else {
+                Integer matches = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM direct_supplier_returns WHERE id=? AND supplier_id=?",
+                        Integer.class, request.supplierReturnId(), bill.getSupplier().getId());
+                if (matches == null || matches != 1) {
+                    throw new InventoryNotFoundException("Supplier return was not found for this supplier");
+                }
+                directSupplierReturnId = request.supplierReturnId();
             }
         }
 
@@ -264,6 +274,7 @@ public class SupplierAccountService {
         creditNote.setBill(bill);
         creditNote.setSupplier(bill.getSupplier());
         creditNote.setSupplierReturn(supplierReturn);
+        creditNote.setDirectSupplierReturnId(directSupplierReturnId);
         creditNote.setCreditNoteNumber(request.creditNoteNumber().trim());
         creditNote.setIssueDate(request.issueDate());
         creditNote.setAmount(amount);
@@ -429,10 +440,13 @@ public class SupplierAccountService {
 
     private SupplierCreditNoteResponse toCreditNoteResponse(SupplierBillCreditNote creditNote) {
         SupplierReturn supplierReturn = creditNote.getSupplierReturn();
+        Long returnId = supplierReturn != null ? supplierReturn.getId() : creditNote.getDirectSupplierReturnId();
+        String returnNumber = supplierReturn != null ? supplierReturn.getReturnNumber()
+                : returnId == null ? null : jdbcTemplate.queryForObject(
+                        "SELECT return_number FROM direct_supplier_returns WHERE id=?", String.class, returnId);
         return new SupplierCreditNoteResponse(
                 creditNote.getId(), creditNote.getBill().getId(), creditNote.getSupplier().getId(),
-                supplierReturn == null ? null : supplierReturn.getId(),
-                supplierReturn == null ? null : supplierReturn.getReturnNumber(),
+                returnId, returnNumber,
                 creditNote.getCreditNoteNumber(), creditNote.getIssueDate(), creditNote.getAmount(),
                 creditNote.getReason(), creditNote.getStatus(), creditNote.getCreatedByUsername(),
                 creditNote.getCreatedAt()
