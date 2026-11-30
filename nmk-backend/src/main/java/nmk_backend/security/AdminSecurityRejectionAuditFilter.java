@@ -34,7 +34,8 @@ public class AdminSecurityRejectionAuditFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String path = request.getRequestURI();
         String method = request.getMethod().toUpperCase(Locale.ROOT);
-        if (path == null || !path.startsWith("/api/admin/") || !isMutation(method)) {
+        if (path == null || !path.startsWith("/api/admin/")
+                || (!isMutation(method) && !isSensitiveRead(method, path))) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -72,6 +73,13 @@ public class AdminSecurityRejectionAuditFilter extends OncePerRequestFilter {
         } catch (RuntimeException auditFailure) {
             log.error("Failed to persist security rejection audit event for {} {}", method, path, auditFailure);
         }
+    }
+
+    private static boolean isSensitiveRead(String method, String path) {
+        if (!"GET".equals(method)) return false;
+        return "/api/admin/pos/customers/history".equals(path)
+                || "/api/admin/pos/customers/online-history".equals(path)
+                || AdminMutationAuditInterceptor.isPrescriptionAccessPath(path);
     }
 
     private static boolean isMutation(String method) {
