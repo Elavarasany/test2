@@ -7,6 +7,7 @@ on:
       - master
       - feature/pos-operations-v1
       - feature/pos-completion-v1
+      - fix/prescription-access-and-upload-protection
   pull_request:
     paths:
       - "nmk-backend/**"
@@ -164,3 +165,31 @@ jobs:
           test "$expected_column_count" = "1"
           test "$credit_note_fk_count" = "1"
           test "$credit_note_index_count" = "1"
+
+      - name: Validate POS exchange and direct procurement follow-up migrations
+        run: |
+          set -e
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
+          CREATE TABLE pos_returns (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
+          ) ENGINE=InnoDB;
+          CREATE TABLE supplier_bill_landed_cost_allocations (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            supplier_bill_id BIGINT NOT NULL,
+            goods_receipt_item_id BIGINT NOT NULL,
+            base_goods_value DECIMAL(14,2) NOT NULL,
+            allocated_amount DECIMAL(14,2) NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uk_supplier_bill_receipt_item (supplier_bill_id, goods_receipt_item_id)
+          ) ENGINE=InnoDB;
+          SQL
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/012-distinguish-pos-voids.sql"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/033-allow-pos-exchange-return-type.sql"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/034-add-direct-procurement-request-fingerprints.sql"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/035-support-direct-grn-landed-cost.sql"
+
+          mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "INSERT INTO pos_returns(return_type) VALUES ('EXCHANGE')"
+          mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT request_fingerprint FROM direct_goods_receipts LIMIT 0"
+          mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT request_fingerprint FROM direct_supplier_returns LIMIT 0"
+          mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT direct_goods_receipt_item_id FROM supplier_bill_landed_cost_allocations LIMIT 0"
