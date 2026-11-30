@@ -19,7 +19,7 @@ public class DirectGoodsReceiptController {
  public ResponseEntity<?> report(@RequestParam Long locationId,@RequestParam java.time.LocalDate from,
    @RequestParam java.time.LocalDate to,Authentication auth){
   try{
-   locations.assertCanAccess(auth.getName(),role(auth),locationId);
+   access.assertCanAccess(auth.getName(),role(auth),locationId);
    return ResponseEntity.ok(service.report(locationId,from,to));
   }catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",msg(e)));}
  }
@@ -30,7 +30,7 @@ public class DirectGoodsReceiptController {
    @RequestHeader(value="X-Admin-Action-Authorization",required=false) String token,Authentication auth){
   try{
    Map<String,Object> draft=service.detail(id);
-   locations.assertCanAccess(auth.getName(),role(auth),((Number)draft.get("locationId")).longValue());
+   access.assertCanAccess(auth.getName(),role(auth),((Number)draft.get("locationId")).longValue());
    authz.consumeAuthorization(auth.getName(),token,"GOODS_RECEIPT");
    return ResponseEntity.ok(service.cancel(id,auth.getName()));
   }catch(IllegalArgumentException e){return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message",msg(e)));}
