@@ -65,6 +65,18 @@ public class ProcurementController {
         }
     }
 
+    @PutMapping("/suppliers/{supplierId}")
+    public ResponseEntity<?> updateSupplier(@PathVariable Long supplierId,
+            @Valid @RequestBody SupplierCreateRequest request) {
+        try {
+            return ResponseEntity.ok(procurementService.updateSupplier(supplierId, request));
+        } catch (DataIntegrityViolationException exception) {
+            return conflict("Supplier could not be updated because a related database constraint was violated");
+        } catch (IllegalArgumentException exception) {
+            return badRequest(exception);
+        }
+    }
+
     @PatchMapping("/suppliers/{supplierId}/active")
     public ResponseEntity<?> setSupplierActive(
             @PathVariable Long supplierId,
