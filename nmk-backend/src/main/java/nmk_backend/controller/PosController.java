@@ -9,6 +9,7 @@ import nmk_backend.entity.Order;
 import nmk_backend.repository.OrderRepository;
 import nmk_backend.service.PosCatalogService;
 import nmk_backend.service.PosCheckoutService;
+import nmk_backend.service.AdminLocationAccessService;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -38,6 +39,7 @@ public class PosController {
     private final PosCheckoutService checkoutService;
     private final PosCatalogService catalogService;
     private final OrderRepository orderRepository;
+    private final AdminLocationAccessService locationAccessService;
 
     public PosController(
             PosCheckoutService checkoutService,
@@ -50,11 +52,13 @@ public class PosController {
     public PosController(
             PosCheckoutService checkoutService,
             PosCatalogService catalogService,
-            OrderRepository orderRepository
+            OrderRepository orderRepository,
+            AdminLocationAccessService locationAccessService
     ) {
         this.checkoutService = checkoutService;
         this.catalogService = catalogService;
         this.orderRepository = orderRepository;
+        this.locationAccessService = locationAccessService;
     }
 
     @GetMapping("/locations")
@@ -122,7 +126,8 @@ public class PosController {
     public ResponseEntity<?> getOnlineCustomerHistory(
             @RequestParam String phone,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size
+            @RequestParam(defaultValue = "50") int size,
+            Authentication authentication
     ) {
         String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
         if (page < 0 || size < 1 || size > 100 || digits.length() < 10 || digits.length() > 15) {
@@ -132,9 +137,20 @@ public class PosController {
             throw new IllegalStateException("Online customer history is unavailable.");
         }
         PageRequest pageable = PageRequest.of(page, size);
-        Page<Long> idPage = orderRepository.findCustomerOrderIdsByPhoneLastTen(
-                digits.substring(digits.length() - 10), pageable
-        );
+        String role = authenticatedRole(authentication);
+        String lastTen = digits.substring(digits.length() - 10);
+        Page<Long> idPage;
+        if ("ADMIN".equalsIgnoreCase(role)) {
+            idPage = orderRepository.findCustomerOrderIdsByPhoneLastTen(lastTen, pageable);
+        } else {
+            List<Long> allowedLocations = locationAccessService.getAccessibleLocationIds(
+                    authentication.getName(), role
+            );
+            idPage = allowedLocations.isEmpty() ? Page.empty(pageable)
+                    : orderRepository.findCustomerOrderIdsByPhoneLastTenAndLocationIdIn(
+                            lastTen, allowedLocations, pageable
+                    );
+        }
         if (idPage.isEmpty()) {
             return ResponseEntity.ok(new PageImpl<>(
                     List.of(), pageable, idPage.getTotalElements()
