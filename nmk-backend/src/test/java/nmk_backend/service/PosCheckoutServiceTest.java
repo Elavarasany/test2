@@ -32,6 +32,8 @@ class PosCheckoutServiceTest {
     private InventoryService inventoryService;
     private PosShiftService shiftService;
     private ObjectMapper objectMapper;
+    private AdminLocationAccessService locationAccessService;
+    private PrescriptionCloudinaryService prescriptionStorage;
     private PosCheckoutService service;
 
     private Product product;
@@ -50,6 +52,8 @@ class PosCheckoutServiceTest {
         inventoryService = mock(InventoryService.class);
         shiftService = mock(PosShiftService.class);
         objectMapper = new ObjectMapper();
+        locationAccessService = mock(AdminLocationAccessService.class);
+        prescriptionStorage = mock(PrescriptionCloudinaryService.class);
 
         service = new PosCheckoutService(
                 saleRepository,
@@ -59,7 +63,9 @@ class PosCheckoutServiceTest {
                 adminRepository,
                 inventoryService,
                 shiftService,
-                objectMapper
+                objectMapper,
+                locationAccessService,
+                prescriptionStorage
         );
 
         product = new Product();
