@@ -88,6 +88,51 @@ class AdminMutationAuditInterceptorTest {
     }
 
     @Test
+    void auditsPrescriptionReadsButDoesNotAuditOtherReadsOrSimilarPaths() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("manager", "n/a",
+                        List.of(new SimpleGrantedAuthority("ROLE_MANAGER")))
+        );
+        AdminMutationAuditInterceptor interceptor = new AdminMutationAuditInterceptor(auditService);
+
+        MockHttpServletRequest prescription = new MockHttpServletRequest();
+        prescription.setRequestURI("/api/admin/orders/42/items/7/prescription");
+        prescription.setMethod("GET");
+        MockHttpServletResponse deniedResponse = new MockHttpServletResponse();
+        deniedResponse.setStatus(403);
+        interceptor.afterCompletion(prescription, deniedResponse, new Object(), null);
+
+        MockHttpServletRequest posPrescription = new MockHttpServletRequest();
+        posPrescription.setRequestURI("/api/admin/pos/sales/81/items/12/prescription");
+        posPrescription.setMethod("GET");
+        MockHttpServletResponse posResponse = new MockHttpServletResponse();
+        posResponse.setStatus(200);
+        interceptor.afterCompletion(posPrescription, posResponse, new Object(), null);
+
+        MockHttpServletRequest ordinaryRead = new MockHttpServletRequest();
+        ordinaryRead.setRequestURI("/api/admin/orders");
+        ordinaryRead.setMethod("GET");
+        interceptor.afterCompletion(ordinaryRead, new MockHttpServletResponse(), new Object(), null);
+
+        MockHttpServletRequest malformedPath = new MockHttpServletRequest();
+        malformedPath.setRequestURI("/api/admin/orders/42/items/7/prescription/extra");
+        malformedPath.setMethod("GET");
+        interceptor.afterCompletion(malformedPath, new MockHttpServletResponse(), new Object(), null);
+
+        ArgumentCaptor<AdminAuditEvent> captor = ArgumentCaptor.forClass(AdminAuditEvent.class);
+        verify(auditService, times(2)).record(captor.capture());
+        List<AdminAuditEvent> events = captor.getAllValues();
+        AdminAuditEvent event = events.get(0);
+        assertEquals("GET", event.getHttpMethod());
+        assertEquals("/api/admin/orders/42/items/7/prescription", event.getRequestPath());
+        assertEquals(403, event.getResponseStatus());
+        assertEquals("FAILURE", event.getOutcome());
+        assertEquals("manager", event.getActorUsername());
+        assertEquals("/api/admin/pos/sales/81/items/12/prescription", events.get(1).getRequestPath());
+        assertEquals("SUCCESS", events.get(1).getOutcome());
+    }
+
+    @Test
     void rejectsUntrustedRequestId() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRequestURI("/api/admin/pos/shifts/open");

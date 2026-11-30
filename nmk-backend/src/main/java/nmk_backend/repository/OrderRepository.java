@@ -37,6 +37,22 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             Pageable pageable
     );
 
+    @Query("""
+        SELECT o.id
+        FROM Order o
+        WHERE o.stockReserved = true
+          AND o.paymentStatus = 'PENDING'
+          AND o.orderStatus = 'PENDING'
+          AND o.paymentCreationStatus = 'NOT_STARTED'
+          AND o.reservationExpiresAt IS NOT NULL
+          AND o.reservationExpiresAt <= :now
+        ORDER BY o.reservationExpiresAt ASC, o.id ASC
+    """)
+    Page<Long> findExpiredUnstartedReservationIds(
+            @Param("now") LocalDateTime now,
+            Pageable pageable
+    );
+
     Optional<Order> findByRazorpayOrderId(String razorpayOrderId);
 
     Optional<Order> findByRazorpayPaymentId(String razorpayPaymentId);

@@ -3,6 +3,7 @@ package nmk_backend.controller;
 import nmk_backend.dto.AdminOrderItemResponse;
 import nmk_backend.service.OrderService;
 import nmk_backend.service.AdminActionAuthorizationService;
+import nmk_backend.service.AdminLocationAccessService;
 import org.springframework.security.core.Authentication;
 
 import nmk_backend.dto.UpdateDeliveryDetailsRequest;
@@ -48,6 +49,7 @@ public class AdminOrderController {
     private static final Logger log = LoggerFactory.getLogger(AdminOrderController.class);
 
     private final AdminActionAuthorizationService authorizationService;
+    private final AdminLocationAccessService locationAccessService;
     private final SmsService smsService;
 
     private final OrderRepository orderRepository;
@@ -67,6 +69,32 @@ public class AdminOrderController {
             "CANCELLED"
     );
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminOrderController(
+            OrderRepository orderRepository,
+            OrderRefundRepository orderRefundRepository,
+            OrderService orderService,
+            SmsService smsService,
+            AdminActionAuthorizationService authorizationService,
+            AdminLocationAccessService locationAccessService,
+            PrescriptionCloudinaryService prescriptionStorage,
+            RazorpayRefundRequestService refundRequestService,
+            RazorpayRefundInitiationService refundInitiationService,
+            @Value("${app.public-url:http://localhost:5173}") String publicUrl
+    ) {
+        this.orderRepository = orderRepository;
+        this.orderRefundRepository = orderRefundRepository;
+        this.orderService = orderService;
+        this.prescriptionStorage = prescriptionStorage;
+        this.refundRequestService = refundRequestService;
+        this.refundInitiationService = refundInitiationService;
+        this.smsService = smsService;
+        this.authorizationService = authorizationService;
+        this.locationAccessService = locationAccessService;
+        this.publicUrl = publicUrl.replaceAll("/+$", "");
+    }
+
+    // Retain the previous constructor for existing focused unit tests.
     public AdminOrderController(
             OrderRepository orderRepository,
             OrderRefundRepository orderRefundRepository,
@@ -86,6 +114,7 @@ public class AdminOrderController {
         this.refundInitiationService = refundInitiationService;
         this.smsService = smsService;
         this.authorizationService = authorizationService;
+        this.locationAccessService = null;
         this.publicUrl = publicUrl.replaceAll("/+$", "");
     }
 
@@ -187,10 +216,16 @@ public class AdminOrderController {
     @Transactional(readOnly = true)
     public ResponseEntity<?> getPrescriptionAccess(
             @PathVariable Long orderId,
-            @PathVariable Long itemId
+            @PathVariable Long itemId,
+            Authentication authentication
     ) {
         if (orderId == null || orderId <= 0 || itemId == null || itemId <= 0) {
             return ResponseEntity.badRequest().body(Map.of("message", "Invalid order or item."));
+        }
+        if (authentication == null || !authentication.isAuthenticated()
+                || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Staff authentication is required."));
         }
         Order order = orderRepository.findWithItemsByIdIn(List.of(orderId))
                 .stream().filter(candidate -> orderId.equals(candidate.getId()))
@@ -198,6 +233,27 @@ public class AdminOrderController {
         if (order == null) {
             return ResponseEntity.notFound().build();
         }
+
+        String role = authentication.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .filter(authority -> authority.startsWith("ROLE_"))
+                .map(authority -> authority.substring(5))
+                .findFirst().orElse("");
+        if (!"ADMIN".equalsIgnoreCase(role)) {
+            // Orders without a location snapshot cannot safely be exposed to location-scoped staff.
+            if (order.getInventoryLocationId() == null || locationAccessService == null) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "You are not authorized to access this prescription."));
+            }
+            try {
+                locationAccessService.assertCanAccess(
+                        authentication.getName(), role, order.getInventoryLocationId());
+            } catch (IllegalArgumentException denied) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "You are not authorized to access this prescription."));
+            }
+        }
+
         OrderItem item = order.getItems().stream()
                 .filter(candidate -> itemId.equals(candidate.getId()))
                 .findFirst().orElse(null);

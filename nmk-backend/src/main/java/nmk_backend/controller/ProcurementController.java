@@ -43,17 +43,27 @@ public class ProcurementController {
     @GetMapping("/suppliers")
     public ResponseEntity<?> getSuppliers(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size
+            @RequestParam(defaultValue = "50") int size,
+            Authentication authentication
     ) {
         try {
-            return ResponseEntity.ok(procurementService.getSuppliers(page, size));
+            var suppliers = procurementService.getSuppliers(page, size);
+            boolean administrator = authentication != null && authentication.getAuthorities().stream()
+                    .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+            // Managers need supplier names/contact details for receiving, but not bank account data.
+            return ResponseEntity.ok(administrator
+                    ? suppliers
+                    : suppliers.map(SupplierDirectoryResponse::from));
         } catch (IllegalArgumentException exception) {
             return badRequest(exception);
         }
     }
 
     @PostMapping("/suppliers")
-    public ResponseEntity<?> createSupplier(@Valid @RequestBody SupplierCreateRequest request) {
+    public ResponseEntity<?> createSupplier(@Valid @RequestBody SupplierCreateRequest request,
+            Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.status(HttpStatus.CREATED).body(procurementService.createSupplier(request));
         } catch (DataIntegrityViolationException exception) {
@@ -67,7 +77,9 @@ public class ProcurementController {
 
     @PutMapping("/suppliers/{supplierId}")
     public ResponseEntity<?> updateSupplier(@PathVariable Long supplierId,
-            @Valid @RequestBody SupplierCreateRequest request) {
+            @Valid @RequestBody SupplierCreateRequest request, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.updateSupplier(supplierId, request));
         } catch (DataIntegrityViolationException exception) {
@@ -80,8 +92,11 @@ public class ProcurementController {
     @PatchMapping("/suppliers/{supplierId}/active")
     public ResponseEntity<?> setSupplierActive(
             @PathVariable Long supplierId,
-            @Valid @RequestBody SupplierStatusRequest request
+            @Valid @RequestBody SupplierStatusRequest request,
+            Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.setSupplierActive(supplierId, request.active()));
         } catch (IllegalArgumentException exception) {
@@ -285,6 +300,8 @@ public class ProcurementController {
             @RequestParam(required = false) LocalDate asOfDate,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getPayablesAging(
                     supplierId, asOfDate, authentication.getName()
@@ -301,6 +318,8 @@ public class ProcurementController {
             @RequestParam(defaultValue = "25") int size,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getBills(supplierId, page, size, authentication.getName()));
         } catch (IllegalArgumentException exception) {
@@ -314,6 +333,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "SUPPLIER_BILL_POST");
         } catch (IllegalArgumentException exception) {
@@ -336,6 +357,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "SUPPLIER_PAYMENT");
         } catch (IllegalArgumentException exception) {
@@ -359,6 +382,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "SUPPLIER_CREDIT_NOTE");
         } catch (IllegalArgumentException exception) {
@@ -376,6 +401,8 @@ public class ProcurementController {
 
     @GetMapping("/supplier-bills/{billId}/credit-notes")
     public ResponseEntity<?> getSupplierCreditNotes(@PathVariable Long billId, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getCreditNotes(billId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
@@ -385,6 +412,8 @@ public class ProcurementController {
 
     @GetMapping("/supplier-bills/{billId}/payments")
     public ResponseEntity<?> getSupplierPayments(@PathVariable Long billId, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getPayments(billId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
@@ -394,11 +423,22 @@ public class ProcurementController {
 
     @GetMapping("/supplier-bills/{billId}/landed-cost-allocations")
     public ResponseEntity<?> getLandedCostAllocations(@PathVariable Long billId, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getLandedCostAllocations(billId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
             return badRequest(exception);
         }
+    }
+
+    private ResponseEntity<?> administratorOnly(Authentication authentication) {
+        if (authentication == null || authentication.getAuthorities().stream()
+                .noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only administrators may access this supplier operation"));
+        }
+        return null;
     }
 
     private ResponseEntity<?> purchaseOrderAccessFailure(Long purchaseOrderId, Authentication authentication) {

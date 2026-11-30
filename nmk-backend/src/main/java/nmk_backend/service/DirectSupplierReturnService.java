@@ -8,6 +8,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 @Service
 public class DirectSupplierReturnService {
@@ -26,20 +29,24 @@ public class DirectSupplierReturnService {
         String key = required(request.get("idempotencyKey"), "idempotencyKey", 100);
         Admin actor = admins.findByUsername(username)
                 .orElseThrow(() -> new IllegalArgumentException("Admin account was not found"));
-        var prior = db.queryForList("SELECT id FROM direct_supplier_returns WHERE idempotency_key=?", key);
-        if (!prior.isEmpty()) return detail(((Number) prior.get(0).get("id")).longValue());
+        Object raw = request.get("items");
+        if (!(raw instanceof List<?> items) || items.isEmpty()) throw new IllegalArgumentException("At least one return line is required");
+        String fingerprint = returnFingerprint(receiptId, reason, items);
+        var prior = db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_supplier_returns WHERE idempotency_key=?", key);
+        if (!prior.isEmpty()) return replayReturn(prior.get(0), fingerprint);
         var receipts = db.queryForList("SELECT * FROM direct_goods_receipts WHERE id=? FOR UPDATE", receiptId);
         if (receipts.isEmpty()) throw new IllegalArgumentException("Goods receipt was not found");
         Map<String,Object> receipt = receipts.get(0);
         if (!"CONFIRMED".equals(receipt.get("status"))) throw new IllegalArgumentException("Only a confirmed GRN can be returned");
-        Object raw = request.get("items");
-        if (!(raw instanceof List<?> items) || items.isEmpty()) throw new IllegalArgumentException("At least one return line is required");
+        // Recheck after locking the GRN: concurrent retries for this receipt serialize here.
+        prior = db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_supplier_returns WHERE idempotency_key=?", key);
+        if (!prior.isEmpty()) return replayReturn(prior.get(0), fingerprint);
         Set<Long> seen = new HashSet<>();
         String number = "SRET-" + UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
         long supplierId = ((Number)receipt.get("supplier_id")).longValue();
         long locationId = ((Number)receipt.get("location_id")).longValue();
-        db.update("INSERT INTO direct_supplier_returns(return_number,direct_goods_receipt_id,supplier_id,location_id,reason,idempotency_key,created_by_username) VALUES(?,?,?,?,?,?,?)",
-                number, receiptId, supplierId, locationId, reason, key, actor.getUsername());
+        db.update("INSERT INTO direct_supplier_returns(return_number,direct_goods_receipt_id,supplier_id,location_id,reason,idempotency_key,request_fingerprint,created_by_username) VALUES(?,?,?,?,?,?,?,?)",
+                number, receiptId, supplierId, locationId, reason, key, fingerprint, actor.getUsername());
         long returnId = db.queryForObject("SELECT id FROM direct_supplier_returns WHERE idempotency_key=?", Long.class, key);
         for (Object rawItem : items) {
             if (!(rawItem instanceof Map<?,?> item)) throw new IllegalArgumentException("Invalid supplier return line");
@@ -85,6 +92,32 @@ public class DirectSupplierReturnService {
         Map<String,Object> result = new LinkedHashMap<>(rows.get(0));
         result.put("items", db.queryForList("SELECT i.id,i.variant_id AS variantId,p.name AS productName,v.variant_name AS variantName,v.sku,i.quantity,i.unit_cost AS unitCost FROM direct_supplier_return_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.return_id=? ORDER BY i.id", id));
         return result;
+    }
+
+    private Map<String,Object> replayReturn(Map<String,Object> prior, String fingerprint) {
+        Object stored = prior.get("requestFingerprint");
+        if (stored == null || !fingerprint.equalsIgnoreCase(String.valueOf(stored))) {
+            throw new IllegalArgumentException("Supplier return idempotency key was already used with different or unverifiable details");
+        }
+        return detail(((Number) prior.get("id")).longValue());
+    }
+
+    private String returnFingerprint(long receiptId, String reason, List<?> items) {
+        List<String> lines = new ArrayList<>();
+        for (Object raw : items) {
+            if (!(raw instanceof Map<?,?> item)) throw new IllegalArgumentException("Invalid supplier return line");
+            long variantId = positive(item.get("variantId"), "variantId");
+            int quantity = quantity(item.get("quantity"));
+            lines.add(variantId + "|" + quantity);
+        }
+        Collections.sort(lines);
+        String canonical = receiptId + "|" + reason + "|" + String.join(";", lines);
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
     }
 
     private static long positive(Object value,String field) { try { long n=Long.parseLong(String.valueOf(value)); if(n>0)return n; } catch(Exception ignored){} throw new IllegalArgumentException(field+" must be positive"); }

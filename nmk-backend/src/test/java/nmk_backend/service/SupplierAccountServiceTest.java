@@ -276,6 +276,9 @@ class SupplierAccountServiceTest {
         when(supplierRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(supplier));
         when(billRepository.findByIdempotencyKey("LC-31")).thenReturn(Optional.empty(), Optional.empty());
         when(billRepository.existsBySupplierIdAndInvoiceNumberIgnoreCase(7L, "FRT-31")).thenReturn(false);
+        InventoryLocation orderLocation = new InventoryLocation();
+        orderLocation.setId(4L);
+        order.setLocation(orderLocation);
         when(purchaseOrderRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(order));
         when(goodsReceiptRepository.findByPurchaseOrderIdOrderByCreatedAtDesc(31L)).thenReturn(List.of(receipt));
         when(billRepository.saveAndFlush(any(SupplierBill.class))).thenAnswer(invocation -> {

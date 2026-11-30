@@ -97,8 +97,8 @@ public class OrderController {
         // Persist IN_PROGRESS BEFORE making the external Razorpay request.
         // If this fails, Razorpay has not been called, so stock can be released.
         try {
+            orderService.markPaymentCreationInProgress(order.getId());
             order.setPaymentCreationStatus("IN_PROGRESS");
-            orderRepository.saveAndFlush(order);
 
         } catch (Exception e) {
             log.error("Could not persist payment creation status; orderId={}, exceptionType={}",

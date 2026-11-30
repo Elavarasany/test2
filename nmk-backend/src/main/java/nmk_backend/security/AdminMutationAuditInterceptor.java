@@ -21,6 +21,8 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
     public static final String AUDIT_RECORDED_ATTRIBUTE = AdminMutationAuditInterceptor.class.getName() + ".RECORDED";
     private static final Logger log = LoggerFactory.getLogger(AdminMutationAuditInterceptor.class);
     private static final Pattern SAFE_REQUEST_ID = Pattern.compile("[A-Za-z0-9._:-]{1,100}");
+    private static final Pattern PRESCRIPTION_ACCESS_PATH = Pattern.compile(
+            "^/api/admin/(?:orders|pos/sales)/[0-9]+/items/[0-9]+/prescription$");
     private final AdminAuditEventService auditService;
 
     public AdminMutationAuditInterceptor(AdminAuditEventService auditService) {
@@ -33,7 +35,7 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
         String path = request.getRequestURI();
         String method = request.getMethod().toUpperCase(Locale.ROOT);
         if (path == null || !path.startsWith("/api/admin/")
-                || !isMutation(method)) return;
+                || !isAuditedRequest(method, path)) return;
         request.setAttribute(AUDIT_RECORDED_ATTRIBUTE, Boolean.TRUE);
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -61,6 +63,11 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
             // Do not replace the business response with an audit persistence error.
             log.error("Failed to persist admin mutation audit event for {} {}", method, path, auditFailure);
         }
+    }
+
+    private static boolean isAuditedRequest(String method, String path) {
+        return isMutation(method)
+                || ("GET".equals(method) && PRESCRIPTION_ACCESS_PATH.matcher(path).matches());
     }
 
     private static boolean isMutation(String method) {

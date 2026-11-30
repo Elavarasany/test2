@@ -10,7 +10,7 @@ The Maven project is in `nmk-backend/`. Run Maven commands from that directory.
 
 - Java 27 (as configured in `nmk-backend/pom.xml`).
 - MySQL 8 for local manual testing.
-- Maven 3.9+ (or the Maven Wrapper if one is added).
+- Maven 3.9+ (or the included Maven Wrapper).
 
 ## Local development
 
@@ -20,7 +20,7 @@ The Maven project is in `nmk-backend/`. Run Maven commands from that directory.
 4. Run from `nmk-backend/`:
 
    ```powershell
-   mvn spring-boot:run
+   .\mvnw.cmd spring-boot:run
    ```
 
 The local profile uses Hibernate `ddl-auto=update` for the isolated manual-test database only. It does not run SQL-only scripts or replace a reviewed migration process. Read [LOCAL-DATABASE-SETUP.md](nmk-backend/LOCAL-DATABASE-SETUP.md).

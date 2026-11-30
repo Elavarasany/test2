@@ -141,8 +141,8 @@ class OrderControllerTest {
         when(pendingOrder.getId())
                 .thenReturn(15L);
 
-        when(orderRepository.saveAndFlush(pendingOrder))
-                .thenThrow(new RuntimeException("Database unavailable"));
+        doThrow(new RuntimeException("Database unavailable"))
+                .when(orderService).markPaymentCreationInProgress(15L);
 
         ResponseEntity<?> response =
                 orderController.createCheckout(request);
@@ -152,8 +152,7 @@ class OrderControllerTest {
                 response.getStatusCode()
         );
 
-        verify(pendingOrder)
-                .setPaymentCreationStatus("IN_PROGRESS");
+        verify(orderService).markPaymentCreationInProgress(15L);
 
         verify(orderService).releaseReservation(15L);
 
@@ -187,8 +186,8 @@ class OrderControllerTest {
         verify(pendingOrder)
                 .setPaymentCreationStatus("IN_PROGRESS");
 
-        verify(orderRepository, times(1))
-                .saveAndFlush(pendingOrder);
+        verify(orderService).markPaymentCreationInProgress(20L);
+        verify(orderRepository, never()).saveAndFlush(pendingOrder);
 
         verify(orderService, never())
                 .releaseReservation(anyLong());
@@ -253,8 +252,8 @@ class OrderControllerTest {
         verify(pendingOrder)
                 .setPaymentCreationStatus("CREATED");
 
-        verify(orderRepository, times(2))
-                .saveAndFlush(pendingOrder);
+        verify(orderService).markPaymentCreationInProgress(30L);
+        verify(orderRepository, times(1)).saveAndFlush(pendingOrder);
 
         verify(orderService, never())
                 .releaseReservation(anyLong());

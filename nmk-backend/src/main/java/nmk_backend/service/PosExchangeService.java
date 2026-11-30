@@ -138,10 +138,10 @@ public class PosExchangeService {
   sales.saveAndFlush(replacement);
 
   for(PosReturnItem item:ret.getItems()) if("RESTOCK".equals(item.getRestockDisposition()))
-   inventory.restockCustomerReturn(location.getId(),item.getSaleItem().getVariantId(),item.getQuantity(),
+   inventory.restockCustomerReturnByAdmin(location.getId(),item.getSaleItem().getVariantId(),item.getQuantity(),
     "POS-EXCHANGE-RETURN-STOCK:"+key+":"+item.getSaleItem().getId(),actor.getId(),"Exchange return "+ret.getReturnNumber(),ret.getId());
   for(PosSaleItem item:replacement.getItems())
-   inventory.sellStock(location.getId(),item.getVariantId(),item.getQuantity(),"POS-EXCHANGE-SALE-STOCK:"+key+":"+item.getVariantId(),
+   inventory.sellStockByAdmin(location.getId(),item.getVariantId(),item.getQuantity(),"POS-EXCHANGE-SALE-STOCK:"+key+":"+item.getVariantId(),
     actor.getId(),"Exchange replacement "+replacement.getInvoiceNumber(),"POS_SALE",replacement.getId());
 
   PosExchange exchange=new PosExchange(); exchange.setOriginalSale(original); exchange.setReturnRecord(ret);

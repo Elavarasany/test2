@@ -6,12 +6,12 @@ Status: configuration review in progress. This document is a deployment gate, no
 
 - Activate the production profile with `SPRING_PROFILES_ACTIVE=prod`.
 - Backend listens on the hosting platform's `PORT` environment variable when supplied, and defaults to `8080` for local use.
-- The base datasource requires `AIVEN_HOST`, `AIVEN_PORT`, `AIVEN_DATABASE`, `AIVEN_USER`, and `AIVEN_PASSWORD`. JDBC uses `sslMode=REQUIRED`; confirm the selected database provider's TLS requirements and certificate-validation policy before launch.
+- The production profile requires `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD`; it no longer silently falls back to localhost. The checked-in `.env.example` uses an Aiven-style JDBC URL with `sslMode=REQUIRED`. Confirm the selected database provider's TLS requirements and certificate-validation policy before launch.
 - `JWT_SECRET` is required. The application builds an HMAC signing key with JJWT; provision at least 32 random bytes and keep the value outside source control. The current implementation uses the configured string's UTF-8 bytes directly; do not Base64-decode the value. Startup now validates the HMAC key immediately, so a weak key fails application startup rather than the first login. Rotating it invalidates existing sessions.
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` are required by the base configuration. Use live credentials only in the production secret store, never in frontend `VITE_*` variables.
 - `APP_CORS_ALLOWED_ORIGINS` is required by the production profile. Supply only the exact storefront/admin HTTPS origin(s), comma-separated; do not include paths, wildcard origins, localhost, or preview domains. The security configuration rejects wildcard origins and rejects non-HTTPS origins when the production profile is active.
 - Production disables SQL display, enables Hibernate schema validation (not schema mutation), disables Flyway auto-run, disables open-in-view, and suppresses detailed error messages/stack traces.
-- The frontend's `.env.example` documents `VITE_API_BASE_URL`. Set it at build time to the deployed backend API base ending in `/api`. If it is omitted from a separately hosted production frontend, the frontend falls back to same-origin relative API paths and will likely call the wrong host.
+- The frontend's `.env.example` documents `VITE_API_BASE_URL`. Set it at build time to the deployed backend API base ending in `/api`. The frontend validates this value at startup; a missing or invalid production URL displays a configuration error instead of silently falling back to same-origin relative API paths.
 - `AdminDataInitializer` supports a one-time initial administrator via `ADMIN_BOOTSTRAP_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD`. It creates the account only if that username does not already exist. Remove both variables from the deployment environment immediately after verifying the first administrator can sign in and create/manage staff.
 - Demo website-image seeding is now controlled by `website-images.bootstrap.enabled`. It defaults to enabled for existing development/test behavior and is explicitly disabled in `application-prod.properties`; production will not silently populate demo placeholder image URLs.
 
@@ -28,7 +28,9 @@ Status: configuration review in progress. This document is a deployment gate, no
 Backend:
 - `SPRING_PROFILES_ACTIVE=prod`
 - `PORT` (only when required by the selected hosting platform; otherwise the backend defaults to `8080`)
-- `AIVEN_HOST`, `AIVEN_PORT`, `AIVEN_DATABASE`, `AIVEN_USER`, `AIVEN_PASSWORD`
+- `SPRING_DATASOURCE_URL` (absolute MySQL JDBC URL; use the database provider's required TLS mode, e.g. `sslMode=REQUIRED` for Aiven)
+- `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`
+- `APP_PUBLIC_URL` (public HTTPS storefront origin used to construct customer order-tracking links)
 - `JWT_SECRET` (at least 32 random bytes; supplied string bytes are used directly, not Base64-decoded)
 - `APP_CORS_ALLOWED_ORIGINS` (exact HTTPS origins)
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
@@ -72,13 +74,15 @@ SMS remains disabled in the current base configuration. Do not enable it until c
 ## Payment webhook exception visibility
 
 - Added a read-only paginated `GET /api/admin/pos/payments/webhook-review` endpoint for managers/admins. It returns safe event metadata and extracted provider refund/payment identifiers but never the raw webhook payload.
+- The POS frontend includes a read-only Payment exceptions screen with refresh, pagination, empty/error states and no refund/retry/resolution controls.
 - Added unit tests for refund metadata extraction, malformed payload visibility, and pagination validation.
-- This endpoint is not a refund processor or reconciliation workflow. No provider refund is created or marked successful, and there is no resolution action or frontend screen yet.
+- This is not a refund processor or reconciliation workflow. No provider refund is created or marked successful from this screen.
 
 ## Additional changes made in this review
 
 - JWT signing-key strength is now validated at application startup; weak keys fail fast. Added unit tests for accepted and rejected key lengths.
-- Backend `.env.example` now shows the production profile, hosting port, correct JWT secret handling, and removes an unused `APP_CORS_REQUIRE_HTTPS` variable (HTTPS enforcement is set by the production profile itself).
+- Backend `.env.example` now uses the actual `SPRING_DATASOURCE_*` variables consumed by the application, documents the database TLS URL, and includes `APP_PUBLIC_URL`.
+- `application-prod.properties` requires the production database URL/credentials and public storefront URL so production cannot silently fall back to localhost.
 
 ## Change made in the previous review
 
@@ -102,7 +106,8 @@ No deployment, live database access, migration execution, PR merge, or productio
 - [ ] Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` on the backend only.
 - [ ] Confirm new prescription uploads use the backend endpoint, are content-signature checked, limited to 5 MB, and stored with Cloudinary delivery type `authenticated`.
 - [ ] Confirm Admin obtains a five-minute download URL only through the order/item-scoped endpoint.
-- [ ] Disable the old unsigned `nmk_opticals` upload preset after the new flow is deployed and verified.
+- [ ] Do not disable the unsigned `nmk_opticals` preset yet: the Admin frontend still uses it for product, marketing and website image uploads. Before disabling it, move those image flows to a separately restricted preset or backend-signed upload and verify no legacy prescription flow depends on it.
+- [ ] Until replacement, restrict the unsigned preset to the required image formats, size limits and intended upload folders; monitor usage. Prescription uploads must continue through the authenticated-storage backend endpoint.
 - [ ] Treat old order prescription URLs as legacy public files; inventory and re-upload them only under an approved migration plan.
 - [ ] Configure the reverse proxy to permit the 6 MB multipart upload request ceiling for `/api/prescriptions/upload`; the JSON body ceiling remains 1 MB.
 

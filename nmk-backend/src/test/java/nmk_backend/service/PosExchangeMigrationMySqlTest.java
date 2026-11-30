@@ -49,10 +49,13 @@ class PosExchangeMigrationMySqlTest {
    jdbc.execute("CREATE TABLE pos_sales (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB");
    jdbc.execute("CREATE TABLE pos_returns (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB");
    jdbc.execute("CREATE TABLE pos_shifts (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB");
+   new ResourceDatabasePopulator(new ClassPathResource("db/manual/012-distinguish-pos-voids.sql")).execute(target);
    new ResourceDatabasePopulator(new ClassPathResource("db/manual/014-create-pos-exchanges.sql")).execute(target);
 
    jdbc.update("INSERT INTO pos_sales(id) VALUES (1),(2),(3),(4)");
-   jdbc.update("INSERT INTO pos_returns(id) VALUES (1),(2)");
+   jdbc.update("INSERT INTO pos_returns(id,return_type) VALUES (1,'EXCHANGE'),(2,'RETURN')");
+   assertThrows(DataAccessException.class, () -> jdbc.update("INSERT INTO pos_returns(return_type) VALUES ('UNSUPPORTED')"),
+           "The return type constraint must reject unsupported values");
    jdbc.update("INSERT INTO pos_shifts(id) VALUES (1)");
    jdbc.update("""
     INSERT INTO pos_exchanges

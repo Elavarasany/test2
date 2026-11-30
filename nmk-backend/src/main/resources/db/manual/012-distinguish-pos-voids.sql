@@ -8,4 +8,4 @@ ALTER TABLE pos_returns
 
 ALTER TABLE pos_returns
     ADD CONSTRAINT chk_pos_returns_type
-    CHECK (return_type IN ('RETURN', 'VOID'));
+    CHECK (return_type IN ('RETURN', 'VOID', 'EXCHANGE'));
