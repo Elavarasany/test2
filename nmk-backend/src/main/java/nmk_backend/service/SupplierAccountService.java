@@ -77,6 +77,18 @@ public class SupplierAccountService {
         Admin actor = requireActor(username);
         validateBillRequest(request);
         Long billLocationId = request.locationId();
+        if (request.purchaseOrderId() != null) {
+            Long purchaseOrderLocationId = jdbcTemplate.queryForObject(
+                    "SELECT location_id FROM purchase_orders WHERE id = ? AND supplier_id = ?",
+                    Long.class, request.purchaseOrderId(), request.supplierId());
+            if (purchaseOrderLocationId == null) {
+                throw new IllegalArgumentException("The linked purchase order must belong to the selected supplier");
+            }
+            if (billLocationId != null && !billLocationId.equals(purchaseOrderLocationId)) {
+                throw new IllegalArgumentException("Supplier bill location must match the linked purchase order location");
+            }
+            billLocationId = purchaseOrderLocationId;
+        }
         if (request.directGoodsReceiptId() != null) {
             Long grnLocationId = jdbcTemplate.queryForObject(
                     "SELECT location_id FROM direct_goods_receipts WHERE id = ? AND supplier_id = ? AND status = 'CONFIRMED'",
@@ -593,6 +605,9 @@ public class SupplierAccountService {
         }
         if (request.dueDate() != null && request.dueDate().isBefore(request.invoiceDate())) {
             throw new IllegalArgumentException("Supplier bill due date cannot be earlier than its invoice date");
+        }
+        if (request.directGoodsReceiptId() != null && request.purchaseOrderId() != null) {
+            throw new IllegalArgumentException("A supplier bill must link to either a direct GRN or a purchase order, not both");
         }
         if (request.directGoodsReceiptId() != null) {
             Integer matches = jdbcTemplate.queryForObject(
