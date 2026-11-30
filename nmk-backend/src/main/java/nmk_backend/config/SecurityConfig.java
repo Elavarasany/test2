@@ -65,6 +65,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/authorize-action")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
 
+                        // POS inventory managers and administrators share the product catalogue.
+                        // Product editing/deactivation remains administrator-only.
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/admin/products",
+                                "/api/admin/products/*/variants")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/admin/products",
+                                "/api/admin/products/*/variants")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+
                         // Staff location assignment is administrator-only.
                         .requestMatchers("/api/admin/staff/**").hasAuthority("ROLE_ADMIN")
                         // Register configuration is administrator-only.
