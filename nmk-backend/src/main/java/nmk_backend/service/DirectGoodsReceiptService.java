@@ -69,12 +69,28 @@ public class DirectGoodsReceiptService {
    location,from.atStartOfDay(),to.plusDays(1).atStartOfDay());
   var returns=db.queryForList("SELECT r.return_number AS reference,s.name AS supplierName,p.name AS productName,v.variant_name AS variantName,v.sku,0 AS expectedQuantity,i.quantity AS receivedQuantity,i.quantity AS acceptedQuantity,0 AS damagedQuantity,0 AS missingQuantity,i.unit_cost AS unitCost,-(i.quantity*i.unit_cost) AS acceptedCost,r.created_by_username AS recordedBy,r.created_at AS createdAt,'SUPPLIER_RETURN' AS type FROM direct_supplier_return_items i JOIN direct_supplier_returns r ON r.id=i.return_id JOIN suppliers s ON s.id=r.supplier_id JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE r.location_id=? AND r.created_at>=? AND r.created_at<? ORDER BY r.created_at DESC LIMIT 500",
    location,from.atStartOfDay(),to.plusDays(1).atStartOfDay());
-  long accepted=receipts.stream().mapToLong(x->((Number)x.get("acceptedQuantity")).longValue()).sum();
-  long returned=returns.stream().mapToLong(x->((Number)x.get("acceptedQuantity")).longValue()).sum();
-  long damaged=receipts.stream().mapToLong(x->((Number)x.get("damagedQuantity")).longValue()).sum();
-  long missing=receipts.stream().mapToLong(x->((Number)x.get("missingQuantity")).longValue()).sum();
-  BigDecimal receivedCost=receipts.stream().map(x->new BigDecimal(String.valueOf(x.get("acceptedCost")))).reduce(BigDecimal.ZERO,BigDecimal::add);
-  BigDecimal returnedCost=returns.stream().map(x->new BigDecimal(String.valueOf(x.get("acceptedCost"))).abs()).reduce(BigDecimal.ZERO,BigDecimal::add);
+  Map<String,Object> receiptTotals=db.queryForMap("""
+   SELECT COALESCE(SUM(i.accepted_quantity),0) AS acceptedQuantity,
+          COALESCE(SUM(i.damaged_quantity),0) AS damagedQuantity,
+          COALESCE(SUM(i.missing_quantity),0) AS missingQuantity,
+          COALESCE(SUM(i.accepted_quantity*i.unit_cost),0) AS receivedCost
+   FROM direct_goods_receipt_items i
+   JOIN direct_goods_receipts r ON r.id=i.receipt_id
+   WHERE r.location_id=? AND r.status='CONFIRMED' AND r.created_at>=? AND r.created_at<?
+   """,location,from.atStartOfDay(),to.plusDays(1).atStartOfDay());
+  Map<String,Object> returnTotals=db.queryForMap("""
+   SELECT COALESCE(SUM(i.quantity),0) AS returnedQuantity,
+          COALESCE(SUM(i.quantity*i.unit_cost),0) AS returnedCost
+   FROM direct_supplier_return_items i
+   JOIN direct_supplier_returns r ON r.id=i.return_id
+   WHERE r.location_id=? AND r.created_at>=? AND r.created_at<?
+   """,location,from.atStartOfDay(),to.plusDays(1).atStartOfDay());
+  long accepted=((Number)receiptTotals.get("acceptedQuantity")).longValue();
+  long returned=((Number)returnTotals.get("returnedQuantity")).longValue();
+  long damaged=((Number)receiptTotals.get("damagedQuantity")).longValue();
+  long missing=((Number)receiptTotals.get("missingQuantity")).longValue();
+  BigDecimal receivedCost=new BigDecimal(String.valueOf(receiptTotals.get("receivedCost")));
+  BigDecimal returnedCost=new BigDecimal(String.valueOf(returnTotals.get("returnedCost")));
   List<Map<String,Object>> entries=new ArrayList<>(receipts);entries.addAll(returns);
   entries.sort((x,y)->String.valueOf(y.get("createdAt")).compareTo(String.valueOf(x.get("createdAt"))));
   Map<String,Object> result=new LinkedHashMap<>();
@@ -87,6 +103,7 @@ public class DirectGoodsReceiptService {
   result.put("damagedQuantity",damaged);result.put("missingQuantity",missing);
   result.put("receivedCost",receivedCost);result.put("returnedCost",returnedCost);
   result.put("netProcurementCost",receivedCost.subtract(returnedCost));result.put("entries",entries);
+  result.put("entriesTruncated", receipts.size() == 500 || returns.size() == 500);
   result.putAll(invoices);result.put("supplierPayments",supplierPayments == null ? BigDecimal.ZERO : supplierPayments);
   return result;
  }

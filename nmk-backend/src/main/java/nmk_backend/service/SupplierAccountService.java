@@ -76,6 +76,19 @@ public class SupplierAccountService {
     public SupplierBillResponse createBill(SupplierBillCreateRequest request, String username) {
         Admin actor = requireActor(username);
         validateBillRequest(request);
+        Long billLocationId = request.locationId();
+        if (request.directGoodsReceiptId() != null) {
+            Long grnLocationId = jdbcTemplate.queryForObject(
+                    "SELECT location_id FROM direct_goods_receipts WHERE id = ? AND supplier_id = ? AND status = 'CONFIRMED'",
+                    Long.class, request.directGoodsReceiptId(), request.supplierId());
+            if (grnLocationId == null) {
+                throw new IllegalArgumentException("The linked GRN must be confirmed and belong to the selected supplier");
+            }
+            if (billLocationId != null && !billLocationId.equals(grnLocationId)) {
+                throw new IllegalArgumentException("Supplier bill location must match the linked GRN location");
+            }
+            billLocationId = grnLocationId;
+        }
         String key = normalizeKey(request.idempotencyKey());
         String fingerprint = fingerprint("BILL", null, request, actor.getUsername());
 
@@ -120,7 +133,7 @@ public class SupplierAccountService {
         SupplierBill bill = new SupplierBill();
         bill.setSupplier(supplier);
         bill.setPurchaseOrder(order);
-        bill.setLocationId(request.locationId());
+        bill.setLocationId(billLocationId);
         bill.setDirectGoodsReceiptId(request.directGoodsReceiptId());
         bill.setCgst(nonNegativeMoney(request.cgst(), "CGST"));
         bill.setSgst(nonNegativeMoney(request.sgst(), "SGST"));

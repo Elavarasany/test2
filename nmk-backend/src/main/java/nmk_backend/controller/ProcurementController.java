@@ -53,7 +53,10 @@ public class ProcurementController {
     }
 
     @PostMapping("/suppliers")
-    public ResponseEntity<?> createSupplier(@Valid @RequestBody SupplierCreateRequest request) {
+    public ResponseEntity<?> createSupplier(@Valid @RequestBody SupplierCreateRequest request,
+            Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.status(HttpStatus.CREATED).body(procurementService.createSupplier(request));
         } catch (DataIntegrityViolationException exception) {
@@ -67,7 +70,9 @@ public class ProcurementController {
 
     @PutMapping("/suppliers/{supplierId}")
     public ResponseEntity<?> updateSupplier(@PathVariable Long supplierId,
-            @Valid @RequestBody SupplierCreateRequest request) {
+            @Valid @RequestBody SupplierCreateRequest request, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.updateSupplier(supplierId, request));
         } catch (DataIntegrityViolationException exception) {
@@ -80,8 +85,11 @@ public class ProcurementController {
     @PatchMapping("/suppliers/{supplierId}/active")
     public ResponseEntity<?> setSupplierActive(
             @PathVariable Long supplierId,
-            @Valid @RequestBody SupplierStatusRequest request
+            @Valid @RequestBody SupplierStatusRequest request,
+            Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(procurementService.setSupplierActive(supplierId, request.active()));
         } catch (IllegalArgumentException exception) {
@@ -399,6 +407,15 @@ public class ProcurementController {
         } catch (IllegalArgumentException exception) {
             return badRequest(exception);
         }
+    }
+
+    private ResponseEntity<?> administratorOnly(Authentication authentication) {
+        if (authentication == null || authentication.getAuthorities().stream()
+                .noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only administrators may change supplier master data"));
+        }
+        return null;
     }
 
     private ResponseEntity<?> purchaseOrderAccessFailure(Long purchaseOrderId, Authentication authentication) {
