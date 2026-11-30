@@ -52,7 +52,7 @@ public class DirectGoodsReceiptService {
  }
  @Transactional(readOnly=true) public List<Map<String,Object>> list(long location){
   if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
-  return db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.status,r.reason,r.created_at AS createdAt,s.name AS supplierName FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100",location);
+  return db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,r.status,r.reason,r.created_at AS createdAt,s.name AS supplierName FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100",location);
  }
  @Transactional(readOnly=true) public Map<String,Object> detail(long id){
   var h=db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,s.name AS supplierName,r.location_id AS locationId,r.status,r.reason,r.created_by_username AS createdBy,r.confirmed_by_username AS confirmedBy,r.created_at AS createdAt,r.confirmed_at AS confirmedAt FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.id=?",id);
