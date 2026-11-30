@@ -31,7 +31,7 @@ public class DirectGoodsReceiptService {
    long variant=id(m,"variantId");if(variants.findById(variant).filter(v->v.isActive()).isEmpty())throw new IllegalArgumentException("Select an active variant from Admin product catalogue");
    int received=qty(m,"receivedQuantity"),accepted=qty(m,"acceptedQuantity"),damaged=qty(m,"damagedQuantity"),missing=qty(m,"missingQuantity");
    if(received<1||received!=accepted+damaged+missing)throw new IllegalArgumentException("Received quantity must equal accepted + damaged + missing");
-   BigDecimal cost=new BigDecimal(String.valueOf(m.getOrDefault("unitCost","0")));if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");
+   BigDecimal cost=new BigDecimal(String.valueOf(m.containsKey("unitCost") ? m.get("unitCost") : "0"));if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");
    db.update("INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost,batch_number,serial_number) VALUES(?,?,?,?,?,?,?,?,?)",
     receipt,variant,received,accepted,damaged,missing,cost,opt(m.get("batchNumber"),100),opt(m.get("serialNumber"),150));
   }
