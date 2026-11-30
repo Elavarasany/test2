@@ -76,6 +76,18 @@ class ProductServiceTest {
     }
 
     @Test
+    void getProductByIdReturnsNotFoundWhenProductDoesNotExist() {
+        when(productRepository.findById(99L)).thenReturn(Optional.empty());
+
+        org.springframework.web.server.ResponseStatusException exception = assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> service.getProductById(99L)
+        );
+
+        assertEquals(org.springframework.http.HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
     void updateProductRejectsStaleVersion() {
         Product existing = product("Frame");
         existing.setId(7L);
