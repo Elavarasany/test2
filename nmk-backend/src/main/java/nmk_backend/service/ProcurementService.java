@@ -189,6 +189,13 @@ public class ProcurementService {
         supplier.setPhone(trimToNull(request.phone()));
         supplier.setEmail(trimToNull(request.email()));
         supplier.setAddress(trimToNull(request.address()));
+        supplier.setGstin(trimToNull(request.gstin()));
+        supplier.setPaymentTerms(trimToNull(request.paymentTerms()));
+        supplier.setBankName(trimToNull(request.bankName()));
+        supplier.setBankAccountName(trimToNull(request.bankAccountName()));
+        supplier.setBankAccountNumber(trimToNull(request.bankAccountNumber()));
+        supplier.setBankIfsc(trimToNull(request.bankIfsc()));
+        supplier.setNotes(trimToNull(request.notes()));
         try {
             // The pre-check gives a friendly response, while the database unique
             // constraint remains the final guard against concurrent duplicate inserts.
