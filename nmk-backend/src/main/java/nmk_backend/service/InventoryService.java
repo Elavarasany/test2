@@ -210,6 +210,24 @@ public class InventoryService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.List<InventoryBalance> getInventoryBalances(Long locationId) {
+        if (locationId == null || locationId <= 0) {
+            throw new InvalidInventoryOperationException("A valid inventory location is required");
+        }
+        InventoryLocation location = locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+        if (!location.isActive()) {
+            throw new InvalidInventoryOperationException("Inventory location is inactive");
+        }
+        return balanceRepository.findByLocationId(locationId).stream()
+                .sorted(java.util.Comparator.comparing(
+                        balance -> balance.getVariant().getSku(),
+                        java.util.Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public java.util.List<nmk_backend.dto.LowStockAlertResponse> getLowStockBalances(Long locationId) {
         if (locationId == null || locationId <= 0) {
             throw new InvalidInventoryOperationException("A valid inventory location is required");
