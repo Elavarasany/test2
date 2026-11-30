@@ -252,10 +252,11 @@ public class SupplierAccountService {
                 }
             } else {
                 Integer matches = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(*) FROM direct_supplier_returns WHERE id=? AND supplier_id=?",
-                        Integer.class, request.supplierReturnId(), bill.getSupplier().getId());
+                        "SELECT COUNT(*) FROM direct_supplier_returns WHERE id=? AND supplier_id=? AND (? IS NULL OR direct_goods_receipt_id=?)",
+                        Integer.class, request.supplierReturnId(), bill.getSupplier().getId(),
+                        bill.getDirectGoodsReceiptId(), bill.getDirectGoodsReceiptId());
                 if (matches == null || matches != 1) {
-                    throw new InventoryNotFoundException("Supplier return was not found for this supplier");
+                    throw new InventoryNotFoundException("Supplier return was not found for this supplier or linked GRN");
                 }
                 directSupplierReturnId = request.supplierReturnId();
             }
