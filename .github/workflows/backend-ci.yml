@@ -132,3 +132,35 @@ jobs:
           do
             mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/$migration"
           done
+
+      - name: Validate repair script against a partially migrated schema
+        run: |
+          set -e
+          mysql -h 127.0.0.1 -uroot -proot <<'SQL'
+          CREATE DATABASE nmk_migration_repair_ci;
+          USE nmk_migration_repair_ci;
+          CREATE TABLE suppliers (id BIGINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+          CREATE TABLE inventory_locations (id BIGINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+          CREATE TABLE product_variants (id BIGINT NOT NULL PRIMARY KEY, product_id BIGINT NULL) ENGINE=InnoDB;
+          -- Simulate the user's existing database: migration 031's column exists,
+          -- but the direct GRN/return tables and the new FK/index do not.
+          CREATE TABLE supplier_bill_credit_notes (
+            id BIGINT NOT NULL PRIMARY KEY,
+            direct_supplier_return_id BIGINT NULL
+          ) ENGINE=InnoDB;
+          SQL
+
+          repair_sql="nmk-backend/src/main/resources/db/manual/032-repair-partial-direct-procurement-schema.sql"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_repair_ci < "$repair_sql"
+          # The repair must be safe to rerun without duplicate columns, indexes, or constraints.
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_repair_ci < "$repair_sql"
+
+          table_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_repair_ci -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='nmk_migration_repair_ci' AND table_name IN ('direct_goods_receipts','direct_goods_receipt_items','direct_supplier_returns','direct_supplier_return_items')")
+          expected_column_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_repair_ci -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='nmk_migration_repair_ci' AND table_name='direct_goods_receipt_items' AND column_name='expected_quantity'")
+          credit_note_fk_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_repair_ci -e "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema='nmk_migration_repair_ci' AND table_name='supplier_bill_credit_notes' AND constraint_name='fk_supplier_credit_note_direct_return' AND constraint_type='FOREIGN KEY'")
+          credit_note_index_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_repair_ci -e "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='nmk_migration_repair_ci' AND table_name='supplier_bill_credit_notes' AND index_name='idx_supplier_credit_notes_direct_return'")
+
+          test "$table_count" = "4"
+          test "$expected_column_count" = "1"
+          test "$credit_note_fk_count" = "1"
+          test "$credit_note_index_count" = "1"
