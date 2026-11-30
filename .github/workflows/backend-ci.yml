@@ -86,3 +86,49 @@ jobs:
           SPRING_DATASOURCE_USERNAME: root
           SPRING_DATASOURCE_PASSWORD: root
         run: ./mvnw --batch-mode --no-transfer-progress "-Dtest=*MySql*Test" test
+
+  manual-migration-validation:
+    name: Validate new supplier and direct GRN SQL migrations
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nmk_migration_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+      - name: Install MySQL client
+        run: sudo apt-get update && sudo apt-get install -y mysql-client
+      - name: Create minimal legacy schema dependencies
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
+          CREATE TABLE suppliers (id BIGINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+          CREATE TABLE inventory_locations (id BIGINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+          CREATE TABLE product_variants (id BIGINT NOT NULL PRIMARY KEY, product_id BIGINT NULL) ENGINE=InnoDB;
+          CREATE TABLE supplier_bills (id BIGINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+          CREATE TABLE supplier_payments (id BIGINT NOT NULL PRIMARY KEY, payment_method VARCHAR(20) NOT NULL,
+            CONSTRAINT chk_supplier_payment_method CHECK (payment_method IN ('CASH','BANK','UPI','OTHER'))) ENGINE=InnoDB;
+          CREATE TABLE supplier_bill_credit_notes (id BIGINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+          SQL
+      - name: Apply direct GRN, supplier, return and credit-note migrations
+        run: |
+          set -e
+          for migration in \
+            026-create-direct-goods-receipts.sql \
+            027-extend-supplier-and-invoice-details.sql \
+            028-correct-direct-grn-quantity-model.sql \
+            029-add-cheque-supplier-payment-method.sql \
+            030-create-direct-supplier-returns.sql \
+            031-link-credit-notes-to-direct-returns.sql
+          do
+            mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/$migration"
+          done
