@@ -78,24 +78,26 @@ public class SupplierAccountService {
         validateBillRequest(request);
         Long billLocationId = request.locationId();
         if (request.purchaseOrderId() != null) {
-            Long purchaseOrderLocationId = jdbcTemplate.queryForObject(
+            List<Map<String,Object>> purchaseOrderRows = jdbcTemplate.queryForList(
                     "SELECT location_id FROM purchase_orders WHERE id = ? AND supplier_id = ?",
-                    Long.class, request.purchaseOrderId(), request.supplierId());
-            if (purchaseOrderLocationId == null) {
+                    request.purchaseOrderId(), request.supplierId());
+            if (purchaseOrderRows.isEmpty()) {
                 throw new IllegalArgumentException("The linked purchase order must belong to the selected supplier");
             }
+            Long purchaseOrderLocationId = ((Number)purchaseOrderRows.get(0).get("location_id")).longValue();
             if (billLocationId != null && !billLocationId.equals(purchaseOrderLocationId)) {
                 throw new IllegalArgumentException("Supplier bill location must match the linked purchase order location");
             }
             billLocationId = purchaseOrderLocationId;
         }
         if (request.directGoodsReceiptId() != null) {
-            Long grnLocationId = jdbcTemplate.queryForObject(
+            List<Map<String,Object>> grnRows = jdbcTemplate.queryForList(
                     "SELECT location_id FROM direct_goods_receipts WHERE id = ? AND supplier_id = ? AND status = 'CONFIRMED'",
-                    Long.class, request.directGoodsReceiptId(), request.supplierId());
-            if (grnLocationId == null) {
+                    request.directGoodsReceiptId(), request.supplierId());
+            if (grnRows.isEmpty()) {
                 throw new IllegalArgumentException("The linked GRN must be confirmed and belong to the selected supplier");
             }
+            Long grnLocationId = ((Number)grnRows.get(0).get("location_id")).longValue();
             if (billLocationId != null && !billLocationId.equals(grnLocationId)) {
                 throw new IllegalArgumentException("Supplier bill location must match the linked GRN location");
             }

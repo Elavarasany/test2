@@ -43,10 +43,17 @@ public class ProcurementController {
     @GetMapping("/suppliers")
     public ResponseEntity<?> getSuppliers(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size
+            @RequestParam(defaultValue = "50") int size,
+            Authentication authentication
     ) {
         try {
-            return ResponseEntity.ok(procurementService.getSuppliers(page, size));
+            var suppliers = procurementService.getSuppliers(page, size);
+            boolean administrator = authentication != null && authentication.getAuthorities().stream()
+                    .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+            // Managers need supplier names/contact details for receiving, but not bank account data.
+            return ResponseEntity.ok(administrator
+                    ? suppliers
+                    : suppliers.map(SupplierDirectoryResponse::from));
         } catch (IllegalArgumentException exception) {
             return badRequest(exception);
         }
@@ -429,7 +436,7 @@ public class ProcurementController {
         if (authentication == null || authentication.getAuthorities().stream()
                 .noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("message", "Only administrators may change supplier master data"));
+                    .body(Map.of("message", "Only administrators may access this supplier operation"));
         }
         return null;
     }
