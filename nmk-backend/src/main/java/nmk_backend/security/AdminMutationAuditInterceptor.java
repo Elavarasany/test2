@@ -67,7 +67,13 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
 
     private static boolean isAuditedRequest(String method, String path) {
         return isMutation(method)
-                || ("GET".equals(method) && PRESCRIPTION_ACCESS_PATH.matcher(path).matches());
+                || ("GET".equals(method) && (isPrescriptionAccessPath(path)
+                || "/api/admin/pos/customers/history".equals(path)
+                || "/api/admin/pos/customers/online-history".equals(path)));
+    }
+
+    public static boolean isPrescriptionAccessPath(String path) {
+        return path != null && PRESCRIPTION_ACCESS_PATH.matcher(path).matches();
     }
 
     private static boolean isMutation(String method) {
