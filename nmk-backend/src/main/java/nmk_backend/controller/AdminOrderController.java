@@ -1,6 +1,7 @@
 
 package nmk_backend.controller;
 import nmk_backend.dto.AdminOrderItemResponse;
+import nmk_backend.dto.PrescriptionResponseSanitizer;
 import nmk_backend.service.OrderService;
 import nmk_backend.service.AdminActionAuthorizationService;
 import nmk_backend.service.AdminLocationAccessService;
@@ -605,10 +606,7 @@ public class AdminOrderController {
         }
 
         try {
-            return PRESCRIPTION_READER.readValue(
-                    json,
-                    new TypeReference<Map<String, Object>>() {}
-            );
+            return PrescriptionResponseSanitizer.fromJson(json);
         } catch (JsonProcessingException e) {
             log.warn("Unable to parse stored prescription JSON; exceptionType={}",
                     e.getClass().getSimpleName());
