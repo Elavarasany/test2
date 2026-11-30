@@ -75,7 +75,7 @@ public class DirectGoodsReceiptService {
   BigDecimal receivedCost=receipts.stream().map(x->new BigDecimal(String.valueOf(x.get("acceptedCost")))).reduce(BigDecimal.ZERO,BigDecimal::add);
   BigDecimal returnedCost=returns.stream().map(x->new BigDecimal(String.valueOf(x.get("acceptedCost"))).abs()).reduce(BigDecimal.ZERO,BigDecimal::add);
   List<Map<String,Object>> entries=new ArrayList<>(receipts);entries.addAll(returns);
-  entries.sort((x,y)->((java.sql.Timestamp)y.get("createdAt")).compareTo((java.sql.Timestamp)x.get("createdAt")));
+  entries.sort((x,y)->String.valueOf(y.get("createdAt")).compareTo(String.valueOf(x.get("createdAt"))));
   Map<String,Object> result=new LinkedHashMap<>();
   result.put("locationId",location);result.put("from",from);result.put("to",to);
   result.put("acceptedQuantity",accepted);result.put("returnedQuantity",returned);
