@@ -75,7 +75,7 @@ public class DirectSupplierReturnService {
 
     @Transactional(readOnly = true)
     public List<Map<String,Object>> list(long locationId) {
-        return db.queryForList("SELECT r.id,r.return_number AS returnNumber,r.reason,r.created_at AS createdAt,s.name AS supplierName,g.receipt_number AS receiptNumber FROM direct_supplier_returns r JOIN suppliers s ON s.id=r.supplier_id JOIN direct_goods_receipts g ON g.id=r.direct_goods_receipt_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100", locationId);
+        return db.queryForList("SELECT r.id,r.return_number AS returnNumber,r.supplier_id AS supplierId,r.reason,r.created_at AS createdAt,s.name AS supplierName,g.receipt_number AS receiptNumber FROM direct_supplier_returns r JOIN suppliers s ON s.id=r.supplier_id JOIN direct_goods_receipts g ON g.id=r.direct_goods_receipt_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100", locationId);
     }
 
     @Transactional(readOnly = true)
