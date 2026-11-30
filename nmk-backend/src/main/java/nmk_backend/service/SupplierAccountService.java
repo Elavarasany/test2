@@ -93,8 +93,8 @@ public class SupplierAccountService {
                 throw new IllegalArgumentException("Purchase order belongs to a different supplier");
             }
         }
-        if ("GOODS".equals(billType) || "LANDED_COST".equals(billType)) {
-            if (order == null) throw new IllegalArgumentException("A purchase order is required for goods and landed-cost bills");
+        if ("LANDED_COST".equals(billType)) {
+            if (order == null) throw new IllegalArgumentException("Landed-cost allocation requires a legacy PO-linked receipt");
             if (!List.of("PARTIALLY_RECEIVED", "RECEIVED").contains(order.getStatus())) {
                 throw new IllegalArgumentException("Goods and landed-cost bills require goods already received against the purchase order");
             }
@@ -115,6 +115,14 @@ public class SupplierAccountService {
         SupplierBill bill = new SupplierBill();
         bill.setSupplier(supplier);
         bill.setPurchaseOrder(order);
+        bill.setLocationId(request.locationId());
+        bill.setDirectGoodsReceiptId(request.directGoodsReceiptId());
+        bill.setCgst(nonNegativeMoney(request.cgst(), "CGST"));
+        bill.setSgst(nonNegativeMoney(request.sgst(), "SGST"));
+        bill.setIgst(nonNegativeMoney(request.igst(), "IGST"));
+        bill.setDiscount(nonNegativeMoney(request.discount(), "Discount"));
+        bill.setCharges(nonNegativeMoney(request.charges(), "Additional charges"));
+        bill.setAttachmentUrl(trimToNull(request.attachmentUrl()));
         bill.setInvoiceNumber(request.invoiceNumber().trim());
         bill.setInvoiceDate(request.invoiceDate());
         bill.setDueDate(request.dueDate());
@@ -158,8 +166,8 @@ public class SupplierAccountService {
         Long shiftId = request.shiftId();
         if ("CASH".equals(method)) {
             if (shiftId == null) throw new IllegalArgumentException("A POS shift is required for a supplier cash payment");
-            if (bill.getPurchaseOrder() == null) {
-                throw new IllegalArgumentException("A purchase-order location is required for a supplier cash payment");
+            if (bill.getPurchaseOrder() == null && (bill.getLocationId() == null || bill.getLocationId() <= 0)) {
+                throw new IllegalArgumentException("A store location is required for a supplier cash payment");
             }
         } else {
             if (shiftId != null) throw new IllegalArgumentException("Only cash supplier payments can use a POS shift");
@@ -195,7 +203,7 @@ public class SupplierAccountService {
         if ("CASH".equals(method)) {
             posShiftService.recordSupplierPayment(
                     shiftId, amount, key, actor.getUsername(), role, payment.getId(),
-                    bill.getPurchaseOrder().getLocation().getId()
+                    bill.getPurchaseOrder() != null ? bill.getPurchaseOrder().getLocation().getId() : bill.getLocationId()
             );
         }
         return toPaymentResponse(payment);
@@ -408,7 +416,9 @@ public class SupplierAccountService {
                 order == null ? null : order.getId(), order == null ? null : order.getOrderNumber(),
                 bill.getInvoiceNumber(), bill.getInvoiceDate(), bill.getDueDate(),
                 bill.getAmount(), paid.setScale(2), credited.setScale(2), outstanding, bill.getBillType(), bill.getStatus(),
-                allocationCount, landedAmount.setScale(2), bill.getCreatedAt()
+                allocationCount, landedAmount.setScale(2), bill.getCreatedAt(),
+                bill.getLocationId(), bill.getDirectGoodsReceiptId(), bill.getCgst(), bill.getSgst(),
+                bill.getIgst(), bill.getDiscount(), bill.getCharges(), bill.getAttachmentUrl()
         );
     }
 
@@ -480,6 +490,14 @@ public class SupplierAccountService {
             throw new IllegalArgumentException("Supplier bill due date cannot be earlier than its invoice date");
         }
         money(request.amount(), "Supplier bill amount");
+        nonNegativeMoney(request.cgst(), "CGST");
+        nonNegativeMoney(request.sgst(), "SGST");
+        nonNegativeMoney(request.igst(), "IGST");
+        nonNegativeMoney(request.discount(), "Discount");
+        nonNegativeMoney(request.charges(), "Additional charges");
+        if (request.attachmentUrl() != null && request.attachmentUrl().trim().length() > 1000) {
+            throw new IllegalArgumentException("Attachment reference is too long");
+        }
         normalizeKey(request.idempotencyKey());
         normalizeBillType(request.billType());
     }
@@ -511,6 +529,13 @@ public class SupplierAccountService {
                 .filter(Admin::isEnabled)
                 .filter(admin -> "ADMIN".equalsIgnoreCase(admin.getRole()))
                 .orElseThrow(() -> new IllegalArgumentException("Only an enabled administrator can post supplier bills and payments"));
+    }
+
+    private BigDecimal nonNegativeMoney(BigDecimal value, String label) {
+        if (value == null) return ZERO;
+        if (value.scale() > 2 || value.precision() > 14 || value.compareTo(BigDecimal.ZERO) < 0)
+            throw new IllegalArgumentException(label + " must be zero or positive with up to two decimal places");
+        return value.setScale(2, RoundingMode.HALF_UP);
     }
 
     private BigDecimal money(BigDecimal value, String label) {
