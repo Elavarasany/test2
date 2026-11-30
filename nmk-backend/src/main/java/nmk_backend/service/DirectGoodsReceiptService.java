@@ -1,0 +1,67 @@
+package nmk_backend.service;
+
+import nmk_backend.entity.Admin;
+import nmk_backend.repository.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.math.BigDecimal;
+import java.util.*;
+
+@Service
+public class DirectGoodsReceiptService {
+ private final JdbcTemplate db; private final SupplierRepository suppliers; private final InventoryLocationRepository locations;
+ private final ProductVariantRepository variants; private final AdminRepository admins; private final InventoryService inventory;
+ public DirectGoodsReceiptService(JdbcTemplate db,SupplierRepository suppliers,InventoryLocationRepository locations,
+   ProductVariantRepository variants,AdminRepository admins,InventoryService inventory){
+  this.db=db;this.suppliers=suppliers;this.locations=locations;this.variants=variants;this.admins=admins;this.inventory=inventory;
+ }
+ @Transactional public Map<String,Object> create(Map<String,Object> r,String username){
+  long supplier=id(r,"supplierId"),location=id(r,"locationId");String reason=txt(r,"reason",500),key=txt(r,"idempotencyKey",100);
+  if(!suppliers.existsById(supplier))throw new IllegalArgumentException("Supplier not found");
+  if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
+  Admin actor=admin(username);Object raw=r.get("items");if(!(raw instanceof List<?> items)||items.isEmpty())throw new IllegalArgumentException("At least one receipt item is required");
+  var prior=db.queryForList("SELECT id FROM direct_goods_receipts WHERE idempotency_key=?",key);
+  if(!prior.isEmpty())return detail(((Number)prior.get(0).get("id")).longValue());
+  String no="GRN-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
+  db.update("INSERT INTO direct_goods_receipts(receipt_number,supplier_id,location_id,status,reason,idempotency_key,created_by_username) VALUES(?,?,?,'DRAFT',?,?,?)",no,supplier,location,reason,key,actor.getUsername());
+  long receipt=db.queryForObject("SELECT id FROM direct_goods_receipts WHERE idempotency_key=?",Long.class,key);
+  for(Object rawItem:items){
+   if(!(rawItem instanceof Map<?,?> m))throw new IllegalArgumentException("Invalid receipt line");
+   long variant=id(m,"variantId");if(variants.findById(variant).filter(v->v.isActive()).isEmpty())throw new IllegalArgumentException("Select an active variant from Admin product catalogue");
+   int received=qty(m,"receivedQuantity"),accepted=qty(m,"acceptedQuantity"),damaged=qty(m,"damagedQuantity"),missing=qty(m,"missingQuantity");
+   if(received<1||received!=accepted+damaged+missing)throw new IllegalArgumentException("Received quantity must equal accepted + damaged + missing");
+   BigDecimal cost=new BigDecimal(String.valueOf(m.getOrDefault("unitCost","0")));if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");
+   db.update("INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost,batch_number,serial_number) VALUES(?,?,?,?,?,?,?,?,?)",
+    receipt,variant,received,accepted,damaged,missing,cost,opt(m.get("batchNumber"),100),opt(m.get("serialNumber"),150));
+  }
+  return detail(receipt);
+ }
+ @Transactional public Map<String,Object> confirm(long id,String username){
+  var hs=db.queryForList("SELECT * FROM direct_goods_receipts WHERE id=? FOR UPDATE",id);if(hs.isEmpty())throw new IllegalArgumentException("Goods receipt not found");
+  Map<String,Object> h=hs.get(0);if("CONFIRMED".equals(h.get("status")))return detail(id);if(!"DRAFT".equals(h.get("status")))throw new IllegalArgumentException("Only draft receipts can be confirmed");
+  Admin actor=admin(username);var lines=db.queryForList("SELECT * FROM direct_goods_receipt_items WHERE receipt_id=? ORDER BY id FOR UPDATE",id);
+  for(var line:lines){int accepted=((Number)line.get("accepted_quantity")).intValue();if(accepted>0){
+   inventory.receiveStockByAdmin(((Number)h.get("location_id")).longValue(),((Number)line.get("variant_id")).longValue(),accepted,
+    "DGRN:"+id+":"+line.get("id")+":"+h.get("idempotency_key"),actor.getId(),String.valueOf(h.get("reason")),"DIRECT_GOODS_RECEIPT",id);
+  }}
+  db.update("UPDATE direct_goods_receipts SET status='CONFIRMED',confirmed_by_username=?,confirmed_at=CURRENT_TIMESTAMP WHERE id=?",actor.getUsername(),id);
+  return detail(id);
+ }
+ @Transactional(readOnly=true) public List<Map<String,Object>> list(long location){
+  if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
+  return db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.status,r.reason,r.created_at AS createdAt,s.name AS supplierName FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100",location);
+ }
+ @Transactional(readOnly=true) public Map<String,Object> detail(long id){
+  var h=db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,s.name AS supplierName,r.location_id AS locationId,r.status,r.reason,r.created_by_username AS createdBy,r.confirmed_by_username AS confirmedBy,r.created_at AS createdAt,r.confirmed_at AS confirmedAt FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.id=?",id);
+  if(h.isEmpty())throw new IllegalArgumentException("Goods receipt not found");
+  Map<String,Object> result=new LinkedHashMap<>(h.get(0));
+  result.put("items",db.queryForList("SELECT i.id,i.variant_id AS variantId,p.name AS productName,v.variant_name AS variantName,v.sku,i.received_quantity AS receivedQuantity,i.accepted_quantity AS acceptedQuantity,i.damaged_quantity AS damagedQuantity,i.missing_quantity AS missingQuantity,i.unit_cost AS unitCost,i.batch_number AS batchNumber,i.serial_number AS serialNumber FROM direct_goods_receipt_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.receipt_id=? ORDER BY i.id",id));
+  return result;
+ }
+ private Admin admin(String u){return admins.findByUsername(u).orElseThrow(()->new IllegalArgumentException("Admin account not found"));}
+ private static long id(Map<?,?> m,String k){try{long n=Long.parseLong(String.valueOf(m.get(k)));if(n>0)return n;}catch(Exception ignored){}throw new IllegalArgumentException(k+" must be positive");}
+ private static int qty(Map<?,?> m,String k){try{int n=Integer.parseInt(String.valueOf(m.get(k)));if(n>=0)return n;}catch(Exception ignored){}throw new IllegalArgumentException(k+" must be a non-negative integer");}
+ private static String txt(Map<String,Object> m,String k,int max){String s=String.valueOf(m.getOrDefault(k,"")).trim();if(s.isEmpty()||s.length()>max)throw new IllegalArgumentException(k+" is required (max "+max+")");return s;}
+ private static String opt(Object v,int max){String s=String.valueOf(v==null?"":v).trim();if(s.isEmpty())return null;if(s.length()>max)throw new IllegalArgumentException("Optional item field is too long");return s;}
+}

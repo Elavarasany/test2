@@ -55,19 +55,18 @@ public class InventoryService {
     }
 
     @Transactional
-    public InventoryBalance receiveStockByAdmin(
-            Long locationId, Long variantId, int quantity,
-            String idempotencyKey, Long actorAdminId, String reason
-    ) {
+    public InventoryBalance receiveStockByAdmin(Long locationId, Long variantId, int quantity,
+            String idempotencyKey, Long actorAdminId, String reason) {
+        return receiveStockByAdmin(locationId, variantId, quantity, idempotencyKey, actorAdminId, reason, null, null);
+    }
+
+    @Transactional
+    public InventoryBalance receiveStockByAdmin(Long locationId, Long variantId, int quantity,
+            String idempotencyKey, Long actorAdminId, String reason, String referenceType, Long referenceId) {
         validateQuantity(quantity);
-        if (actorAdminId == null || actorAdminId <= 0) {
-            throw new InvalidInventoryOperationException("A valid admin identity is required");
-        }
-        return execute(
-                locationId, variantId, quantity, idempotencyKey,
-                null, actorAdminId, reason, "RECEIPT", quantity, 0, true,
-                null, null
-        );
+        if (actorAdminId == null || actorAdminId <= 0) throw new InvalidInventoryOperationException("A valid admin identity is required");
+        return execute(locationId, variantId, quantity, idempotencyKey, null, actorAdminId,
+                reason, "RECEIPT", quantity, 0, true, referenceType, referenceId);
     }
 
     @Transactional
