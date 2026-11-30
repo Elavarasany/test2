@@ -29,11 +29,13 @@ public class DirectGoodsReceiptService {
   for(Object rawItem:items){
    if(!(rawItem instanceof Map<?,?> m))throw new IllegalArgumentException("Invalid receipt line");
    long variant=id(m,"variantId");if(variants.findById(variant).filter(v->v.isActive()).isEmpty())throw new IllegalArgumentException("Select an active variant from Admin product catalogue");
-   int received=qty(m,"receivedQuantity"),accepted=qty(m,"acceptedQuantity"),damaged=qty(m,"damagedQuantity"),missing=qty(m,"missingQuantity");
-   if(received<1||received!=accepted+damaged+missing)throw new IllegalArgumentException("Received quantity must equal accepted + damaged + missing");
+   int expected=qty(m,"expectedQuantity"),received=qty(m,"receivedQuantity"),accepted=qty(m,"acceptedQuantity"),damaged=qty(m,"damagedQuantity");
+   int missing=Math.max(0,expected-received);
+   if(expected<1||received<0||received>expected||accepted<0||damaged<0||received!=accepted+damaged)
+    throw new IllegalArgumentException("Expected quantity must be at least received; received must equal accepted + damaged");
    BigDecimal cost=new BigDecimal(String.valueOf(m.containsKey("unitCost") ? m.get("unitCost") : "0"));if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");
-   db.update("INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost,batch_number,serial_number) VALUES(?,?,?,?,?,?,?,?,?)",
-    receipt,variant,received,accepted,damaged,missing,cost,opt(m.get("batchNumber"),100),opt(m.get("serialNumber"),150));
+   db.update("INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,expected_quantity,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost,batch_number,serial_number) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    receipt,variant,expected,received,accepted,damaged,missing,cost,opt(m.get("batchNumber"),100),opt(m.get("serialNumber"),150));
   }
   return detail(receipt);
  }
@@ -56,7 +58,7 @@ public class DirectGoodsReceiptService {
   var h=db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,s.name AS supplierName,r.location_id AS locationId,r.status,r.reason,r.created_by_username AS createdBy,r.confirmed_by_username AS confirmedBy,r.created_at AS createdAt,r.confirmed_at AS confirmedAt FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.id=?",id);
   if(h.isEmpty())throw new IllegalArgumentException("Goods receipt not found");
   Map<String,Object> result=new LinkedHashMap<>(h.get(0));
-  result.put("items",db.queryForList("SELECT i.id,i.variant_id AS variantId,p.name AS productName,v.variant_name AS variantName,v.sku,i.received_quantity AS receivedQuantity,i.accepted_quantity AS acceptedQuantity,i.damaged_quantity AS damagedQuantity,i.missing_quantity AS missingQuantity,i.unit_cost AS unitCost,i.batch_number AS batchNumber,i.serial_number AS serialNumber FROM direct_goods_receipt_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.receipt_id=? ORDER BY i.id",id));
+  result.put("items",db.queryForList("SELECT i.id,i.variant_id AS variantId,p.name AS productName,v.variant_name AS variantName,v.sku,i.expected_quantity AS expectedQuantity,i.received_quantity AS receivedQuantity,i.accepted_quantity AS acceptedQuantity,i.damaged_quantity AS damagedQuantity,i.missing_quantity AS missingQuantity,i.unit_cost AS unitCost,i.batch_number AS batchNumber,i.serial_number AS serialNumber FROM direct_goods_receipt_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.receipt_id=? ORDER BY i.id",id));
   return result;
  }
  private Admin admin(String u){return admins.findByUsername(u).orElseThrow(()->new IllegalArgumentException("Admin account not found"));}
