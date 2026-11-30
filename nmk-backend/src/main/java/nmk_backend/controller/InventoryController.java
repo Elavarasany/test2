@@ -40,6 +40,28 @@ public class InventoryController {
         this.locationAccessService = locationAccessService;
     }
 
+    @GetMapping("/balances")
+    public ResponseEntity<?> getInventoryBalances(
+            @RequestParam Long locationId,
+            Authentication authentication
+    ) {
+        ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
+        if (denied != null) return denied;
+        try {
+            return ResponseEntity.ok(
+                    inventoryService.getInventoryBalances(locationId).stream()
+                            .map(InventoryBalanceResponse::from)
+                            .toList()
+            );
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null
+                            ? "Invalid inventory location"
+                            : exception.getMessage()
+            ));
+        }
+    }
+
     @GetMapping("/low-stock")
     public ResponseEntity<?> getLowStock(
             @RequestParam Long locationId,
