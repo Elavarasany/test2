@@ -571,8 +571,8 @@ public class SupplierAccountService {
 
     private String normalizePaymentMethod(String value) {
         String method = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
-        if (!List.of("CASH", "BANK", "UPI", "OTHER").contains(method)) {
-            throw new IllegalArgumentException("Payment method must be CASH, BANK, UPI or OTHER");
+        if (!List.of("CASH", "BANK", "UPI", "CHEQUE", "OTHER").contains(method)) {
+            throw new IllegalArgumentException("Payment method must be CASH, BANK, UPI, CHEQUE or OTHER");
         }
         return method;
     }
