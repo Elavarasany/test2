@@ -106,7 +106,8 @@ No deployment, live database access, migration execution, PR merge, or productio
 - [ ] Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` on the backend only.
 - [ ] Confirm new prescription uploads use the backend endpoint, are content-signature checked, limited to 5 MB, and stored with Cloudinary delivery type `authenticated`.
 - [ ] Confirm Admin obtains a five-minute download URL only through the order/item-scoped endpoint.
-- [ ] Disable the old unsigned `nmk_opticals` upload preset after the new flow is deployed and verified.
+- [ ] Do not disable the unsigned `nmk_opticals` preset yet: the Admin frontend still uses it for product, marketing and website image uploads. Before disabling it, move those image flows to a separately restricted preset or backend-signed upload and verify no legacy prescription flow depends on it.
+- [ ] Until replacement, restrict the unsigned preset to the required image formats, size limits and intended upload folders; monitor usage. Prescription uploads must continue through the authenticated-storage backend endpoint.
 - [ ] Treat old order prescription URLs as legacy public files; inventory and re-upload them only under an approved migration plan.
 - [ ] Configure the reverse proxy to permit the 6 MB multipart upload request ceiling for `/api/prescriptions/upload`; the JSON body ceiling remains 1 MB.
 
