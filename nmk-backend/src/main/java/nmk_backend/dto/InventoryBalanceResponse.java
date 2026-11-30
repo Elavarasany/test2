@@ -5,6 +5,7 @@ import nmk_backend.entity.InventoryBalance;
 public record InventoryBalanceResponse(
         Long locationId,
         Long variantId,
+        Long productId,
         int onHandQuantity,
         int reservedQuantity,
         int availableQuantity,
@@ -14,6 +15,7 @@ public record InventoryBalanceResponse(
         return new InventoryBalanceResponse(
                 balance.getLocation().getId(),
                 balance.getVariant().getId(),
+                balance.getVariant().getProduct().getId(),
                 balance.getOnHandQuantity(),
                 balance.getReservedQuantity(),
                 balance.getAvailableQuantity(),
