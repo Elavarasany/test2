@@ -152,8 +152,7 @@ class OrderControllerTest {
                 response.getStatusCode()
         );
 
-        verify(pendingOrder)
-                .setPaymentCreationStatus("IN_PROGRESS");
+        verify(orderService).markPaymentCreationInProgress(15L);
 
         verify(orderService).releaseReservation(15L);
 
