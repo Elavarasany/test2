@@ -598,20 +598,8 @@ public class AdminOrderController {
     }
 
 
-    private static final ObjectMapper PRESCRIPTION_READER = new ObjectMapper();
-
     private Map<String, Object> parsePrescription(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-
-        try {
-            return PrescriptionResponseSanitizer.fromJson(json);
-        } catch (JsonProcessingException e) {
-            log.warn("Unable to parse stored prescription JSON; exceptionType={}",
-                    e.getClass().getSimpleName());
-            return null;
-        }
+        return PrescriptionResponseSanitizer.fromJson(json);
     }
 
     // Convert entity into response DTO
