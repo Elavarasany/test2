@@ -529,6 +529,32 @@ public class OrderService {
         }
     }
 
+    /**
+     * Atomically claims a fresh checkout for payment creation.
+     * The row lock serializes this transition against reservation expiry.
+     */
+    @Transactional
+    public void markPaymentCreationInProgress(Long orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found."));
+
+        if (!order.isStockReserved()
+                || !"PENDING".equalsIgnoreCase(order.getPaymentStatus())
+                || !"PENDING".equalsIgnoreCase(order.getOrderStatus())) {
+            throw new IllegalStateException("This order is no longer eligible for payment creation.");
+        }
+        if (!"NOT_STARTED".equalsIgnoreCase(order.getPaymentCreationStatus())) {
+            throw new IllegalStateException("Payment creation has already started or requires review.");
+        }
+        if (order.getReservationExpiresAt() == null
+                || !order.getReservationExpiresAt().isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("The checkout reservation has expired.");
+        }
+
+        order.setPaymentCreationStatus("IN_PROGRESS");
+        orderRepository.saveAndFlush(order);
+    }
+
     @Transactional
     public void releaseReservation(Long orderId) {
 
