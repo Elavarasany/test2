@@ -6,7 +6,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -35,7 +34,7 @@ public class ExpiredOrderReservationScheduler {
     public void releaseExpiredUnstartedReservations() {
         Page<Long> expired = orderRepository.findExpiredUnstartedReservationIds(
                 LocalDateTime.now(),
-                PageRequest.of(0, batchSize, Sort.by(Sort.Direction.ASC, "id"))
+                PageRequest.of(0, batchSize)
         );
 
         int released = 0;
