@@ -10,6 +10,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -28,6 +30,9 @@ import java.util.Map;
 @Service
 public class SupplierAccountService {
     private static final BigDecimal ZERO = new BigDecimal("0.00");
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private final SupplierRepository supplierRepository;
     private final SupplierBillRepository billRepository;
@@ -488,6 +493,17 @@ public class SupplierAccountService {
         }
         if (request.dueDate() != null && request.dueDate().isBefore(request.invoiceDate())) {
             throw new IllegalArgumentException("Supplier bill due date cannot be earlier than its invoice date");
+        }
+        if (request.directGoodsReceiptId() != null) {
+            Integer matches = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM direct_goods_receipts WHERE id = ? AND supplier_id = ? AND status = 'CONFIRMED'",
+                    Integer.class, request.directGoodsReceiptId(), request.supplierId());
+            if (matches == null || matches != 1) {
+                throw new IllegalArgumentException("The linked GRN must be confirmed and belong to the selected supplier");
+            }
+        }
+        if (request.locationId() != null && request.locationId() <= 0) {
+            throw new IllegalArgumentException("Invoice location must be a positive id");
         }
         money(request.amount(), "Supplier bill amount");
         nonNegativeMoney(request.cgst(), "CGST");
