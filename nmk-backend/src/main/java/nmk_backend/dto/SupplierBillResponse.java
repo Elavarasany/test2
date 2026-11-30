@@ -21,5 +21,13 @@ public record SupplierBillResponse(
         String status,
         int landedCostAllocationCount,
         BigDecimal landedCostAllocatedAmount,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Long locationId,
+        Long directGoodsReceiptId,
+        BigDecimal cgst,
+        BigDecimal sgst,
+        BigDecimal igst,
+        BigDecimal discount,
+        BigDecimal charges,
+        String attachmentUrl
 ) {}
