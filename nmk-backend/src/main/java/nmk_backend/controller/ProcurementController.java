@@ -293,6 +293,8 @@ public class ProcurementController {
             @RequestParam(required = false) LocalDate asOfDate,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getPayablesAging(
                     supplierId, asOfDate, authentication.getName()
@@ -309,6 +311,8 @@ public class ProcurementController {
             @RequestParam(defaultValue = "25") int size,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getBills(supplierId, page, size, authentication.getName()));
         } catch (IllegalArgumentException exception) {
@@ -322,6 +326,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "SUPPLIER_BILL_POST");
         } catch (IllegalArgumentException exception) {
@@ -344,6 +350,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "SUPPLIER_PAYMENT");
         } catch (IllegalArgumentException exception) {
@@ -367,6 +375,8 @@ public class ProcurementController {
             @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
             Authentication authentication
     ) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "SUPPLIER_CREDIT_NOTE");
         } catch (IllegalArgumentException exception) {
@@ -384,6 +394,8 @@ public class ProcurementController {
 
     @GetMapping("/supplier-bills/{billId}/credit-notes")
     public ResponseEntity<?> getSupplierCreditNotes(@PathVariable Long billId, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getCreditNotes(billId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
@@ -393,6 +405,8 @@ public class ProcurementController {
 
     @GetMapping("/supplier-bills/{billId}/payments")
     public ResponseEntity<?> getSupplierPayments(@PathVariable Long billId, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getPayments(billId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
@@ -402,6 +416,8 @@ public class ProcurementController {
 
     @GetMapping("/supplier-bills/{billId}/landed-cost-allocations")
     public ResponseEntity<?> getLandedCostAllocations(@PathVariable Long billId, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
         try {
             return ResponseEntity.ok(supplierAccountService.getLandedCostAllocations(billId, authentication.getName()));
         } catch (IllegalArgumentException exception) {
