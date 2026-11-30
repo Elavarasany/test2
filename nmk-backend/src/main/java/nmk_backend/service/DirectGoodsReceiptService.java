@@ -50,6 +50,16 @@ public class DirectGoodsReceiptService {
   db.update("UPDATE direct_goods_receipts SET status='CONFIRMED',confirmed_by_username=?,confirmed_at=CURRENT_TIMESTAMP WHERE id=?",actor.getUsername(),id);
   return detail(id);
  }
+ @Transactional public Map<String,Object> cancel(long id,String username){
+  admin(username);
+  var rows=db.queryForList("SELECT status FROM direct_goods_receipts WHERE id=? FOR UPDATE",id);
+  if(rows.isEmpty())throw new IllegalArgumentException("Goods receipt not found");
+  String status=String.valueOf(rows.get(0).get("status"));
+  if("CANCELLED".equals(status))return detail(id);
+  if(!"DRAFT".equals(status))throw new IllegalArgumentException("Only a draft goods receipt can be cancelled");
+  db.update("UPDATE direct_goods_receipts SET status='CANCELLED' WHERE id=?",id);
+  return detail(id);
+ }
  @Transactional(readOnly=true) public List<Map<String,Object>> list(long location){
   if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
   return db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,r.status,r.reason,r.created_at AS createdAt,s.name AS supplierName FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100",location);
