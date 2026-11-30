@@ -18,6 +18,15 @@ public class DirectGoodsReceiptController {
  @GetMapping("/{id}") public ResponseEntity<?> detail(@PathVariable Long id,Authentication auth){
   try{var d=service.detail(id);access.assertCanAccess(auth.getName(),role(auth),((Number)d.get("locationId")).longValue());return ResponseEntity.ok(d);}
   catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",msg(e)));}}
+ @PostMapping("/{id}/cancel") public ResponseEntity<?> cancel(@PathVariable Long id,
+   @RequestHeader(value="X-Admin-Action-Authorization",required=false) String token,Authentication auth){
+  try{
+   Map<String,Object> draft=service.detail(id);
+   locations.assertCanAccess(auth.getName(),role(auth),((Number)draft.get("locationId")).longValue());
+   authz.consumeAuthorization(auth.getName(),token,"GOODS_RECEIPT");
+   return ResponseEntity.ok(service.cancel(id,auth.getName()));
+  }catch(IllegalArgumentException e){return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message",msg(e)));}
+ }
  @PostMapping("/{id}/confirm") public ResponseEntity<?> confirm(@PathVariable Long id,@RequestHeader(value="X-Admin-Action-Authorization",required=false) String token,Authentication auth){
   try{var d=service.detail(id);access.assertCanAccess(auth.getName(),role(auth),((Number)d.get("locationId")).longValue());authz.consumeAuthorization(auth.getName(),token,"GOODS_RECEIPT");return ResponseEntity.ok(service.confirm(id,auth.getName()));}
   catch(IllegalArgumentException e){return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message",msg(e)));}}
