@@ -55,6 +55,30 @@ class AdminSecurityRejectionAuditFilterTest {
         read.setMethod("GET");
         filter.doFilter(read, new MockHttpServletResponse(), forbiddenChain);
         verifyNoInteractions(auditService);
+
+        MockHttpServletRequest deniedHistory = new MockHttpServletRequest();
+        deniedHistory.setRequestURI("/api/admin/pos/customers/online-history");
+        deniedHistory.setMethod("GET");
+        filter.doFilter(deniedHistory, new MockHttpServletResponse(), forbiddenChain);
+        ArgumentCaptor<AdminAuditEvent> historyCaptor = ArgumentCaptor.forClass(AdminAuditEvent.class);
+        verify(auditService).record(historyCaptor.capture());
+        assertEquals("GET", historyCaptor.getValue().getHttpMethod());
+        assertEquals("/api/admin/pos/customers/online-history", historyCaptor.getValue().getRequestPath());
+        assertEquals("SECURITY_ACCESS_DENIED", historyCaptor.getValue().getErrorType());
+
+        reset(auditService);
+        MockHttpServletRequest deniedPrescription = new MockHttpServletRequest();
+        deniedPrescription.setRequestURI("/api/admin/pos/sales/12/items/44/prescription");
+        deniedPrescription.setMethod("GET");
+        filter.doFilter(deniedPrescription, new MockHttpServletResponse(), forbiddenChain);
+        verify(auditService).record(any(AdminAuditEvent.class));
+
+        reset(auditService);
+        MockHttpServletRequest unrelatedRead = new MockHttpServletRequest();
+        unrelatedRead.setRequestURI("/api/admin/pos/sales/12/extra/prescription");
+        unrelatedRead.setMethod("GET");
+        filter.doFilter(unrelatedRead, new MockHttpServletResponse(), forbiddenChain);
+        verifyNoInteractions(auditService);
     }
 
     @Test

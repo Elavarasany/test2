@@ -164,6 +164,26 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             Pageable pageable
     );
 
+    @Query(value = """
+        SELECT o.id
+        FROM customer_orders o
+        WHERE RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) = :lastTen
+          AND o.inventory_location_id IN (:locationIds)
+        ORDER BY o.order_date DESC, o.id DESC
+        """,
+        countQuery = """
+        SELECT COUNT(o.id)
+        FROM customer_orders o
+        WHERE RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) = :lastTen
+          AND o.inventory_location_id IN (:locationIds)
+        """,
+        nativeQuery = true)
+    Page<Long> findCustomerOrderIdsByPhoneLastTenAndLocationIdIn(
+            @Param("lastTen") String lastTen,
+            @Param("locationIds") List<Long> locationIds,
+            Pageable pageable
+    );
+
     @Query("""
         SELECT DISTINCT o
         FROM Order o

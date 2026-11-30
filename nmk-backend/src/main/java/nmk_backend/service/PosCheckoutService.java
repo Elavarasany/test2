@@ -50,47 +50,13 @@ public class PosCheckoutService {
     private final AdminLocationAccessService locationAccessService;
     private final PrescriptionCloudinaryService prescriptionStorage;
 
-    public PosCheckoutService(
-            PosSaleRepository saleRepository,
-            ProductRepository productRepository,
-            ProductVariantRepository variantRepository,
-            InventoryLocationRepository locationRepository,
-            AdminRepository adminRepository,
-            InventoryService inventoryService,
-            PosShiftService shiftService,
-            ObjectMapper objectMapper
-    ) {
-        this(saleRepository, productRepository, variantRepository, locationRepository,
-                adminRepository, inventoryService, shiftService, objectMapper, null, null);
-    }
-
-    public PosCheckoutService(
-            PosSaleRepository saleRepository,
-            ProductRepository productRepository,
-            ProductVariantRepository variantRepository,
-            InventoryLocationRepository locationRepository,
-            AdminRepository adminRepository,
-            InventoryService inventoryService,
-            PosShiftService shiftService,
-            ObjectMapper objectMapper,
-            AdminLocationAccessService locationAccessService
-    ) {
-        this(saleRepository, productRepository, variantRepository, locationRepository,
-                adminRepository, inventoryService, shiftService, objectMapper, locationAccessService, null);
-    }
-
     @Autowired
     public PosCheckoutService(
-            PosSaleRepository saleRepository,
-            ProductRepository productRepository,
-            ProductVariantRepository variantRepository,
-            InventoryLocationRepository locationRepository,
-            AdminRepository adminRepository,
-            InventoryService inventoryService,
-            PosShiftService shiftService,
-            ObjectMapper objectMapper,
-            AdminLocationAccessService locationAccessService,
-            PrescriptionCloudinaryService prescriptionStorage
+            PosSaleRepository saleRepository, ProductRepository productRepository,
+            ProductVariantRepository variantRepository, InventoryLocationRepository locationRepository,
+            AdminRepository adminRepository, InventoryService inventoryService,
+            PosShiftService shiftService, ObjectMapper objectMapper,
+            AdminLocationAccessService locationAccessService, PrescriptionCloudinaryService prescriptionStorage
     ) {
         this.saleRepository = saleRepository;
         this.productRepository = productRepository;
@@ -100,8 +66,8 @@ public class PosCheckoutService {
         this.inventoryService = inventoryService;
         this.shiftService = shiftService;
         this.objectMapper = objectMapper;
-        this.locationAccessService = locationAccessService;
-        this.prescriptionStorage = prescriptionStorage;
+        this.locationAccessService = java.util.Objects.requireNonNull(locationAccessService, "locationAccessService");
+        this.prescriptionStorage = java.util.Objects.requireNonNull(prescriptionStorage, "prescriptionStorage");
     }
 
     @Transactional(readOnly = true)
@@ -117,7 +83,7 @@ public class PosCheckoutService {
         }
         String lastTen = digits.substring(digits.length() - 10);
         Page<PosSale> sales;
-        if (locationAccessService != null && !"ADMIN".equalsIgnoreCase(role)) {
+        if (!"ADMIN".equalsIgnoreCase(role)) {
             var allowedLocations = locationAccessService.getAccessibleLocationIds(username, role);
             sales = allowedLocations.isEmpty() ? Page.empty(pageable)
                     : saleRepository.findCustomerHistoryByPhoneAndLocationIdIn(lastTen, allowedLocations, pageable);
@@ -136,9 +102,7 @@ public class PosCheckoutService {
     ) {
         PosSale sale = saleRepository.findById(saleId)
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
-        if (locationAccessService != null) {
-            locationAccessService.assertCanAccess(username, role, sale.getLocationId());
-        }
+        locationAccessService.assertCanAccess(username, role, sale.getLocationId());
         PosSaleItem item = sale.getItems().stream()
                 .filter(candidate -> itemId.equals(candidate.getId()))
                 .findFirst()
@@ -154,9 +118,6 @@ public class PosCheckoutService {
             }
             String publicId = String.valueOf(prescription.getOrDefault("publicId", ""));
             if (!publicId.isBlank()) {
-                if (prescriptionStorage == null) {
-                    throw new IllegalStateException("Private prescription storage is unavailable.");
-                }
                 return Map.of("url", prescriptionStorage.createPrivateDownloadUrl(prescription), "expiresInSeconds", 300);
             }
             String legacyUrl = String.valueOf(prescription.getOrDefault("imageUrl", ""));
@@ -178,9 +139,9 @@ public class PosCheckoutService {
     public Page<PosSaleResponse> getSales(Long locationId, Pageable pageable, String username, String role) {
         Page<PosSale> sales;
         if (locationId != null) {
-            if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+            locationAccessService.assertCanAccess(username, role, locationId);
             sales = saleRepository.findByLocationId(locationId, pageable);
-        } else if (locationAccessService != null && !"ADMIN".equalsIgnoreCase(role)) {
+        } else if (!"ADMIN".equalsIgnoreCase(role)) {
             var allowedLocations = locationAccessService.getAccessibleLocationIds(username, role);
             sales = allowedLocations.isEmpty() ? Page.empty(pageable)
                     : saleRepository.findByLocationIdIn(allowedLocations, pageable);
@@ -199,7 +160,7 @@ public class PosCheckoutService {
     public PosSaleResponse getSale(Long saleId, String username, String role) {
         PosSale sale = saleRepository.findById(saleId)
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
-        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, sale.getLocationId());
+        locationAccessService.assertCanAccess(username, role, sale.getLocationId());
         return PosSaleResponse.from(sale);
     }
 
@@ -261,9 +222,7 @@ public class PosCheckoutService {
             throw new IllegalArgumentException("Only ADMIN or MANAGER staff may apply a sale discount");
         }
 
-        if (locationAccessService != null) {
-            locationAccessService.assertCanAccess(authenticatedUsername, role, request.getLocationId());
-        }
+        locationAccessService.assertCanAccess(authenticatedUsername, role, request.getLocationId());
 
         String idempotencyKey = normalizeIdempotencyKey(request.getIdempotencyKey());
         String fingerprint = fingerprint(request, authenticatedUsername);
@@ -454,7 +413,7 @@ public class PosCheckoutService {
         Map<String, Object> saved = new LinkedHashMap<>();
 
         if ("image".equals(mode)) {
-            if (prescriptionStorage == null || !prescriptionStorage.verifyUploadedAsset(prescription)) {
+            if (!prescriptionStorage.verifyUploadedAsset(prescription)) {
                 throw new IllegalArgumentException("The uploaded prescription could not be verified.");
             }
             for (String key : Set.of("mode", "publicId", "resourceType", "format", "version",

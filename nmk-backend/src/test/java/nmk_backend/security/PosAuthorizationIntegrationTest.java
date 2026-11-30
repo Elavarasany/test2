@@ -721,4 +721,45 @@ class PosAuthorizationIntegrationTest {
                 .andExpect(status().isOk());
     }
 
+
+    @Test
+    void cashierOnlineOrderHistoryIsRestrictedToAssignedLocations() throws Exception {
+        InventoryLocation otherLocation = new InventoryLocation();
+        otherLocation.setCode("POS-AUTH-OTHER-" + java.util.UUID.randomUUID().toString().substring(0, 8));
+        otherLocation.setName("Other POS Authorization Location");
+        otherLocation.setActive(true);
+        otherLocation = locationRepository.saveAndFlush(otherLocation);
+
+        Order assignedOrder = new Order();
+        assignedOrder.setCustomerName("Assigned Customer");
+        assignedOrder.setPhone("9876543210");
+        assignedOrder.setTotalAmount(new java.math.BigDecimal("100.00"));
+        assignedOrder.setPaymentStatus("PAID");
+        assignedOrder.setInventoryLocationId(testLocation.getId());
+        assignedOrder = orderRepository.saveAndFlush(assignedOrder);
+
+        Order foreignOrder = new Order();
+        foreignOrder.setCustomerName("Foreign Customer");
+        foreignOrder.setPhone("9876543210");
+        foreignOrder.setTotalAmount(new java.math.BigDecimal("200.00"));
+        foreignOrder.setPaymentStatus("PAID");
+        foreignOrder.setInventoryLocationId(otherLocation.getId());
+        orderRepository.saveAndFlush(foreignOrder);
+
+        Order legacyUnassignedOrder = new Order();
+        legacyUnassignedOrder.setCustomerName("Legacy Unassigned Customer");
+        legacyUnassignedOrder.setPhone("9876543210");
+        legacyUnassignedOrder.setTotalAmount(new java.math.BigDecimal("300.00"));
+        legacyUnassignedOrder.setPaymentStatus("PAID");
+        orderRepository.saveAndFlush(legacyUnassignedOrder);
+
+        String cashierToken = tokenForRole("CASHIER");
+        mockMvc.perform(get("/api/admin/pos/customers/online-history?phone=9876543210&page=0&size=50")
+                        .header("Authorization", "Bearer " + cashierToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(assignedOrder.getId()));
+    }
+
+
 }

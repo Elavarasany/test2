@@ -1,6 +1,7 @@
 
 package nmk_backend.controller;
 import nmk_backend.dto.AdminOrderItemResponse;
+import nmk_backend.dto.PrescriptionResponseSanitizer;
 import nmk_backend.service.OrderService;
 import nmk_backend.service.AdminActionAuthorizationService;
 import nmk_backend.service.AdminLocationAccessService;
@@ -597,23 +598,8 @@ public class AdminOrderController {
     }
 
 
-    private static final ObjectMapper PRESCRIPTION_READER = new ObjectMapper();
-
     private Map<String, Object> parsePrescription(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-
-        try {
-            return PRESCRIPTION_READER.readValue(
-                    json,
-                    new TypeReference<Map<String, Object>>() {}
-            );
-        } catch (JsonProcessingException e) {
-            log.warn("Unable to parse stored prescription JSON; exceptionType={}",
-                    e.getClass().getSimpleName());
-            return null;
-        }
+        return PrescriptionResponseSanitizer.fromJson(json);
     }
 
     // Convert entity into response DTO
