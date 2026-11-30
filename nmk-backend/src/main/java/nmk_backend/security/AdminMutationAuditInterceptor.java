@@ -22,7 +22,7 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
     private static final Logger log = LoggerFactory.getLogger(AdminMutationAuditInterceptor.class);
     private static final Pattern SAFE_REQUEST_ID = Pattern.compile("[A-Za-z0-9._:-]{1,100}");
     private static final Pattern PRESCRIPTION_ACCESS_PATH = Pattern.compile(
-            "^/api/admin/orders/[0-9]+/items/[0-9]+/prescription$");
+            "^/api/admin/(?:orders|pos/sales)/[0-9]+/items/[0-9]+/prescription$");
     private final AdminAuditEventService auditService;
 
     public AdminMutationAuditInterceptor(AdminAuditEventService auditService) {
