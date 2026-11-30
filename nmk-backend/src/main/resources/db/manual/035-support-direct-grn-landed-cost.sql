@@ -6,4 +6,10 @@ ALTER TABLE supplier_bill_landed_cost_allocations
     ADD CONSTRAINT uk_supplier_bill_direct_grn_item
         UNIQUE (supplier_bill_id, direct_goods_receipt_item_id),
     ADD CONSTRAINT fk_landed_cost_direct_grn_item
-        FOREIGN KEY (direct_goods_receipt_item_id) REFERENCES direct_goods_receipt_items(id);
+        FOREIGN KEY (direct_goods_receipt_item_id) REFERENCES direct_goods_receipt_items(id),
+    ADD CONSTRAINT chk_landed_cost_single_receipt_source
+        CHECK (
+            (goods_receipt_item_id IS NOT NULL AND direct_goods_receipt_item_id IS NULL)
+            OR
+            (goods_receipt_item_id IS NULL AND direct_goods_receipt_item_id IS NOT NULL)
+        );
