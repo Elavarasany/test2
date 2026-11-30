@@ -28,6 +28,9 @@ public class SupplierBillCreditNote {
     @JoinColumn(name = "supplier_return_id")
     private SupplierReturn supplierReturn;
 
+    @Column(name = "direct_supplier_return_id")
+    private Long directSupplierReturnId;
+
     @Column(name = "credit_note_number", nullable = false, length = 100)
     private String creditNoteNumber;
 
@@ -65,6 +68,8 @@ public class SupplierBillCreditNote {
     public void setSupplier(Supplier value) { supplier = value; }
     public SupplierReturn getSupplierReturn() { return supplierReturn; }
     public void setSupplierReturn(SupplierReturn value) { supplierReturn = value; }
+    public Long getDirectSupplierReturnId() { return directSupplierReturnId; }
+    public void setDirectSupplierReturnId(Long value) { directSupplierReturnId = value; }
     public String getCreditNoteNumber() { return creditNoteNumber; }
     public void setCreditNoteNumber(String value) { creditNoteNumber = value; }
     public LocalDate getIssueDate() { return issueDate; }
