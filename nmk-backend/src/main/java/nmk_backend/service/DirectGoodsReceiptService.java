@@ -77,11 +77,16 @@ public class DirectGoodsReceiptService {
   List<Map<String,Object>> entries=new ArrayList<>(receipts);entries.addAll(returns);
   entries.sort((x,y)->String.valueOf(y.get("createdAt")).compareTo(String.valueOf(x.get("createdAt"))));
   Map<String,Object> result=new LinkedHashMap<>();
+  Map<String,Object> invoices=db.queryForMap("SELECT COALESCE(SUM(amount),0) AS invoiceAmount,COALESCE(SUM(cgst),0) AS cgst,COALESCE(SUM(sgst),0) AS sgst,COALESCE(SUM(igst),0) AS igst,COALESCE(SUM(discount),0) AS discount,COALESCE(SUM(charges),0) AS charges,COALESCE(SUM(paid_amount),0) AS paidAmount,COALESCE(SUM(credited_amount),0) AS creditedAmount,COALESCE(SUM(amount-paid_amount-credited_amount),0) AS outstandingAmount FROM supplier_bills WHERE location_id=? AND status='POSTED' AND invoice_date>=? AND invoice_date<=?",
+    location,from,to);
+  BigDecimal supplierPayments=db.queryForObject("SELECT COALESCE(SUM(p.amount),0) FROM supplier_payments p JOIN supplier_bills b ON b.id=p.supplier_bill_id WHERE b.location_id=? AND p.status='CONFIRMED' AND DATE(p.paid_at)>=? AND DATE(p.paid_at)<=?",
+    BigDecimal.class,location,from,to);
   result.put("locationId",location);result.put("from",from);result.put("to",to);
   result.put("acceptedQuantity",accepted);result.put("returnedQuantity",returned);
   result.put("damagedQuantity",damaged);result.put("missingQuantity",missing);
   result.put("receivedCost",receivedCost);result.put("returnedCost",returnedCost);
   result.put("netProcurementCost",receivedCost.subtract(returnedCost));result.put("entries",entries);
+  result.putAll(invoices);result.put("supplierPayments",supplierPayments == null ? BigDecimal.ZERO : supplierPayments);
   return result;
  }
 
