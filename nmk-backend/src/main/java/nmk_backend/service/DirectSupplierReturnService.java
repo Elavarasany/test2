@@ -67,6 +67,13 @@ public class DirectSupplierReturnService {
     }
 
     @Transactional(readOnly = true)
+    public Long getReceiptLocation(long receiptId) {
+        List<Map<String,Object>> rows = db.queryForList("SELECT location_id FROM direct_goods_receipts WHERE id=?", receiptId);
+        if (rows.isEmpty()) throw new IllegalArgumentException("Goods receipt was not found");
+        return ((Number) rows.get(0).get("location_id")).longValue();
+    }
+
+    @Transactional(readOnly = true)
     public List<Map<String,Object>> list(long locationId) {
         return db.queryForList("SELECT r.id,r.return_number AS returnNumber,r.reason,r.created_at AS createdAt,s.name AS supplierName,g.receipt_number AS receiptNumber FROM direct_supplier_returns r JOIN suppliers s ON s.id=r.supplier_id JOIN direct_goods_receipts g ON g.id=r.direct_goods_receipt_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100", locationId);
     }
