@@ -27,11 +27,11 @@ public class DirectSupplierReturnController {
         try {
             Object raw = request.get("directGoodsReceiptId");
             if (raw == null) throw new IllegalArgumentException("A direct GRN is required");
-            // Resolve the GRN's location through its detail record after creation validation.
+            long receiptId = Long.parseLong(String.valueOf(raw));
+            Long locationId = returns.getReceiptLocation(receiptId);
+            locations.assertCanAccess(authentication.getName(), role(authentication), locationId);
             authorization.consumeAuthorization(authentication.getName(), token, "SUPPLIER_RETURN");
             Map<String,Object> result = returns.create(request, authentication.getName());
-            locations.assertCanAccess(authentication.getName(), role(authentication),
-                    ((Number)result.get("locationId")).longValue());
             return ResponseEntity.status(HttpStatus.CREATED).body(result);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", message(e)));
