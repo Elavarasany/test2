@@ -178,6 +178,30 @@ public class ProcurementService {
     }
 
     @Transactional
+    public SupplierResponse updateSupplier(Long supplierId, SupplierCreateRequest request) {
+        Supplier supplier = supplierRepository.findById(supplierId)
+                .orElseThrow(() -> new InventoryNotFoundException("Supplier was not found"));
+        String name = request.name().trim();
+        if (supplierRepository.existsByNameIgnoreCase(name)
+                && !supplier.getName().equalsIgnoreCase(name)) {
+            throw new IllegalArgumentException("A supplier with this name already exists");
+        }
+        supplier.setName(name);
+        supplier.setContactName(trimToNull(request.contactName()));
+        supplier.setPhone(trimToNull(request.phone()));
+        supplier.setEmail(trimToNull(request.email()));
+        supplier.setAddress(trimToNull(request.address()));
+        supplier.setGstin(trimToNull(request.gstin()));
+        supplier.setPaymentTerms(trimToNull(request.paymentTerms()));
+        supplier.setBankName(trimToNull(request.bankName()));
+        supplier.setBankAccountName(trimToNull(request.bankAccountName()));
+        supplier.setBankAccountNumber(trimToNull(request.bankAccountNumber()));
+        supplier.setBankIfsc(trimToNull(request.bankIfsc()));
+        supplier.setNotes(trimToNull(request.notes()));
+        return SupplierResponse.from(supplierRepository.saveAndFlush(supplier));
+    }
+
+    @Transactional
     public SupplierResponse createSupplier(SupplierCreateRequest request) {
         String name = request.name().trim();
         if (supplierRepository.existsByNameIgnoreCase(name)) {
