@@ -27,9 +27,10 @@ public class DirectGoodsReceiptService {
   String no="GRN-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
   db.update("INSERT INTO direct_goods_receipts(receipt_number,supplier_id,location_id,status,reason,idempotency_key,created_by_username) VALUES(?,?,?,'DRAFT',?,?,?)",no,supplier,location,reason,key,actor.getUsername());
   long receipt=db.queryForObject("SELECT id FROM direct_goods_receipts WHERE idempotency_key=?",Long.class,key);
+  Set<Long> seenVariants = new HashSet<>();
   for(Object rawItem:items){
    if(!(rawItem instanceof Map<?,?> m))throw new IllegalArgumentException("Invalid receipt line");
-   long variant=id(m,"variantId");if(variants.findById(variant).filter(v->v.isActive()).isEmpty())throw new IllegalArgumentException("Select an active variant from Admin product catalogue");
+   long variant=id(m,"variantId");if(!seenVariants.add(variant))throw new IllegalArgumentException("Each Admin catalogue variant can appear only once in a goods receipt");if(variants.findById(variant).filter(v->v.isActive()).isEmpty())throw new IllegalArgumentException("Select an active variant from Admin product catalogue");
    int expected=qty(m,"expectedQuantity"),received=qty(m,"receivedQuantity"),accepted=qty(m,"acceptedQuantity"),damaged=qty(m,"damagedQuantity");
    int missing=Math.max(0,expected-received);
    if(expected<1||received<0||received>expected||accepted<0||damaged<0||received!=accepted+damaged)
