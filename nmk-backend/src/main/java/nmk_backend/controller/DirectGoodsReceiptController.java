@@ -15,6 +15,14 @@ public class DirectGoodsReceiptController {
  @GetMapping public ResponseEntity<?> list(@RequestParam Long locationId,Authentication auth){
   try{access.assertCanAccess(auth.getName(),role(auth),locationId);return ResponseEntity.ok(service.list(locationId));}
   catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",msg(e)));}}
+ @GetMapping("/report")
+ public ResponseEntity<?> report(@RequestParam Long locationId,@RequestParam java.time.LocalDate from,
+   @RequestParam java.time.LocalDate to,Authentication auth){
+  try{
+   locations.assertCanAccess(auth.getName(),role(auth),locationId);
+   return ResponseEntity.ok(service.report(locationId,from,to));
+  }catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",msg(e)));}
+ }
  @GetMapping("/{id}") public ResponseEntity<?> detail(@PathVariable Long id,Authentication auth){
   try{var d=service.detail(id);access.assertCanAccess(auth.getName(),role(auth),((Number)d.get("locationId")).longValue());return ResponseEntity.ok(d);}
   catch(IllegalArgumentException e){return ResponseEntity.badRequest().body(Map.of("message",msg(e)));}}
