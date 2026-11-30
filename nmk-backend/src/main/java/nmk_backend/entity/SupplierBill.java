@@ -27,6 +27,19 @@ public class SupplierBill {
     @JoinColumn(name = "purchase_order_id")
     private PurchaseOrder purchaseOrder;
 
+    @Column(name = "location_id")
+    private Long locationId;
+
+    @Column(name = "direct_goods_receipt_id")
+    private Long directGoodsReceiptId;
+
+    @Column(precision = 14, scale = 2) private BigDecimal cgst = BigDecimal.ZERO;
+    @Column(precision = 14, scale = 2) private BigDecimal sgst = BigDecimal.ZERO;
+    @Column(precision = 14, scale = 2) private BigDecimal igst = BigDecimal.ZERO;
+    @Column(precision = 14, scale = 2) private BigDecimal discount = BigDecimal.ZERO;
+    @Column(precision = 14, scale = 2) private BigDecimal charges = BigDecimal.ZERO;
+    @Column(name = "attachment_url", length = 1000) private String attachmentUrl;
+
     @Column(name = "invoice_number", nullable = false, length = 100)
     private String invoiceNumber;
 
@@ -75,6 +88,22 @@ public class SupplierBill {
     public void setSupplier(Supplier value) { supplier = value; }
     public PurchaseOrder getPurchaseOrder() { return purchaseOrder; }
     public void setPurchaseOrder(PurchaseOrder value) { purchaseOrder = value; }
+    public Long getLocationId() { return locationId; }
+    public void setLocationId(Long value) { locationId = value; }
+    public Long getDirectGoodsReceiptId() { return directGoodsReceiptId; }
+    public void setDirectGoodsReceiptId(Long value) { directGoodsReceiptId = value; }
+    public BigDecimal getCgst() { return cgst; }
+    public void setCgst(BigDecimal value) { cgst = value; }
+    public BigDecimal getSgst() { return sgst; }
+    public void setSgst(BigDecimal value) { sgst = value; }
+    public BigDecimal getIgst() { return igst; }
+    public void setIgst(BigDecimal value) { igst = value; }
+    public BigDecimal getDiscount() { return discount; }
+    public void setDiscount(BigDecimal value) { discount = value; }
+    public BigDecimal getCharges() { return charges; }
+    public void setCharges(BigDecimal value) { charges = value; }
+    public String getAttachmentUrl() { return attachmentUrl; }
+    public void setAttachmentUrl(String value) { attachmentUrl = value; }
     public String getInvoiceNumber() { return invoiceNumber; }
     public void setInvoiceNumber(String value) { invoiceNumber = value; }
     public LocalDate getInvoiceDate() { return invoiceDate; }
