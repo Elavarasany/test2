@@ -16,9 +16,12 @@ public class SupplierBillLandedCostAllocation {
     @JoinColumn(name = "supplier_bill_id", nullable = false)
     private SupplierBill bill;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "goods_receipt_item_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "goods_receipt_item_id")
     private GoodsReceiptItem goodsReceiptItem;
+
+    @Column(name = "direct_goods_receipt_item_id")
+    private Long directGoodsReceiptItemId;
 
     @Column(name = "base_goods_value", nullable = false, precision = 14, scale = 2)
     private BigDecimal baseGoodsValue;
@@ -37,6 +40,8 @@ public class SupplierBillLandedCostAllocation {
     public void setBill(SupplierBill value) { bill = value; }
     public GoodsReceiptItem getGoodsReceiptItem() { return goodsReceiptItem; }
     public void setGoodsReceiptItem(GoodsReceiptItem value) { goodsReceiptItem = value; }
+    public Long getDirectGoodsReceiptItemId() { return directGoodsReceiptItemId; }
+    public void setDirectGoodsReceiptItemId(Long value) { directGoodsReceiptItemId = value; }
     public BigDecimal getBaseGoodsValue() { return baseGoodsValue; }
     public void setBaseGoodsValue(BigDecimal value) { baseGoodsValue = value; }
     public BigDecimal getAllocatedAmount() { return allocatedAmount; }

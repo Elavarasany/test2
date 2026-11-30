@@ -112,18 +112,33 @@ public class SupplierAccountService {
             }
         }
         if ("LANDED_COST".equals(billType)) {
-            if (order == null) throw new IllegalArgumentException("Landed-cost allocation requires a legacy PO-linked receipt");
-            if (!List.of("PARTIALLY_RECEIVED", "RECEIVED").contains(order.getStatus())) {
-                throw new IllegalArgumentException("Goods and landed-cost bills require goods already received against the purchase order");
+            if (order == null && request.directGoodsReceiptId() == null) {
+                throw new IllegalArgumentException("Landed-cost allocation requires a linked goods receipt");
             }
-            receiptItems = goodsReceiptRepository.findByPurchaseOrderIdOrderByCreatedAtDesc(order.getId())
-                    .stream().flatMap(receipt -> receipt.getItems().stream())
-                    .filter(item -> item.getQuantity() != null && item.getQuantity() > 0
-                            && item.getUnitCost() != null && item.getUnitCost().compareTo(BigDecimal.ZERO) > 0)
-                    .sorted(java.util.Comparator.comparing(GoodsReceiptItem::getId))
-                    .toList();
-            if (receiptItems.isEmpty()) {
-                throw new IllegalArgumentException("The purchase order has no accepted goods receipt lines");
+            if (order != null) {
+                if (!List.of("PARTIALLY_RECEIVED", "RECEIVED").contains(order.getStatus())) {
+                    throw new IllegalArgumentException("Goods and landed-cost bills require goods already received against the purchase order");
+                }
+                receiptItems = goodsReceiptRepository.findByPurchaseOrderIdOrderByCreatedAtDesc(order.getId())
+                        .stream().flatMap(receipt -> receipt.getItems().stream())
+                        .filter(item -> item.getQuantity() != null && item.getQuantity() > 0
+                                && item.getUnitCost() != null && item.getUnitCost().compareTo(BigDecimal.ZERO) > 0)
+                        .sorted(java.util.Comparator.comparing(GoodsReceiptItem::getId))
+                        .toList();
+                if (receiptItems.isEmpty()) {
+                    throw new IllegalArgumentException("The purchase order has no accepted goods receipt lines");
+                }
+            } else {
+                var grn = jdbcTemplate.queryForList(
+                        "SELECT id FROM direct_goods_receipts WHERE id=? AND supplier_id=? AND status='CONFIRMED' FOR UPDATE",
+                        request.directGoodsReceiptId(), supplier.getId());
+                if (grn.isEmpty()) throw new IllegalArgumentException("A confirmed direct GRN for this supplier is required");
+                Integer eligible = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM direct_goods_receipt_items WHERE receipt_id=? AND accepted_quantity>0 AND unit_cost>0",
+                        Integer.class, request.directGoodsReceiptId());
+                if (eligible == null || eligible == 0) {
+                    throw new IllegalArgumentException("The direct GRN has no accepted goods with a positive unit cost");
+                }
             }
         }
         if (billRepository.existsBySupplierIdAndInvoiceNumberIgnoreCase(supplier.getId(), request.invoiceNumber().trim())) {
@@ -153,7 +168,8 @@ public class SupplierAccountService {
         billRepository.saveAndFlush(bill);
 
         if ("LANDED_COST".equals(billType)) {
-            allocateLandedCost(bill, receiptItems);
+            if (order != null) allocateLandedCost(bill, receiptItems);
+            else allocateDirectLandedCost(bill, request.directGoodsReceiptId());
         }
         return toBillResponse(bill);
     }
@@ -432,6 +448,44 @@ public class SupplierAccountService {
         allocationRepository.flush();
     }
 
+    private void allocateDirectLandedCost(SupplierBill bill, Long receiptId) {
+        List<Map<String,Object>> items = jdbcTemplate.queryForList("""
+                SELECT id, accepted_quantity, unit_cost
+                FROM direct_goods_receipt_items
+                WHERE receipt_id = ? AND accepted_quantity > 0 AND unit_cost > 0
+                ORDER BY id
+                FOR UPDATE
+                """, receiptId);
+        BigDecimal totalBaseValue = items.stream()
+                .map(item -> new BigDecimal(String.valueOf(item.get("unit_cost")))
+                        .multiply(BigDecimal.valueOf(((Number)item.get("accepted_quantity")).longValue()))
+                        .setScale(2, RoundingMode.HALF_UP))
+                .reduce(ZERO, BigDecimal::add);
+        if (totalBaseValue.signum() <= 0) {
+            throw new IllegalArgumentException("Landed cost cannot be allocated because accepted direct-GRN goods have no positive base value");
+        }
+
+        BigDecimal remaining = bill.getAmount();
+        for (int i = 0; i < items.size(); i++) {
+            Map<String,Object> item = items.get(i);
+            Long itemId = ((Number)item.get("id")).longValue();
+            int quantity = ((Number)item.get("accepted_quantity")).intValue();
+            BigDecimal unitCost = new BigDecimal(String.valueOf(item.get("unit_cost")));
+            BigDecimal base = unitCost.multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal allocation = i == items.size() - 1
+                    ? remaining
+                    : bill.getAmount().multiply(base).divide(totalBaseValue, 2, RoundingMode.DOWN);
+            remaining = remaining.subtract(allocation).setScale(2);
+            SupplierBillLandedCostAllocation row = new SupplierBillLandedCostAllocation();
+            row.setBill(bill);
+            row.setDirectGoodsReceiptItemId(itemId);
+            row.setBaseGoodsValue(base);
+            row.setAllocatedAmount(allocation);
+            allocationRepository.save(row);
+        }
+        allocationRepository.flush();
+    }
+
     private SupplierBillResponse toBillResponse(SupplierBill bill) {
         BigDecimal paid = paymentRepository.sumConfirmedAmountByBillId(bill.getId());
         if (paid == null) paid = ZERO;
@@ -483,6 +537,24 @@ public class SupplierAccountService {
     }
 
     private SupplierBillLandedCostAllocationResponse toAllocationResponse(SupplierBillLandedCostAllocation row) {
+        if (row.getDirectGoodsReceiptItemId() != null) {
+            Map<String,Object> item = jdbcTemplate.queryForMap("""
+                    SELECT i.id, i.variant_id, i.accepted_quantity, i.unit_cost, v.sku
+                    FROM direct_goods_receipt_items i
+                    JOIN product_variants v ON v.id=i.variant_id
+                    WHERE i.id=?
+                    """, row.getDirectGoodsReceiptItemId());
+            int quantity = ((Number)item.get("accepted_quantity")).intValue();
+            BigDecimal unitCost = new BigDecimal(String.valueOf(item.get("unit_cost")));
+            BigDecimal cumulative = allocationRepository.sumAllocatedAmountByDirectGoodsReceiptItemId(row.getDirectGoodsReceiptItemId());
+            if (cumulative == null) cumulative = ZERO;
+            BigDecimal landedPerUnit = unitCost.add(cumulative.divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP))
+                    .setScale(2, RoundingMode.HALF_UP);
+            return new SupplierBillLandedCostAllocationResponse(
+                    row.getId(), row.getBill().getId(), null, row.getDirectGoodsReceiptItemId(), null,
+                    ((Number)item.get("variant_id")).longValue(), String.valueOf(item.get("sku")), quantity,
+                    row.getBaseGoodsValue(), row.getAllocatedAmount(), landedPerUnit);
+        }
         GoodsReceiptItem item = row.getGoodsReceiptItem();
         PurchaseOrderItem orderItem = item.getPurchaseOrderItem();
         BigDecimal cumulativeLandedCost = allocationRepository.sumAllocatedAmountByGoodsReceiptItemId(item.getId());
@@ -491,7 +563,7 @@ public class SupplierAccountService {
                 cumulativeLandedCost.divide(BigDecimal.valueOf(item.getQuantity()), 2, RoundingMode.HALF_UP)
         ).setScale(2, RoundingMode.HALF_UP);
         return new SupplierBillLandedCostAllocationResponse(
-                row.getId(), row.getBill().getId(), item.getId(), orderItem.getId(),
+                row.getId(), row.getBill().getId(), item.getId(), null, orderItem.getId(),
                 orderItem.getVariant().getId(), orderItem.getVariant().getSku(), item.getQuantity(),
                 row.getBaseGoodsValue(), row.getAllocatedAmount(), landedPerUnit
         );

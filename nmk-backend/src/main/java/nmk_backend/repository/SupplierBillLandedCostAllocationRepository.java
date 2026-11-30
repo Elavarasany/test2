@@ -18,4 +18,6 @@ public interface SupplierBillLandedCostAllocationRepository extends JpaRepositor
     BigDecimal sumAllocatedAmountByBillId(@Param("billId") Long billId);
     @Query("select coalesce(sum(a.allocatedAmount), 0) from SupplierBillLandedCostAllocation a where a.goodsReceiptItem.id = :receiptItemId")
     BigDecimal sumAllocatedAmountByGoodsReceiptItemId(@Param("receiptItemId") Long receiptItemId);
+    @Query("select coalesce(sum(a.allocatedAmount), 0) from SupplierBillLandedCostAllocation a where a.directGoodsReceiptItemId = :receiptItemId")
+    BigDecimal sumAllocatedAmountByDirectGoodsReceiptItemId(@Param("receiptItemId") Long receiptItemId);
 }

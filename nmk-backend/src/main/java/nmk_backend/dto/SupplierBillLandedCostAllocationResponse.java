@@ -6,6 +6,7 @@ public record SupplierBillLandedCostAllocationResponse(
         Long id,
         Long billId,
         Long goodsReceiptItemId,
+        Long directGoodsReceiptItemId,
         Long purchaseOrderItemId,
         Long variantId,
         String sku,
