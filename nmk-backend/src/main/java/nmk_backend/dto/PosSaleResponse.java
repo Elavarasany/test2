@@ -3,8 +3,7 @@ package nmk_backend.dto;
 import nmk_backend.entity.PosPayment;
 import nmk_backend.entity.PosSale;
 import nmk_backend.entity.PosSaleItem;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import nmk_backend.dto.PrescriptionResponseSanitizer;
 
 import java.math.BigDecimal;
 import java.util.Map;
@@ -70,8 +69,6 @@ public record PosSaleResponse(
             Boolean photochromic,
             Map<String, Object> prescription
     ) {
-        private static final ObjectMapper JSON = new ObjectMapper();
-
         private static ItemResponse from(PosSaleItem item) {
             return new ItemResponse(
                     item.getId(),
@@ -92,12 +89,7 @@ public record PosSaleResponse(
         }
 
         private static Map<String, Object> parsePrescription(String value) {
-            if (value == null || value.isBlank()) return null;
-            try {
-                return JSON.readValue(value, new TypeReference<Map<String, Object>>() {});
-            } catch (Exception ignored) {
-                return null;
-            }
+            return PrescriptionResponseSanitizer.fromJson(value);
         }
     }
 
