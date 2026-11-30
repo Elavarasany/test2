@@ -53,6 +53,12 @@ public class ProductService {
 
         product.setId(null);
         product.setVersion(null);
+        // Sellable stock is tracked per variant and location (InventoryBalance).
+        // The legacy column is a NOT NULL counter kept only for historical
+        // LEGACY_PRODUCT reservations, so a new product starts at zero.
+        if (product.getStockQuantity() == null) {
+            product.setStockQuantity(0);
+        }
 
         return productRepository.save(product);
     }
@@ -77,7 +83,9 @@ public class ProductService {
         existingProduct.setCategory(updatedProduct.getCategory());
         existingProduct.setDescription(updatedProduct.getDescription());
         existingProduct.setPrice(updatedProduct.getPrice());
-        existingProduct.setStockQuantity(updatedProduct.getStockQuantity());
+        // Do not overwrite the legacy stock counter from the product form: it
+        // is not the source of truth and changing it would corrupt in-flight
+        // LEGACY_PRODUCT reservations. Inventory is managed separately.
         existingProduct.setImageUrl(updatedProduct.getImageUrl());
         existingProduct.setSpecifications(updatedProduct.getSpecifications());
         existingProduct.setActive(updatedProduct.isActive());
@@ -95,8 +103,10 @@ public class ProductService {
             throw new IllegalArgumentException("Valid product price is required");
         }
 
-        if (product.getStockQuantity() == null || product.getStockQuantity() < 0) {
-            throw new IllegalArgumentException("Valid stock quantity is required");
+        // Stock quantity is optional on product entry (inventory is managed per
+        // variant and location), but a supplied legacy value must not be negative.
+        if (product.getStockQuantity() != null && product.getStockQuantity() < 0) {
+            throw new IllegalArgumentException("Legacy stock quantity cannot be negative");
         }
     }
 
