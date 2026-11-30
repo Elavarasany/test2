@@ -41,13 +41,6 @@ public class PosController {
     private final OrderRepository orderRepository;
     private final AdminLocationAccessService locationAccessService;
 
-    public PosController(
-            PosCheckoutService checkoutService,
-            PosCatalogService catalogService
-    ) {
-        this(checkoutService, catalogService, null);
-    }
-
     @Autowired
     public PosController(
             PosCheckoutService checkoutService,
