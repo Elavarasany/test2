@@ -1,6 +1,5 @@
 package nmk_backend.controller;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,6 +13,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -56,7 +56,7 @@ public class AdminProductImageController {
         }
 
         try {
-            JsonNode response = restClient.get()
+            Map<?, ?> response = restClient.get()
                     .uri(UriComponentsBuilder.fromPath("/search/photos")
                             .queryParam("query", query + " eyewear glasses")
                             .queryParam("per_page", 8)
@@ -66,26 +66,31 @@ public class AdminProductImageController {
                             .toUri())
                     .header("Authorization", "Client-ID " + unsplashAccessKey)
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(Map.class);
 
-            JsonNode results = response == null ? null : response.path("results");
-            if (results == null || !results.isArray()) {
+            Object rawResults = response == null ? null : response.get("results");
+            if (!(rawResults instanceof List<?> results)) {
                 return List.of();
             }
 
             List<ImageSuggestion> suggestions = new ArrayList<>();
-            for (JsonNode photo : results) {
-                String imageUrl = photo.path("urls").path("regular").asText("");
+            for (Object item : results) {
+                Map<?, ?> photo = asMap(item);
+                Map<?, ?> urls = asMap(photo.get("urls"));
+                String imageUrl = text(urls, "regular", "");
                 if (imageUrl.isBlank()) {
-                    imageUrl = photo.path("urls").path("small").asText("");
+                    imageUrl = text(urls, "small", "");
                 }
                 if (imageUrl.isBlank()) continue;
 
+                Map<?, ?> user = asMap(photo.get("user"));
+                Map<?, ?> links = asMap(photo.get("links"));
+
                 suggestions.add(new ImageSuggestion(
                         imageUrl,
-                        photo.path("alt_description").asText("Eyewear image"),
-                        photo.path("user").path("name").asText("Unsplash contributor"),
-                        photo.path("links").path("html").asText("")
+                        text(photo, "alt_description", "Eyewear image"),
+                        text(user, "name", "Unsplash contributor"),
+                        text(links, "html", "")
                 ));
             }
             return suggestions;
@@ -96,6 +101,15 @@ public class AdminProductImageController {
                     exception
             );
         }
+    }
+
+    private static Map<?, ?> asMap(Object value) {
+        return value instanceof Map<?, ?> map ? map : Map.of();
+    }
+
+    private static String text(Map<?, ?> map, String key, String fallback) {
+        Object value = map.get(key);
+        return value instanceof String string && !string.isBlank() ? string : fallback;
     }
 
     public record ImageSuggestion(String imageUrl, String alt, String photographer, String sourceUrl) {}
