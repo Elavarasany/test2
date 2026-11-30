@@ -22,13 +22,13 @@ import java.util.stream.Stream;
 public class AdminProductImageController {
 
     private final RestClient restClient;
-    private final String pexelsApiKey;
+    private final String unsplashAccessKey;
 
     public AdminProductImageController(
-            @Value("${pexels.api.key:}") String pexelsApiKey
+            @Value("${unsplash.api.key:}") String unsplashAccessKey
     ) {
-        this.restClient = RestClient.builder().baseUrl("https://api.pexels.com").build();
-        this.pexelsApiKey = pexelsApiKey == null ? "" : pexelsApiKey.trim();
+        this.restClient = RestClient.builder().baseUrl("https://api.unsplash.com").build();
+        this.unsplashAccessKey = unsplashAccessKey == null ? "" : unsplashAccessKey.trim();
     }
 
     @GetMapping
@@ -39,10 +39,10 @@ public class AdminProductImageController {
             @RequestParam(required = false) String color,
             @RequestParam(required = false) String gender
     ) {
-        if (pexelsApiKey.isBlank()) {
+        if (unsplashAccessKey.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "Image search is not configured. Add PEXELS_API_KEY to the backend environment."
+                    "Image search is not configured. Add UNSPLASH_ACCESS_KEY to the backend environment."
             );
         }
 
@@ -57,42 +57,42 @@ public class AdminProductImageController {
 
         try {
             JsonNode response = restClient.get()
-                    .uri(UriComponentsBuilder.fromPath("/v1/search")
-                            .queryParam("query", query + " eyewear product")
+                    .uri(UriComponentsBuilder.fromPath("/search/photos")
+                            .queryParam("query", query + " eyewear glasses")
                             .queryParam("per_page", 8)
-                            .queryParam("orientation", "square")
+                            .queryParam("orientation", "squarish")
                             .build()
                             .encode()
                             .toUri())
-                    .header("Authorization", pexelsApiKey)
+                    .header("Authorization", "Client-ID " + unsplashAccessKey)
                     .retrieve()
                     .body(JsonNode.class);
 
-            JsonNode photos = response == null ? null : response.path("photos");
-            if (photos == null || !photos.isArray()) {
+            JsonNode results = response == null ? null : response.path("results");
+            if (results == null || !results.isArray()) {
                 return List.of();
             }
 
             List<ImageSuggestion> suggestions = new ArrayList<>();
-            for (JsonNode photo : photos) {
-                String imageUrl = photo.path("src").path("large").asText("");
+            for (JsonNode photo : results) {
+                String imageUrl = photo.path("urls").path("regular").asText("");
                 if (imageUrl.isBlank()) {
-                    imageUrl = photo.path("src").path("medium").asText("");
+                    imageUrl = photo.path("urls").path("small").asText("");
                 }
                 if (imageUrl.isBlank()) continue;
 
                 suggestions.add(new ImageSuggestion(
                         imageUrl,
-                        photo.path("alt").asText("Eyewear image"),
-                        photo.path("photographer").asText("Pexels contributor"),
-                        photo.path("url").asText("")
+                        photo.path("alt_description").asText("Eyewear image"),
+                        photo.path("user").path("name").asText("Unsplash contributor"),
+                        photo.path("links").path("html").asText("")
                 ));
             }
             return suggestions;
         } catch (RestClientException exception) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "Unable to retrieve image suggestions right now",
+                    "Unable to retrieve image suggestions from Unsplash. Check the API key and Unsplash application limits.",
                     exception
             );
         }
