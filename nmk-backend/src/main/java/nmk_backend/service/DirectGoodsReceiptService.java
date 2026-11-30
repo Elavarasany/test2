@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.*;
+import java.time.LocalDate;
 
 @Service
 public class DirectGoodsReceiptService {
@@ -60,6 +61,30 @@ public class DirectGoodsReceiptService {
   db.update("UPDATE direct_goods_receipts SET status='CANCELLED' WHERE id=?",id);
   return detail(id);
  }
+ @Transactional(readOnly=true) public Map<String,Object> report(long location,LocalDate from,LocalDate to){
+  if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
+  if(from==null||to==null||to.isBefore(from)||from.plusDays(366).isBefore(to))throw new IllegalArgumentException("Choose a valid report date range of at most 367 days");
+  var receipts=db.queryForList("SELECT r.receipt_number AS reference,s.name AS supplierName,p.name AS productName,v.variant_name AS variantName,v.sku,i.expected_quantity AS expectedQuantity,i.received_quantity AS receivedQuantity,i.accepted_quantity AS acceptedQuantity,i.damaged_quantity AS damagedQuantity,i.missing_quantity AS missingQuantity,i.unit_cost AS unitCost,(i.accepted_quantity*i.unit_cost) AS acceptedCost,r.created_by_username AS recordedBy,r.created_at AS createdAt,'RECEIPT' AS type FROM direct_goods_receipt_items i JOIN direct_goods_receipts r ON r.id=i.receipt_id JOIN suppliers s ON s.id=r.supplier_id JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE r.location_id=? AND r.status='CONFIRMED' AND r.created_at>=? AND r.created_at<? ORDER BY r.created_at DESC LIMIT 500",
+   location,from.atStartOfDay(),to.plusDays(1).atStartOfDay());
+  var returns=db.queryForList("SELECT r.return_number AS reference,s.name AS supplierName,p.name AS productName,v.variant_name AS variantName,v.sku,0 AS expectedQuantity,i.quantity AS receivedQuantity,i.quantity AS acceptedQuantity,0 AS damagedQuantity,0 AS missingQuantity,i.unit_cost AS unitCost,-(i.quantity*i.unit_cost) AS acceptedCost,r.created_by_username AS recordedBy,r.created_at AS createdAt,'SUPPLIER_RETURN' AS type FROM direct_supplier_return_items i JOIN direct_supplier_returns r ON r.id=i.return_id JOIN suppliers s ON s.id=r.supplier_id JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE r.location_id=? AND r.created_at>=? AND r.created_at<? ORDER BY r.created_at DESC LIMIT 500",
+   location,from.atStartOfDay(),to.plusDays(1).atStartOfDay());
+  long accepted=receipts.stream().mapToLong(x->((Number)x.get("acceptedQuantity")).longValue()).sum();
+  long returned=returns.stream().mapToLong(x->((Number)x.get("acceptedQuantity")).longValue()).sum();
+  long damaged=receipts.stream().mapToLong(x->((Number)x.get("damagedQuantity")).longValue()).sum();
+  long missing=receipts.stream().mapToLong(x->((Number)x.get("missingQuantity")).longValue()).sum();
+  BigDecimal receivedCost=receipts.stream().map(x->new BigDecimal(String.valueOf(x.get("acceptedCost")))).reduce(BigDecimal.ZERO,BigDecimal::add);
+  BigDecimal returnedCost=returns.stream().map(x->new BigDecimal(String.valueOf(x.get("acceptedCost"))).abs()).reduce(BigDecimal.ZERO,BigDecimal::add);
+  List<Map<String,Object>> entries=new ArrayList<>(receipts);entries.addAll(returns);
+  entries.sort((x,y)->((java.sql.Timestamp)y.get("createdAt")).compareTo((java.sql.Timestamp)x.get("createdAt")));
+  Map<String,Object> result=new LinkedHashMap<>();
+  result.put("locationId",location);result.put("from",from);result.put("to",to);
+  result.put("acceptedQuantity",accepted);result.put("returnedQuantity",returned);
+  result.put("damagedQuantity",damaged);result.put("missingQuantity",missing);
+  result.put("receivedCost",receivedCost);result.put("returnedCost",returnedCost);
+  result.put("netProcurementCost",receivedCost.subtract(returnedCost));result.put("entries",entries);
+  return result;
+ }
+
  @Transactional(readOnly=true) public List<Map<String,Object>> list(long location){
   if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
   return db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,r.status,r.reason,r.created_at AS createdAt,s.name AS supplierName FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100",location);
