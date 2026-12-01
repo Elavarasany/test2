@@ -76,6 +76,13 @@ public class SecurityConfig {
                                 "/api/admin/products/*/variants")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
 
+                        // POS managers can review and restore archived products.
+                        // Product editing and ordinary deactivation remain administrator-only.
+                        .requestMatchers(HttpMethod.GET, "/api/admin/products/archived")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/admin/products/*/restore")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+
                         // Staff location assignment is administrator-only.
                         .requestMatchers("/api/admin/staff/**").hasAuthority("ROLE_ADMIN")
                         // Register configuration is administrator-only.
