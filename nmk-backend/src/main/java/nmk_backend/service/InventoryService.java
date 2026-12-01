@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.time.LocalDateTime;
 
 @Service
 public class InventoryService {
@@ -586,6 +587,9 @@ public class InventoryService {
         }
 
         product.setActive(false);
+        product.setArchivedAt(LocalDateTime.now());
+        product.setArchiveReason(reason.trim());
+        product.setArchivedStockQuantity(totalRemoved);
         productRepository.saveAndFlush(product);
         return Map.of(
                 "productId", productId,
