@@ -5,6 +5,10 @@ import nmk_backend.dto.InventoryBalanceResponse;
 import nmk_backend.dto.InventoryAdjustmentRequest;
 import nmk_backend.dto.InventoryReceiptRequest;
 import nmk_backend.dto.InventoryReorderLevelRequest;
+import nmk_backend.dto.ProductRemovalRequest;
+import nmk_backend.exception.InventoryConflictException;
+import nmk_backend.exception.InvalidInventoryOperationException;
+import nmk_backend.exception.InventoryNotFoundException;
 import nmk_backend.entity.Admin;
 import nmk_backend.repository.AdminRepository;
 import nmk_backend.service.AdminActionAuthorizationService;
@@ -174,6 +178,59 @@ public class InventoryController {
                     "message",
                     exception.getMessage() == null ? "Invalid stock adjustment" : exception.getMessage()
             ));
+        }
+    }
+
+
+    @PostMapping("/products/{productId}/remove")
+    public ResponseEntity<?> removeProductFromInventory(
+            @PathVariable Long productId,
+            @Valid @RequestBody ProductRemovalRequest request,
+            @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
+            Authentication authentication
+    ) {
+        if (authentication == null || authentication.getName() == null
+                || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Admin authentication is required"));
+        }
+
+        // Removal affects all locations, so verify access to every location
+        // currently holding a balance for this product.
+        for (Long locationId : inventoryService.getProductInventoryLocationIds(productId)) {
+            ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
+            if (denied != null) return denied;
+        }
+
+        try {
+            authorizationService.consumeAuthorization(
+                    authentication.getName(), authorizationToken, "INVENTORY_ADJUSTMENT");
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", exception.getMessage()));
+        }
+
+        Admin admin = adminRepository.findByUsername(authentication.getName()).orElse(null);
+        if (admin == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Authenticated admin account was not found"));
+        }
+
+        try {
+            return ResponseEntity.ok(inventoryService.removeProductFromInventory(
+                    productId, request.getIdempotencyKey(), admin.getId(), request.getReason()));
+        } catch (InventoryConflictException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", exception.getMessage()));
+        } catch (InventoryNotFoundException exception) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", exception.getMessage()));
+        } catch (InvalidInventoryOperationException exception) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", exception.getMessage()));
+        } catch (DataIntegrityViolationException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Inventory changed during product removal. Refresh and try again."));
         }
     }
 
