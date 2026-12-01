@@ -140,7 +140,7 @@ public class CustomerProductCatalogService {
         List<ProductVariant> activeVariants = variantRepository.findByProductIdInAndActiveTrue(productIds)
                 .stream()
                 .filter(variant -> variant.getProduct().isActive())
-                        .filter(variant -> variant.getProduct().getArchivedAt() == null)
+                .filter(variant -> variant.getProduct().getArchivedAt() == null)
                 .sorted(Comparator.comparing(
                         ProductVariant::getVariantName,
                         Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
@@ -217,7 +217,7 @@ public class CustomerProductCatalogService {
         Map<Long, List<ProductVariant>> variantsByProduct = variantRepository.findAll().stream()
                 .filter(ProductVariant::isActive)
                 .filter(variant -> variant.getProduct().isActive())
-                        .filter(variant -> variant.getProduct().getArchivedAt() == null)
+                .filter(variant -> variant.getProduct().getArchivedAt() == null)
                 .collect(Collectors.groupingBy(variant -> variant.getProduct().getId()));
 
         return productRepository.findAll().stream()
