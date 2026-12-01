@@ -56,6 +56,7 @@ public class CustomerProductCatalogService {
 
         Product product = productRepository.findById(productId)
                 .filter(Product::isActive)
+                .filter(product -> Boolean.TRUE.equals(product.getWebsiteVisible()))
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Product not found"
                 ));
@@ -217,6 +218,7 @@ public class CustomerProductCatalogService {
 
         return productRepository.findAll().stream()
                 .filter(Product::isActive)
+                .filter(product -> Boolean.TRUE.equals(product.getWebsiteVisible()))
                 .sorted(Comparator.comparing(
                         Product::getName,
                         Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
