@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
 import java.util.Comparator;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
 
@@ -596,6 +597,7 @@ public class InventoryService {
         }
         return variantRepository.findByProductId(productId).stream()
                 .flatMap(variant -> balanceRepository.findByVariantId(variant.getId()).stream())
+                .filter(balance -> balance.getOnHandQuantity() > 0 || balance.getReservedQuantity() > 0)
                 .map(balance -> balance.getLocation().getId())
                 .distinct()
                 .sorted()
