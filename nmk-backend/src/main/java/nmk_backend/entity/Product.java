@@ -42,6 +42,10 @@ public class Product {
 
     private boolean active = true;
 
+    // Independent from POS availability: controls publication on the customer website.
+    @Column(name = "website_visible", nullable = false)
+    private Boolean websiteVisible;
+
     private LocalDateTime createdAt = LocalDateTime.now();
 
     @JdbcTypeCode(SqlTypes.JSON)
@@ -141,6 +145,14 @@ public class Product {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public Boolean getWebsiteVisible() {
+        return websiteVisible;
+    }
+
+    public void setWebsiteVisible(Boolean websiteVisible) {
+        this.websiteVisible = websiteVisible;
     }
 
     public LocalDateTime getCreatedAt() {
