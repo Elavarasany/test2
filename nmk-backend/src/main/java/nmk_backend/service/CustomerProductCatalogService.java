@@ -145,6 +145,7 @@ public class CustomerProductCatalogService {
         List<ProductVariant> activeVariants = variantRepository.findByProductIdInAndActiveTrue(productIds)
                 .stream()
                 .filter(variant -> variant.getProduct().isActive())
+                .filter(variant -> variant.getProduct().getArchivedAt() == null)
                 .sorted(Comparator.comparing(
                         ProductVariant::getVariantName,
                         Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
@@ -165,6 +166,9 @@ public class CustomerProductCatalogService {
                         ));
 
         List<CustomerProductCatalogResponse.ProductItem> content = productPage.getContent().stream()
+                .filter(Product::isActive)
+                .filter(product -> product.getArchivedAt() == null)
+                .filter(product -> Boolean.TRUE.equals(product.getWebsiteVisible()))
                 .map(product -> {
                     List<CustomerProductCatalogResponse.VariantItem> variants =
                             variantsByProduct.getOrDefault(product.getId(), List.of()).stream()
