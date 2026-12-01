@@ -26,6 +26,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
         SELECT p
         FROM Product p
         WHERE p.active = true
+          AND p.archivedAt IS NULL
           AND p.websiteVisible = true
           AND EXISTS (
               SELECT v.id FROM ProductVariant v
