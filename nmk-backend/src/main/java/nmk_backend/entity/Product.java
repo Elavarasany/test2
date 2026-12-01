@@ -44,7 +44,7 @@ public class Product {
 
     // Independent from POS availability: controls publication on the customer website.
     @Column(name = "website_visible", nullable = false)
-    private Boolean websiteVisible;
+    private Boolean websiteVisible = true;
 
     private LocalDateTime createdAt = LocalDateTime.now();
 
