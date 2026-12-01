@@ -5,6 +5,7 @@ import nmk_backend.entity.ProductVariant;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.LinkedHashMap;
 
@@ -20,6 +21,8 @@ public record PosCatalogResponse(
             String gender,
             String imageUrl,
             BigDecimal basePrice,
+            boolean active,
+            LocalDateTime archivedAt,
             List<VariantItem> variants
     ) {}
 
@@ -44,6 +47,8 @@ public record PosCatalogResponse(
                 product.getGender(),
                 product.getImageUrl(),
                 product.getPrice(),
+                product.getActive(),
+                product.getArchivedAt(),
                 variants
         );
     }
