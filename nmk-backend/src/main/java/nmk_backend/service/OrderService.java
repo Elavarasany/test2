@@ -168,7 +168,7 @@ public class OrderService {
                                     )
                             );
 
-                    if (!product.isActive()) {
+                    if (!product.isActive() || product.getArchivedAt() != null) {
                         throw new IllegalArgumentException(
                                 product.getName() + " is unavailable."
                         );
