@@ -25,16 +25,20 @@ public class AdminProductController {
     @GetMapping
     public ResponseEntity<?> getAllProducts(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "false") boolean activeOnly
     ) {
         if (page < 0 || size < 1 || size > 100) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "Page must be non-negative and size must be between 1 and 100"
             ));
         }
-        return ResponseEntity.ok(productService.getAllProducts(PageRequest.of(
+        PageRequest pageable = PageRequest.of(
                 page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
-        )));
+        );
+        return ResponseEntity.ok(activeOnly
+                ? productService.getActiveProducts(pageable)
+                : productService.getAllProducts(pageable));
     }
 
     // Add product
