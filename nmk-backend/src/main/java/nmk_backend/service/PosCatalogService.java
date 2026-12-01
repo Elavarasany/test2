@@ -108,6 +108,7 @@ public class PosCatalogService {
 
         List<Product> products = productRepository.findAll().stream()
                 .filter(Product::isActive)
+                .filter(product -> product.getArchivedAt() == null)
                 .sorted(Comparator.comparing(Product::getName,
                         Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
                 .toList();
