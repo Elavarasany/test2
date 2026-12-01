@@ -34,6 +34,24 @@ public class AdminProductVariantController {
         return ResponseEntity.ok(variants);
     }
 
+    @PutMapping("/{variantId}")
+    public ResponseEntity<?> updateVariant(
+            @PathVariable Long productId,
+            @PathVariable Long variantId,
+            @Valid @RequestBody ProductVariantRequest request
+    ) {
+        try {
+            return ResponseEntity.ok(ProductVariantResponse.from(
+                    variantService.updateVariant(productId, variantId, request)
+            ));
+        } catch (ResponseStatusException exception) {
+            return ResponseEntity.status(exception.getStatusCode()).body(Map.of(
+                    "message",
+                    exception.getReason() == null ? "Invalid variant request" : exception.getReason()
+            ));
+        }
+    }
+
     @PostMapping
     public ResponseEntity<?> createVariant(
             @PathVariable Long productId,

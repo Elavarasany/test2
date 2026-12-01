@@ -17,8 +17,12 @@ public record AdminProductResponse(
         Integer stockQuantity,
         String imageUrl,
         boolean active,
+        boolean websiteVisible,
         LocalDateTime createdAt,
-        Map<String, Object> specifications
+        Map<String, Object> specifications,
+        LocalDateTime archivedAt,
+        String archiveReason,
+        Integer archivedStockQuantity
 ) {
     public static AdminProductResponse from(Product product) {
         return new AdminProductResponse(
@@ -33,8 +37,12 @@ public record AdminProductResponse(
                 product.getStockQuantity(),
                 product.getImageUrl(),
                 product.isActive(),
+                Boolean.TRUE.equals(product.getWebsiteVisible()),
                 product.getCreatedAt(),
-                product.getSpecifications()
+                product.getSpecifications(),
+                product.getArchivedAt(),
+                product.getArchiveReason(),
+                product.getArchivedStockQuantity()
         );
     }
 }

@@ -25,6 +25,26 @@ public class AdminProductController {
     @GetMapping
     public ResponseEntity<?> getAllProducts(
             @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "false") boolean activeOnly
+    ) {
+        if (page < 0 || size < 1 || size > 100) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Page must be non-negative and size must be between 1 and 100"
+            ));
+        }
+        PageRequest pageable = PageRequest.of(
+                page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
+        );
+        return ResponseEntity.ok(activeOnly
+                ? productService.getActiveProducts(pageable)
+                : productService.getAllProducts(pageable));
+    }
+
+    // List archived products separately from the active catalogue.
+    @GetMapping("/archived")
+    public ResponseEntity<?> getArchivedProducts(
+            @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size
     ) {
         if (page < 0 || size < 1 || size > 100) {
@@ -32,9 +52,19 @@ public class AdminProductController {
                     "message", "Page must be non-negative and size must be between 1 and 100"
             ));
         }
-        return ResponseEntity.ok(productService.getAllProducts(PageRequest.of(
+        PageRequest pageable = PageRequest.of(
                 page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
-        )));
+        );
+        return ResponseEntity.ok(productService.getArchivedProducts(pageable));
+    }
+
+    // Restore an archived product. Existing stock is not recreated.
+    @PostMapping("/{id}/restore")
+    public ResponseEntity<Map<String, String>> restoreProduct(@PathVariable Long id) {
+        productService.restoreProduct(id);
+        return ResponseEntity.ok(Map.of(
+                "message", "Product restored. Add inventory stock separately before selling."
+        ));
     }
 
     // Add product

@@ -40,6 +40,38 @@ public class ProductService {
         return productRepository.findAll(pageable).map(AdminProductResponse::from);
     }
 
+    @Transactional(readOnly = true)
+    public Page<AdminProductResponse> getActiveProducts(Pageable pageable) {
+        return productRepository.findByActiveTrue(pageable).map(AdminProductResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AdminProductResponse> getArchivedProducts(Pageable pageable) {
+        return productRepository.findByActiveFalseAndArchivedAtIsNotNull(pageable).map(AdminProductResponse::from);
+    }
+
+    @Transactional
+    public void restoreProduct(Long id) {
+        if (id == null || id <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A valid product ID is required");
+        }
+
+        Product product = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Product not found"
+                ));
+
+        if (!product.isActive()) {
+            product.setActive(true);
+            // The stock-removal audit remains in stock movements; clear the current
+            // archive marker so a later POS deactivation is not misclassified.
+            product.setArchivedAt(null);
+            product.setArchiveReason(null);
+            product.setArchivedStockQuantity(0);
+            productRepository.saveAndFlush(product);
+        }
+    }
+
     public Product getProductById(Long id) {
         return productRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -60,6 +92,9 @@ public class ProductService {
         // LEGACY_PRODUCT reservations, so a new product starts at zero.
         if (product.getStockQuantity() == null) {
             product.setStockQuantity(0);
+        }
+        if (product.getWebsiteVisible() == null) {
+            product.setWebsiteVisible(true);
         }
 
         return productRepository.save(product);
@@ -91,6 +126,10 @@ public class ProductService {
         existingProduct.setImageUrl(updatedProduct.getImageUrl());
         existingProduct.setSpecifications(updatedProduct.getSpecifications());
         existingProduct.setActive(updatedProduct.isActive());
+        // POS clients that do not send this optional field must not overwrite website visibility.
+        if (updatedProduct.getWebsiteVisible() != null) {
+            existingProduct.setWebsiteVisible(updatedProduct.getWebsiteVisible());
+        }
 
         return productRepository.saveAndFlush(existingProduct);
     }

@@ -85,6 +85,28 @@ public class ProductVariantService {
         }
     }
 
+    @Transactional
+    public ProductVariant updateVariant(Long productId, Long variantId, ProductVariantRequest request) {
+        if (request == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Variant details are required");
+        }
+        Product product = getActiveProductForUpdate(productId);
+        ProductVariant variant = variantRepository.findByIdForUpdate(variantId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Variant not found"));
+        if (!variant.getProduct().getId().equals(product.getId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Variant does not belong to this product");
+        }
+        String variantName = normalizeRequired(request.variantName(), "Variant name");
+        if (request.sellingPriceOverride() != null && request.sellingPriceOverride().signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selling price override must be greater than zero");
+        }
+        // SKU and barcode are stable identifiers; editing size/colour must not rewrite them.
+        variant.setVariantName(variantName);
+        variant.setAttributes(request.attributes());
+        variant.setSellingPriceOverride(request.sellingPriceOverride());
+        return variantRepository.saveAndFlush(variant);
+    }
+
     private Product getActiveProduct(Long productId) {
         return findActiveProduct(productId, false);
     }
