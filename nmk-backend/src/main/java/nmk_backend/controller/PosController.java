@@ -10,6 +10,7 @@ import nmk_backend.repository.OrderRepository;
 import nmk_backend.service.PosCatalogService;
 import nmk_backend.service.PosCheckoutService;
 import nmk_backend.service.AdminLocationAccessService;
+import nmk_backend.service.CustomerAccountService;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -40,18 +41,30 @@ public class PosController {
     private final PosCatalogService catalogService;
     private final OrderRepository orderRepository;
     private final AdminLocationAccessService locationAccessService;
+    private final CustomerAccountService customerAccountService;
 
     @Autowired
     public PosController(
             PosCheckoutService checkoutService,
             PosCatalogService catalogService,
             OrderRepository orderRepository,
-            AdminLocationAccessService locationAccessService
+            AdminLocationAccessService locationAccessService,
+            CustomerAccountService customerAccountService
     ) {
         this.checkoutService = checkoutService;
         this.catalogService = catalogService;
         this.orderRepository = orderRepository;
         this.locationAccessService = locationAccessService;
+        this.customerAccountService = customerAccountService;
+    }
+
+    public PosController(
+            PosCheckoutService checkoutService,
+            PosCatalogService catalogService,
+            OrderRepository orderRepository,
+            AdminLocationAccessService locationAccessService
+    ) {
+        this(checkoutService, catalogService, orderRepository, locationAccessService, null);
     }
 
     @GetMapping("/locations")
@@ -92,6 +105,33 @@ public class PosController {
         );
         Page<PosSaleResponse> result = checkoutService.getSales(locationId, pageable, authentication.getName(), authenticatedRole(authentication));
         return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/customers")
+    public ResponseEntity<?> getCustomers(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            Authentication authentication
+    ) {
+        if (page < 0 || size < 1 || size > 100) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Page must be non-negative and size must be between 1 and 100."
+            ));
+        }
+        if (customerAccountService == null) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
+                    "message", "Customer directory is unavailable."
+            ));
+        }
+        String role = authenticatedRole(authentication);
+        var pageable = PageRequest.of(page, size);
+        if ("ADMIN".equalsIgnoreCase(role)) {
+            return ResponseEntity.ok(customerAccountService.getCustomers(pageable));
+        }
+        List<Long> allowedLocations = locationAccessService.getAccessibleLocationIds(
+                authentication.getName(), role
+        );
+        return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations));
     }
 
     @GetMapping("/customers/history")

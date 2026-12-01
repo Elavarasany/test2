@@ -108,6 +108,7 @@ public class SecurityConfig {
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
                         // POS customer history and its private prescription files are available to all POS staff.
                         .requestMatchers(HttpMethod.GET,
+                                "/api/admin/pos/customers",
                                 "/api/admin/pos/customers/history",
                                 "/api/admin/pos/customers/online-history",
                                 "/api/admin/pos/sales/*/items/*/prescription")
