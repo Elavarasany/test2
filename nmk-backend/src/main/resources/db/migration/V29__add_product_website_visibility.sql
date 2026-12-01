@@ -1,0 +1,2 @@
+ALTER TABLE products
+    ADD COLUMN website_visible BOOLEAN NOT NULL DEFAULT TRUE;
