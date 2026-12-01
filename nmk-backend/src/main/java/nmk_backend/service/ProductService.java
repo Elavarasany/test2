@@ -45,6 +45,28 @@ public class ProductService {
         return productRepository.findByActiveTrue(pageable).map(AdminProductResponse::from);
     }
 
+    @Transactional(readOnly = true)
+    public Page<AdminProductResponse> getArchivedProducts(Pageable pageable) {
+        return productRepository.findByActiveFalse(pageable).map(AdminProductResponse::from);
+    }
+
+    @Transactional
+    public void restoreProduct(Long id) {
+        if (id == null || id <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A valid product ID is required");
+        }
+
+        Product product = productRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Product not found"
+                ));
+
+        if (!product.isActive()) {
+            product.setActive(true);
+            productRepository.saveAndFlush(product);
+        }
+    }
+
     public Product getProductById(Long id) {
         return productRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
