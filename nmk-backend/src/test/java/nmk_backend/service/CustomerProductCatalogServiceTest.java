@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -54,6 +55,14 @@ class CustomerProductCatalogServiceTest {
         product.setPrice(new BigDecimal("100.00"));
         product.setActive(true);
 
+        Product archivedProduct = new Product();
+        archivedProduct.setId(11L);
+        archivedProduct.setName("Archived Frame");
+        archivedProduct.setPrice(new BigDecimal("90.00"));
+        archivedProduct.setActive(true);
+        archivedProduct.setWebsiteVisible(true);
+        archivedProduct.setArchivedAt(LocalDateTime.now());
+
         ProductVariant variant = new ProductVariant();
         variant.setId(25L);
         variant.setProduct(product);
@@ -61,6 +70,12 @@ class CustomerProductCatalogServiceTest {
         variant.setAttributes(Map.of("color", "Black"));
         variant.setSellingPriceOverride(new BigDecimal("125.00"));
         variant.setActive(true);
+
+        ProductVariant archivedVariant = new ProductVariant();
+        archivedVariant.setId(26L);
+        archivedVariant.setProduct(archivedProduct);
+        archivedVariant.setVariantName("Archived Black");
+        archivedVariant.setActive(true);
 
         InventoryBalance balance = new InventoryBalance();
         balance.setLocation(location);
@@ -70,8 +85,8 @@ class CustomerProductCatalogServiceTest {
 
         when(locationRepository.findByCode("AVP-01")).thenReturn(Optional.of(location));
         when(balanceRepository.findByLocationId(1L)).thenReturn(List.of(balance));
-        when(variantRepository.findAll()).thenReturn(List.of(variant));
-        when(productRepository.findAll()).thenReturn(List.of(product));
+        when(variantRepository.findAll()).thenReturn(List.of(variant, archivedVariant));
+        when(productRepository.findAll()).thenReturn(List.of(product, archivedProduct));
 
         var result = service.getActiveProducts();
 
@@ -251,6 +266,14 @@ class CustomerProductCatalogServiceTest {
 
     @Test
     void publicProductDetailReturnsNotFoundForMissingOrInactiveProducts() {
+        Product archived = new Product();
+        archived.setId(1000L);
+        archived.setName("Archived detail frame");
+        archived.setPrice(new BigDecimal("100.00"));
+        archived.setActive(true);
+        archived.setWebsiteVisible(true);
+        archived.setArchivedAt(LocalDateTime.now());
+        when(productRepository.findById(1000L)).thenReturn(Optional.of(archived));
         InventoryLocation location = new InventoryLocation();
         location.setId(1L);
         location.setCode("AVP-01");
@@ -269,6 +292,8 @@ class CustomerProductCatalogServiceTest {
                 () -> service.getActiveProductById(10L));
         assertThrows(ResponseStatusException.class,
                 () -> service.getActiveProductById(999L));
+        assertThrows(ResponseStatusException.class,
+                () -> service.getActiveProductById(1000L));
         assertThrows(ResponseStatusException.class,
                 () -> service.getActiveProductById(0L));
         verifyNoInteractions(locationRepository, balanceRepository, variantRepository);
