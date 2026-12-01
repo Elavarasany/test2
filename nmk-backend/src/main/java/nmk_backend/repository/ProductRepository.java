@@ -18,10 +18,13 @@ import java.util.Optional;
 @Repository
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
+    Page<Product> findByActiveTrue(Pageable pageable);
+
     @Query("""
         SELECT p
         FROM Product p
         WHERE p.active = true
+          AND p.websiteVisible = true
           AND EXISTS (
               SELECT v.id FROM ProductVariant v
               WHERE v.product = p AND v.active = true
