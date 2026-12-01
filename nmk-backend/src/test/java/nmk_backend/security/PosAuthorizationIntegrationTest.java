@@ -762,4 +762,28 @@ class PosAuthorizationIntegrationTest {
     }
 
 
+    @Test
+    void managerCanReadAndRestoreArchivedProductsButCashierCannot() throws Exception {
+        String managerToken = tokenForRole("MANAGER");
+        String cashierToken = tokenForRole("CASHIER");
+
+        mockMvc.perform(get("/api/admin/products/archived")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/products/archived")
+                        .header("Authorization", "Bearer " + cashierToken))
+                .andExpect(status().isForbidden());
+
+        // A missing product proves the manager passed authorization and reached the controller/service.
+        mockMvc.perform(post("/api/admin/products/999999999/restore")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/api/admin/products/999999999/restore")
+                        .header("Authorization", "Bearer " + cashierToken))
+                .andExpect(status().isForbidden());
+    }
+
+
 }
