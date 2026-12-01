@@ -195,6 +195,10 @@ public class InventoryController {
                     .body(Map.of("message", "Admin authentication is required"));
         }
 
+        if (productId == null || productId <= 0) {
+            return ResponseEntity.badRequest().body(Map.of("message", "A valid product ID is required"));
+        }
+
         // Removal affects all locations, so verify access to every location
         // currently holding a balance for this product.
         for (Long locationId : inventoryService.getProductInventoryLocationIds(productId)) {
