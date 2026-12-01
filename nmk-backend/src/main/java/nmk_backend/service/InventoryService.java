@@ -528,8 +528,8 @@ public class InventoryService {
 
         Product product = productRepository.findByIdForUpdate(productId)
                 .orElseThrow(() -> new InventoryNotFoundException("Product not found"));
-        if (!product.isActive()) {
-            throw new InventoryConflictException("Product is already inactive or has already been removed");
+        if (product.getArchivedAt() != null) {
+            throw new InventoryConflictException("Product has already been removed from inventory");
         }
 
         List<ProductVariant> variants = variantRepository.findByProductId(productId).stream()
