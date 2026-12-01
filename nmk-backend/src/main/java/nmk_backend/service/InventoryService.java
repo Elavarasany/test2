@@ -519,6 +519,12 @@ public class InventoryService {
                         .orElseThrow(() -> new InventoryNotFoundException("Inventory location not found")))
                 .toList();
 
+        locations.stream().filter(InventoryLocation::isStockCountLocked).findFirst()
+                .ifPresent(location -> {
+                    throw new InventoryConflictException(
+                            "Cannot remove a product while a physical stock count is active at " + location.getName());
+                });
+
         Product product = productRepository.findByIdForUpdate(productId)
                 .orElseThrow(() -> new InventoryNotFoundException("Product not found"));
         if (!product.isActive()) {
