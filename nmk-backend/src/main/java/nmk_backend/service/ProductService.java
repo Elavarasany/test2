@@ -37,6 +37,11 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<AdminProductResponse> getAllProducts(Pageable pageable) {
+        return productRepository.findAll(pageable).map(AdminProductResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AdminProductResponse> getActiveProducts(Pageable pageable) {
         return productRepository.findByActiveTrue(pageable).map(AdminProductResponse::from);
     }
 
