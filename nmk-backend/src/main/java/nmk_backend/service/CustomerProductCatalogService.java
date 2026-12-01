@@ -56,6 +56,7 @@ public class CustomerProductCatalogService {
 
         Product product = productRepository.findById(productId)
                 .filter(Product::isActive)
+                .filter(p -> p.getArchivedAt() == null)
                 .filter(p -> Boolean.TRUE.equals(p.getWebsiteVisible()))
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Product not found"
@@ -65,6 +66,7 @@ public class CustomerProductCatalogService {
         List<ProductVariant> activeVariants =
                 variantRepository.findByProductIdAndActiveTrue(productId).stream()
                         .filter(variant -> variant.getProduct().isActive())
+                        .filter(variant -> variant.getProduct().getArchivedAt() == null)
                         .sorted(Comparator.comparing(
                                 ProductVariant::getVariantName,
                                 Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
@@ -138,6 +140,7 @@ public class CustomerProductCatalogService {
         List<ProductVariant> activeVariants = variantRepository.findByProductIdInAndActiveTrue(productIds)
                 .stream()
                 .filter(variant -> variant.getProduct().isActive())
+                .filter(variant -> variant.getProduct().getArchivedAt() == null)
                 .sorted(Comparator.comparing(
                         ProductVariant::getVariantName,
                         Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
@@ -214,10 +217,12 @@ public class CustomerProductCatalogService {
         Map<Long, List<ProductVariant>> variantsByProduct = variantRepository.findAll().stream()
                 .filter(ProductVariant::isActive)
                 .filter(variant -> variant.getProduct().isActive())
+                .filter(variant -> variant.getProduct().getArchivedAt() == null)
                 .collect(Collectors.groupingBy(variant -> variant.getProduct().getId()));
 
         return productRepository.findAll().stream()
                 .filter(Product::isActive)
+                .filter(product -> product.getArchivedAt() == null)
                 .filter(product -> Boolean.TRUE.equals(product.getWebsiteVisible()))
                 .sorted(Comparator.comparing(
                         Product::getName,
