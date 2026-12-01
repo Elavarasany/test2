@@ -17,6 +17,7 @@ public record AdminProductResponse(
         Integer stockQuantity,
         String imageUrl,
         boolean active,
+        boolean websiteVisible,
         LocalDateTime createdAt,
         Map<String, Object> specifications
 ) {
@@ -33,6 +34,7 @@ public record AdminProductResponse(
                 product.getStockQuantity(),
                 product.getImageUrl(),
                 product.isActive(),
+                Boolean.TRUE.equals(product.getWebsiteVisible()),
                 product.getCreatedAt(),
                 product.getSpecifications()
         );
