@@ -37,7 +37,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<AdminProductResponse> getAllProducts(Pageable pageable) {
-        return productRepository.findAll(pageable).map(AdminProductResponse::from);
+        return productRepository.findByActiveTrue(pageable).map(AdminProductResponse::from);
     }
 
     public Product getProductById(Long id) {
@@ -60,6 +60,9 @@ public class ProductService {
         // LEGACY_PRODUCT reservations, so a new product starts at zero.
         if (product.getStockQuantity() == null) {
             product.setStockQuantity(0);
+        }
+        if (product.getWebsiteVisible() == null) {
+            product.setWebsiteVisible(true);
         }
 
         return productRepository.save(product);
@@ -91,6 +94,10 @@ public class ProductService {
         existingProduct.setImageUrl(updatedProduct.getImageUrl());
         existingProduct.setSpecifications(updatedProduct.getSpecifications());
         existingProduct.setActive(updatedProduct.isActive());
+        // POS clients that do not send this optional field must not overwrite website visibility.
+        if (updatedProduct.getWebsiteVisible() != null) {
+            existingProduct.setWebsiteVisible(updatedProduct.getWebsiteVisible());
+        }
 
         return productRepository.saveAndFlush(existingProduct);
     }
