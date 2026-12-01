@@ -185,10 +185,17 @@ class CustomerProductCatalogServiceTest {
         balance.setOnHandQuantity(8);
         balance.setReservedQuantity(3);
 
+        Product archived = new Product();
+        archived.setId(11L);
+        archived.setName("Archived paged frame");
+        archived.setPrice(new BigDecimal("90.00"));
+        archived.setActive(true);
+        archived.setArchivedAt(java.time.LocalDateTime.now());
+
         Pageable pageable = PageRequest.of(0, 24);
         when(locationRepository.findByCode("AVP-01")).thenReturn(Optional.of(location));
         when(productRepository.findActiveProductsWithActiveVariants(pageable))
-                .thenReturn(new PageImpl<>(List.of(product), pageable, 30));
+                .thenReturn(new PageImpl<>(List.of(product, archived), pageable, 31));
         when(variantRepository.findByProductIdInAndActiveTrue(List.of(10L)))
                 .thenReturn(List.of(variant));
         when(balanceRepository.findByLocationIdAndVariantIdIn(1L, List.of(25L)))
@@ -196,7 +203,7 @@ class CustomerProductCatalogServiceTest {
 
         var page = service.getActiveProducts(pageable);
 
-        assertEquals(30, page.getTotalElements());
+        assertEquals(31, page.getTotalElements());
         assertEquals(24, page.getSize());
         assertEquals(1, page.getContent().size());
         assertEquals(5, page.getContent().get(0).stockQuantity());
