@@ -56,6 +56,7 @@ public class CustomerProductCatalogService {
 
         Product product = productRepository.findById(productId)
                 .filter(Product::isActive)
+                .filter(p -> p.getArchivedAt() == null)
                 .filter(p -> Boolean.TRUE.equals(p.getWebsiteVisible()))
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Product not found"
@@ -65,6 +66,7 @@ public class CustomerProductCatalogService {
         List<ProductVariant> activeVariants =
                 variantRepository.findByProductIdAndActiveTrue(productId).stream()
                         .filter(variant -> variant.getProduct().isActive())
+                .filter(variant -> variant.getProduct().getArchivedAt() == null)
                         .sorted(Comparator.comparing(
                                 ProductVariant::getVariantName,
                                 Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
@@ -130,7 +132,12 @@ public class CustomerProductCatalogService {
     public Page<CustomerProductCatalogResponse.ProductItem> getActiveProducts(Pageable pageable) {
         InventoryLocation location = getCheckoutLocation();
         Page<Product> productPage = productRepository.findActiveProductsWithActiveVariants(pageable);
-        List<Long> productIds = productPage.getContent().stream().map(Product::getId).toList();
+        List<Long> productIds = productPage.getContent().stream()
+                .filter(Product::isActive)
+                .filter(product -> product.getArchivedAt() == null)
+                .filter(product -> Boolean.TRUE.equals(product.getWebsiteVisible()))
+                .map(Product::getId)
+                .toList();
         if (productIds.isEmpty()) {
             return new PageImpl<>(List.of(), pageable, productPage.getTotalElements());
         }
@@ -218,6 +225,7 @@ public class CustomerProductCatalogService {
 
         return productRepository.findAll().stream()
                 .filter(Product::isActive)
+                .filter(product -> product.getArchivedAt() == null)
                 .filter(product -> Boolean.TRUE.equals(product.getWebsiteVisible()))
                 .sorted(Comparator.comparing(
                         Product::getName,
