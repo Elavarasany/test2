@@ -9,6 +9,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.Map;
 
 @Service
 public class InventoryService {
@@ -484,6 +487,119 @@ public class InventoryService {
                 null, actorAdminId, reason.trim(), "ADJUSTMENT",
                 quantityDelta, 0, false, null, null
         );
+    }
+
+
+    /**
+     * Atomically removes on-hand stock for every variant/location and archives
+     * the product. Lock order follows location -> product -> variant -> balance.
+     */
+    @Transactional
+    public Map<String, Object> removeProductFromInventory(
+            Long productId, String idempotencyKey, Long actorAdminId, String reason
+    ) {
+        validateAdminActor(actorAdminId);
+        if (productId == null || productId <= 0) {
+            throw new InvalidInventoryOperationException("A valid product ID is required");
+        }
+        if (reason == null || reason.isBlank() || reason.trim().length() > 450) {
+            throw new InvalidInventoryOperationException("A removal reason of 1 to 450 characters is required");
+        }
+        String baseKey = validateAndNormalizeIdempotencyKey(idempotencyKey);
+        if (baseKey.length() > 90) {
+            throw new InvalidInventoryOperationException("Removal idempotency key must not exceed 90 characters");
+        }
+
+        // Lock all locations in stable order before the product, preventing
+        // concurrent receipts or adjustments from racing with this operation.
+        List<InventoryLocation> locations = locationRepository.findAll().stream()
+                .sorted(Comparator.comparing(InventoryLocation::getId))
+                .map(location -> locationRepository.findByIdForUpdate(location.getId())
+                        .orElseThrow(() -> new InventoryNotFoundException("Inventory location not found")))
+                .toList();
+
+        Product product = productRepository.findByIdForUpdate(productId)
+                .orElseThrow(() -> new InventoryNotFoundException("Product not found"));
+        if (!product.isActive()) {
+            throw new InventoryConflictException("Product is already inactive or has already been removed");
+        }
+
+        List<ProductVariant> variants = variantRepository.findByProductId(productId).stream()
+                .sorted(Comparator.comparing(ProductVariant::getId))
+                .map(variant -> variantRepository.findByIdForUpdate(variant.getId())
+                        .orElseThrow(() -> new InventoryNotFoundException("Product variant not found")))
+                .toList();
+
+        int totalRemoved = 0;
+        int movementCount = 0;
+        LinkedHashSet<Long> affectedLocations = new LinkedHashSet<>();
+        String movementReason = "Product removal: " + reason.trim();
+
+        for (ProductVariant variant : variants) {
+            List<InventoryBalance> balances = balanceRepository.findByVariantId(variant.getId()).stream()
+                    .sorted(Comparator.comparing(balance -> balance.getLocation().getId()))
+                    .toList();
+
+            for (InventoryBalance snapshot : balances) {
+                InventoryLocation location = locations.stream()
+                        .filter(candidate -> candidate.getId().equals(snapshot.getLocation().getId()))
+                        .findFirst()
+                        .orElseThrow(() -> new InventoryConflictException(
+                                "A product stock balance references an unknown inventory location"));
+
+                InventoryBalance balance = balanceRepository
+                        .findByLocationAndVariantForUpdate(location.getId(), variant.getId())
+                        .orElseThrow(() -> new InventoryConflictException("Inventory balance changed during removal"));
+
+                int onHand = balance.getOnHandQuantity();
+                int reserved = balance.getReservedQuantity();
+                if (reserved > 0) {
+                    throw new InventoryConflictException(
+                            "Cannot remove this product: " + reserved + " unit(s) are reserved at "
+                                    + location.getName() + " for variant " + variant.getVariantName());
+                }
+                if (onHand <= 0) continue;
+                if (!location.isActive()) {
+                    throw new InventoryConflictException(
+                            "Cannot remove stock from inactive inventory location: " + location.getName());
+                }
+                if (location.isStockCountLocked()) {
+                    throw new InventoryConflictException(
+                            "Cannot remove product while a physical stock count is active at " + location.getName());
+                }
+
+                String movementKey = baseKey + "-" + location.getId() + "-" + variant.getId();
+                execute(location.getId(), variant.getId(), onHand, movementKey,
+                        null, actorAdminId, movementReason, "ADJUSTMENT",
+                        -onHand, 0, false, "PRODUCT_REMOVAL", productId);
+                totalRemoved = Math.addExact(totalRemoved, onHand);
+                movementCount++;
+                affectedLocations.add(location.getId());
+            }
+        }
+
+        product.setActive(false);
+        productRepository.saveAndFlush(product);
+        return Map.of(
+                "productId", productId,
+                "removedQuantity", totalRemoved,
+                "movementCount", movementCount,
+                "affectedLocationCount", affectedLocations.size(),
+                "status", "ARCHIVED"
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<Long> getProductInventoryLocationIds(Long productId) {
+        if (productId == null || productId <= 0) {
+            throw new InvalidInventoryOperationException("A valid product ID is required");
+        }
+        return variantRepository.findByProductId(productId).stream()
+                .flatMap(variant -> balanceRepository.findByVariantId(variant.getId()).stream())
+                .map(balance -> balance.getLocation().getId())
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     private InventoryBalance execute(
