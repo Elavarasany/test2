@@ -275,6 +275,50 @@ class CustomerProductCatalogServiceTest {
     }
 
     @Test
+    void hidesArchivedProductsFromLegacyCustomerCatalogueEvenIfStillActive() {
+        InventoryLocation location = new InventoryLocation();
+        location.setId(1L);
+        location.setCode("AVP-01");
+        location.setActive(true);
+
+        Product archived = new Product();
+        archived.setId(77L);
+        archived.setName("Archived frame");
+        archived.setPrice(new BigDecimal("100.00"));
+        archived.setActive(true);
+        archived.setArchivedAt(java.time.LocalDateTime.now());
+
+        ProductVariant variant = new ProductVariant();
+        variant.setId(88L);
+        variant.setProduct(archived);
+        variant.setVariantName("Black");
+        variant.setActive(true);
+
+        when(locationRepository.findByCode("AVP-01")).thenReturn(Optional.of(location));
+        when(balanceRepository.findByLocationId(1L)).thenReturn(List.of());
+        when(variantRepository.findAll()).thenReturn(List.of(variant));
+        when(productRepository.findAll()).thenReturn(List.of(archived));
+
+        assertTrue(service.getActiveProducts().isEmpty());
+    }
+
+    @Test
+    void publicProductDetailReturnsNotFoundForArchivedProductEvenIfStillActive() {
+        Product archived = new Product();
+        archived.setId(77L);
+        archived.setName("Archived frame");
+        archived.setPrice(new BigDecimal("100.00"));
+        archived.setActive(true);
+        archived.setArchivedAt(java.time.LocalDateTime.now());
+
+        when(productRepository.findById(77L)).thenReturn(Optional.of(archived));
+
+        assertThrows(ResponseStatusException.class,
+                () -> service.getActiveProductById(77L));
+        verifyNoInteractions(locationRepository, balanceRepository, variantRepository);
+    }
+
+    @Test
     void rejectsMissingCheckoutLocationConfiguration() {
         CustomerProductCatalogService unconfigured = new CustomerProductCatalogService(
                 productRepository,
