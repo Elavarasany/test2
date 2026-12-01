@@ -47,7 +47,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<AdminProductResponse> getArchivedProducts(Pageable pageable) {
-        return productRepository.findByActiveFalse(pageable).map(AdminProductResponse::from);
+        return productRepository.findByActiveFalseAndArchivedAtIsNotNull(pageable).map(AdminProductResponse::from);
     }
 
     @Transactional
@@ -63,6 +63,11 @@ public class ProductService {
 
         if (!product.isActive()) {
             product.setActive(true);
+            // The stock-removal audit remains in stock movements; clear the current
+            // archive marker so a later POS deactivation is not misclassified.
+            product.setArchivedAt(null);
+            product.setArchiveReason(null);
+            product.setArchivedStockQuantity(0);
             productRepository.saveAndFlush(product);
         }
     }
