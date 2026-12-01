@@ -48,6 +48,14 @@ public class Product {
 
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    private LocalDateTime archivedAt;
+
+    @Column(length = 450)
+    private String archiveReason;
+
+    @Column(nullable = false)
+    private Integer archivedStockQuantity = 0;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "json")
     private Map<String, Object> specifications;
@@ -154,6 +162,15 @@ public class Product {
     public void setWebsiteVisible(Boolean websiteVisible) {
         this.websiteVisible = websiteVisible;
     }
+
+    public LocalDateTime getArchivedAt() { return archivedAt; }
+    public void setArchivedAt(LocalDateTime archivedAt) { this.archivedAt = archivedAt; }
+
+    public String getArchiveReason() { return archiveReason; }
+    public void setArchiveReason(String archiveReason) { this.archiveReason = archiveReason; }
+
+    public Integer getArchivedStockQuantity() { return archivedStockQuantity; }
+    public void setArchivedStockQuantity(Integer archivedStockQuantity) { this.archivedStockQuantity = archivedStockQuantity; }
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
