@@ -32,6 +32,23 @@ public final class PrescriptionResponseSanitizer {
 
         Map<String, Object> safe = new LinkedHashMap<>();
         safe.put("mode", mode);
+        Object rawCoatings = raw.get("coatings");
+        if (rawCoatings instanceof java.util.List<?> list) {
+            java.util.List<Map<String, Object>> coatings = new java.util.ArrayList<>();
+            for (Object entry : list) {
+                if (!(entry instanceof Map<?, ?> row)) continue;
+                Object type = row.get("type"), brand = row.get("brand"), price = row.get("price");
+                if (type instanceof String t && brand instanceof String b && price instanceof Number) {
+                    Map<String, Object> coating = new LinkedHashMap<>();
+                    coating.put("type", t.length() > 100 ? t.substring(0, 100) : t);
+                    coating.put("brand", b.length() > 100 ? b.substring(0, 100) : b);
+                    coating.put("price", price);
+                    coatings.add(coating);
+                }
+            }
+            safe.put("coatings", coatings);
+        }
+        if ("none".equals(mode)) return safe;
         if ("image".equals(mode)) {
             Object imageName = raw.get("imageName");
             if (imageName instanceof String name && !name.isBlank()) {
