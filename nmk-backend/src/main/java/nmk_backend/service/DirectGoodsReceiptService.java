@@ -54,8 +54,19 @@ public class DirectGoodsReceiptService {
  @Transactional public Map<String,Object> confirm(long id,String username){
   var hs=db.queryForList("SELECT * FROM direct_goods_receipts WHERE id=? FOR UPDATE",id);if(hs.isEmpty())throw new IllegalArgumentException("Goods receipt not found");
   Map<String,Object> h=hs.get(0);if("CONFIRMED".equals(h.get("status")))return detail(id);if(!"DRAFT".equals(h.get("status")))throw new IllegalArgumentException("Only draft receipts can be confirmed");
-  Admin actor=admin(username);var lines=db.queryForList("SELECT * FROM direct_goods_receipt_items WHERE receipt_id=? ORDER BY id FOR UPDATE",id);
-  for(var line:lines){int accepted=((Number)line.get("accepted_quantity")).intValue();if(accepted>0){
+  Admin actor=admin(username);
+  var supplier=suppliers.findById(((Number)h.get("supplier_id")).longValue())
+   .orElseThrow(()->new IllegalArgumentException("Receipt supplier was not found"));
+  if(!supplier.isActive())throw new IllegalArgumentException("The receipt supplier is inactive; activate it before confirming this draft");
+  var location=locations.findById(((Number)h.get("location_id")).longValue())
+   .orElseThrow(()->new IllegalArgumentException("Receipt inventory location was not found"));
+  if(!location.isActive())throw new IllegalArgumentException("The receipt inventory location is inactive");
+  var lines=db.queryForList("SELECT * FROM direct_goods_receipt_items WHERE receipt_id=? ORDER BY id FOR UPDATE",id);
+  for(var line:lines){
+   long variantId=((Number)line.get("variant_id")).longValue();
+   if(variants.findById(variantId).filter(v->v.isActive() && v.getProduct().isActive() && v.getProduct().getArchivedAt()==null).isEmpty())
+    throw new IllegalArgumentException("A receipt product or variant is no longer active. Reconcile the draft before confirming");
+   int accepted=((Number)line.get("accepted_quantity")).intValue();if(accepted>0){
    inventory.receiveStockByAdmin(((Number)h.get("location_id")).longValue(),((Number)line.get("variant_id")).longValue(),accepted,
     "DGRN:"+id+":"+line.get("id")+":"+h.get("idempotency_key"),actor.getId(),String.valueOf(h.get("reason")),"DIRECT_GOODS_RECEIPT",id);
   }}
