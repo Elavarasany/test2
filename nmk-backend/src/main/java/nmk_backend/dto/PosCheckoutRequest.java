@@ -30,6 +30,10 @@ public class PosCheckoutRequest {
     @NotNull
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
+    private BigDecimal walletCreditPercent = BigDecimal.ZERO;
+
+    private BigDecimal walletRedeemAmount = BigDecimal.ZERO;
+
     @NotBlank
     @Size(max = 100)
     private String idempotencyKey;
@@ -83,6 +87,11 @@ public class PosCheckoutRequest {
     public void setDiscountAmount(BigDecimal discountAmount) {
         this.discountAmount = discountAmount;
     }
+
+    public BigDecimal getWalletCreditPercent() { return walletCreditPercent; }
+    public void setWalletCreditPercent(BigDecimal walletCreditPercent) { this.walletCreditPercent = walletCreditPercent; }
+    public BigDecimal getWalletRedeemAmount() { return walletRedeemAmount; }
+    public void setWalletRedeemAmount(BigDecimal walletRedeemAmount) { this.walletRedeemAmount = walletRedeemAmount; }
 
     public String getIdempotencyKey() {
         return idempotencyKey;
