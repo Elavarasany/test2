@@ -11,7 +11,6 @@ import java.sql.Timestamp;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -288,7 +287,10 @@ public class CustomerAccountService {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
-            return "NMK-C-" + HexFormat.of().formatHex(digest, 0, 6).toUpperCase(java.util.Locale.ROOT);
+            // 48-bit digest encoded in base 36 keeps the visible ID compact.
+            String compact = new java.math.BigInteger(1, java.util.Arrays.copyOf(digest, 6))
+                    .toString(36).toUpperCase(java.util.Locale.ROOT);
+            return "C-" + "0".repeat(10 - compact.length()) + compact;
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 is not available", ex);
         }
