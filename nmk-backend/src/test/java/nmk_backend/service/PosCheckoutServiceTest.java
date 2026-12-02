@@ -343,16 +343,48 @@ class PosCheckoutServiceTest {
     }
 
     @Test
-    void paymentTotalMustEqualGrandTotal() {
+    void partialPaymentRecordsRemainingCustomerBalance() {
         PosCheckoutRequest request = validRequest();
-        request.getPayments().get(0).setAmount(new BigDecimal("99.00"));
+        request.setCustomerName("Test Customer");
+        request.setCustomerPhone("9876543210");
+        request.getPayments().get(0).setAmount(new BigDecimal("65.00"));
+        request.getPayments().get(0).setTenderedAmount(new BigDecimal("65.00"));
+
+        var response = service.checkout(request, "admin", "ADMIN");
+
+        assertEquals("100.00", response.grandTotal().toPlainString());
+        assertEquals("35.00", response.balanceDue().toPlainString());
+        verify(saleRepository).saveAndFlush(any(PosSale.class));
+    }
+
+    @Test
+    void partialPaymentRequiresCustomerMobileNumber() {
+        PosCheckoutRequest request = validRequest();
+        request.getPayments().get(0).setAmount(new BigDecimal("65.00"));
+        request.getPayments().get(0).setTenderedAmount(new BigDecimal("65.00"));
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> service.checkout(request, "admin")
+                () -> service.checkout(request, "admin", "ADMIN")
         );
 
-        assertTrue(exception.getMessage().contains("exactly equal"));
+        assertTrue(exception.getMessage().contains("customer mobile number"));
+        verify(saleRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(inventoryService);
+    }
+
+    @Test
+    void paymentCannotExceedGrandTotal() {
+        PosCheckoutRequest request = validRequest();
+        request.getPayments().get(0).setAmount(new BigDecimal("101.00"));
+        request.getPayments().get(0).setTenderedAmount(new BigDecimal("101.00"));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.checkout(request, "admin", "ADMIN")
+        );
+
+        assertTrue(exception.getMessage().contains("cannot exceed"));
         verify(saleRepository, never()).saveAndFlush(any());
         verifyNoInteractions(inventoryService);
     }
