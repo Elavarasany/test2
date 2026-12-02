@@ -469,7 +469,7 @@ public class PosCheckoutService {
             for (String key : Set.of("mode", "sameForBothEyes", "hasCylinder", "needsAddition", "right", "left")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
-        } else {
+        } else if (!"none".equals(mode)) {
             throw new IllegalArgumentException("Prescription mode must be manual, contact or image.");
         }
 
