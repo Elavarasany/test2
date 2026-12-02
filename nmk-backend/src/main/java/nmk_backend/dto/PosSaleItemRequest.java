@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.util.Map;
+import java.util.List;
 
 public class PosSaleItemRequest {
 
@@ -36,6 +37,8 @@ public class PosSaleItemRequest {
     private String prescriptionFileName;
 
     private Map<String, Object> prescription;
+
+    private List<Map<String, Object>> coatings;
 
     public Long getProductId() {
         return productId;
@@ -73,4 +76,6 @@ public class PosSaleItemRequest {
     public void setPrescriptionFileName(String prescriptionFileName) { this.prescriptionFileName = prescriptionFileName; }
     public Map<String, Object> getPrescription() { return prescription; }
     public void setPrescription(Map<String, Object> prescription) { this.prescription = prescription; }
+    public List<Map<String, Object>> getCoatings() { return coatings; }
+    public void setCoatings(List<Map<String, Object>> coatings) { this.coatings = coatings; }
 }
