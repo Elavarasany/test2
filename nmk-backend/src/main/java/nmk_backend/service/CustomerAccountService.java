@@ -45,6 +45,7 @@ public class CustomerAccountService {
                    SUM(in_store_sales) AS inStoreSales,
                    SUM(total_orders) AS totalOrders,
                    SUM(total_spent) AS totalSpent,
+                   SUM(pending_balance) AS pendingBalance,
                    CASE WHEN SUM(online_orders) > 0 AND SUM(in_store_sales) > 0 THEN 'BOTH'
                         WHEN SUM(online_orders) > 0 THEN 'ONLINE' ELSE 'IN_STORE' END AS channel
             FROM (
@@ -68,6 +69,7 @@ public class CustomerAccountService {
             customer.put("inStoreSales", rs.getLong("inStoreSales"));
             customer.put("totalOrders", rs.getLong("totalOrders"));
             customer.put("totalSpent", rs.getBigDecimal("totalSpent"));
+            customer.put("pendingBalance", rs.getBigDecimal("pendingBalance"));
             customer.put("channel", rs.getString("channel"));
             return customer;
         }, args.toArray());
@@ -108,6 +110,7 @@ public class CustomerAccountService {
                    COUNT(*) AS online_orders,
                    SUM(CASE WHEN UPPER(COALESCE(o.payment_status, '')) = 'PAID'
                             THEN COALESCE(o.total_amount, 0) ELSE 0 END) AS total_spent,
+                   0 AS pending_balance,
                    MAX(o.order_date) AS last_purchase
             FROM customer_orders o
             WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
@@ -258,7 +261,8 @@ public class CustomerAccountService {
                    0 AS online_orders,
                    COUNT(*) AS in_store_sales,
                    COUNT(*) AS total_orders,
-                   SUM(COALESCE(s.grand_total, 0)) AS total_spent,
+                   SUM(COALESCE(s.grand_total, 0) - COALESCE(s.balance_due, 0)) AS total_spent,
+                   SUM(COALESCE(s.balance_due, 0)) AS pending_balance,
                    MAX(s.created_at) AS last_purchase
             FROM pos_sales s
             WHERE s.status = 'COMPLETED'
