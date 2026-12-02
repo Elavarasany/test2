@@ -287,10 +287,11 @@ public class CustomerAccountService {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
-            // 48-bit digest encoded in base 36 keeps the visible ID compact.
-            String compact = new java.math.BigInteger(1, java.util.Arrays.copyOf(digest, 6))
+            // Six base-36 characters: compact and stable for the normalized mobile.
+            java.math.BigInteger space = java.math.BigInteger.valueOf(36).pow(6);
+            String compact = new java.math.BigInteger(1, digest).mod(space)
                     .toString(36).toUpperCase(java.util.Locale.ROOT);
-            return "C-" + "0".repeat(10 - compact.length()) + compact;
+            return "0".repeat(6 - compact.length()) + compact;
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 is not available", ex);
         }
