@@ -323,15 +323,32 @@ public class PosCheckoutService {
                 );
             }
 
-            BigDecimal unitPrice = variant.getSellingPriceOverride() != null
+            BigDecimal framePrice = variant.getSellingPriceOverride() != null
                     ? variant.getSellingPriceOverride()
                     : product.getPrice();
-            if (unitPrice == null || unitPrice.compareTo(ZERO) <= 0) {
+            if (framePrice == null || framePrice.compareTo(ZERO) <= 0) {
                 throw new IllegalArgumentException(
                         "Product has no valid selling price: " + product.getName()
                 );
             }
-            unitPrice = unitPrice.setScale(2);
+            BigDecimal coatingTotal = ZERO;
+            if (itemRequest.getCoatings() != null) {
+                if (itemRequest.getCoatings().size() > 20) throw new IllegalArgumentException("A sale item can contain at most 20 coating entries.");
+                for (Map<String, Object> coating : itemRequest.getCoatings()) {
+                    if (coating == null) throw new IllegalArgumentException("Coating entries cannot be empty.");
+                    String type = trimToNull(String.valueOf(coating.getOrDefault("type", "")));
+                    String brand = trimToNull(String.valueOf(coating.getOrDefault("brand", "")));
+                    if (type == null || type.length() > 100 || brand == null || brand.length() > 100) throw new IllegalArgumentException("Each coating needs a type and lens brand (maximum 100 characters each).");
+                    Object rawPrice = coating.get("price");
+                    if (rawPrice == null) throw new IllegalArgumentException("Each coating needs a price.");
+                    BigDecimal price;
+                    try { price = new BigDecimal(String.valueOf(rawPrice)); }
+                    catch (NumberFormatException ex) { throw new IllegalArgumentException("Coating price must be a valid amount."); }
+                    if (price.compareTo(ZERO) < 0 || price.scale() > 2 || price.precision() > 10) throw new IllegalArgumentException("Coating price must be non-negative and have at most two decimal places.");
+                    coatingTotal = coatingTotal.add(price);
+                }
+            }
+            BigDecimal unitPrice = framePrice.add(coatingTotal).setScale(2);
             BigDecimal lineTotal = unitPrice.multiply(
                     BigDecimal.valueOf(itemRequest.getQuantity())
             ).setScale(2);
@@ -405,14 +422,26 @@ public class PosCheckoutService {
 
     private String serializePosPrescription(PosSaleItemRequest itemRequest) {
         Map<String, Object> prescription = itemRequest.getPrescription();
-        if (prescription == null || prescription.isEmpty()) return null;
+        List<Map<String, Object>> coatings = itemRequest.getCoatings();
+        if ((prescription == null || prescription.isEmpty()) && (coatings == null || coatings.isEmpty())) return null;
 
         OrderService.validatePrescriptionPayload(prescription);
-        String mode = String.valueOf(prescription.getOrDefault("mode", "manual"))
+        String mode = prescription == null ? "none" : String.valueOf(prescription.getOrDefault("mode", "manual"))
                 .trim().toLowerCase(Locale.ROOT);
         Map<String, Object> saved = new LinkedHashMap<>();
-
-        if ("image".equals(mode)) {
+        if (coatings != null && !coatings.isEmpty()) {
+            List<Map<String, Object>> safeCoatings = coatings.stream().map(coating -> {
+                Map<String, Object> safe = new LinkedHashMap<>();
+                safe.put("type", trimToNull(String.valueOf(coating.get("type"))));
+                safe.put("brand", trimToNull(String.valueOf(coating.get("brand"))));
+                safe.put("price", new BigDecimal(String.valueOf(coating.get("price"))).setScale(2));
+                return safe;
+            }).toList();
+            saved.put("coatings", safeCoatings);
+        }
+        if (prescription == null || prescription.isEmpty()) {
+            saved.put("mode", "none");
+        } else if ("image".equals(mode)) {
             if (!prescriptionStorage.verifyUploadedAsset(prescription)) {
                 throw new IllegalArgumentException("The uploaded prescription could not be verified.");
             }
@@ -574,7 +603,8 @@ public class PosCheckoutService {
                             item.getPhotochromic(),
                             trimToNull(item.getLensKind()),
                             trimToNull(item.getPrescriptionFileName()),
-                            fingerprintPrescription(item.getPrescription())
+                            fingerprintPrescription(item.getPrescription()),
+                            canonicalCoatings(item.getCoatings())
                     ))
                     .toList();
 
@@ -666,7 +696,8 @@ public class PosCheckoutService {
             Boolean photochromic,
             String lensKind,
             String prescriptionFileName,
-            String prescriptionJson
+            String prescriptionJson,
+            String coatingsJson
     ) {
     }
 
