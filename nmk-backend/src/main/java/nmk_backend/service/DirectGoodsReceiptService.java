@@ -22,12 +22,14 @@ public class DirectGoodsReceiptService {
  }
  @Transactional public Map<String,Object> create(Map<String,Object> r,String username){
   long supplier=id(r,"supplierId"),location=id(r,"locationId");String reason=txt(r,"reason",500),key=txt(r,"idempotencyKey",100);
-  if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
+  var selectedLocation=locations.findById(location).orElseThrow(()->new IllegalArgumentException("Location not found"));
+  if(!selectedLocation.isActive())throw new IllegalArgumentException("Select an active inventory location");
   Admin actor=admin(username);Object raw=r.get("items");if(!(raw instanceof List<?> items)||items.isEmpty())throw new IllegalArgumentException("At least one receipt item is required");
   String fingerprint=receiptFingerprint(supplier,location,reason,items);
   var prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
   if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
-  suppliers.findByIdForUpdate(supplier).orElseThrow(()->new IllegalArgumentException("Supplier not found"));
+  var registeredSupplier=suppliers.findByIdForUpdate(supplier).orElseThrow(()->new IllegalArgumentException("Supplier not found"));
+  if(!registeredSupplier.isActive())throw new IllegalArgumentException("Select an active registered supplier");
   prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
   if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
   String no="GRN-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
@@ -36,7 +38,9 @@ public class DirectGoodsReceiptService {
   Set<Long> seenVariants = new HashSet<>();
   for(Object rawItem:items){
    if(!(rawItem instanceof Map<?,?> m))throw new IllegalArgumentException("Invalid receipt line");
-   long variant=id(m,"variantId");if(!seenVariants.add(variant))throw new IllegalArgumentException("Each Admin catalogue variant can appear only once in a goods receipt");if(variants.findById(variant).filter(v->v.isActive()).isEmpty())throw new IllegalArgumentException("Select an active variant from Admin product catalogue");
+   long variant=id(m,"variantId");if(!seenVariants.add(variant))throw new IllegalArgumentException("Each Admin catalogue variant can appear only once in a goods receipt");
+   var selectedVariant=variants.findById(variant).filter(v->v.isActive() && v.getProduct().isActive() && v.getProduct().getArchivedAt()==null)
+    .orElseThrow(()->new IllegalArgumentException("Select an active variant from a non-archived Admin product catalogue item"));
    int expected=qty(m,"expectedQuantity"),received=qty(m,"receivedQuantity"),accepted=qty(m,"acceptedQuantity"),damaged=qty(m,"damagedQuantity");
    int missing=Math.max(0,expected-received);
    if(expected<1||received<0||received>expected||accepted<0||damaged<0||received!=accepted+damaged)
@@ -50,8 +54,19 @@ public class DirectGoodsReceiptService {
  @Transactional public Map<String,Object> confirm(long id,String username){
   var hs=db.queryForList("SELECT * FROM direct_goods_receipts WHERE id=? FOR UPDATE",id);if(hs.isEmpty())throw new IllegalArgumentException("Goods receipt not found");
   Map<String,Object> h=hs.get(0);if("CONFIRMED".equals(h.get("status")))return detail(id);if(!"DRAFT".equals(h.get("status")))throw new IllegalArgumentException("Only draft receipts can be confirmed");
-  Admin actor=admin(username);var lines=db.queryForList("SELECT * FROM direct_goods_receipt_items WHERE receipt_id=? ORDER BY id FOR UPDATE",id);
-  for(var line:lines){int accepted=((Number)line.get("accepted_quantity")).intValue();if(accepted>0){
+  Admin actor=admin(username);
+  var supplier=suppliers.findById(((Number)h.get("supplier_id")).longValue())
+   .orElseThrow(()->new IllegalArgumentException("Receipt supplier was not found"));
+  if(!supplier.isActive())throw new IllegalArgumentException("The receipt supplier is inactive; activate it before confirming this draft");
+  var location=locations.findById(((Number)h.get("location_id")).longValue())
+   .orElseThrow(()->new IllegalArgumentException("Receipt inventory location was not found"));
+  if(!location.isActive())throw new IllegalArgumentException("The receipt inventory location is inactive");
+  var lines=db.queryForList("SELECT * FROM direct_goods_receipt_items WHERE receipt_id=? ORDER BY id FOR UPDATE",id);
+  for(var line:lines){
+   long variantId=((Number)line.get("variant_id")).longValue();
+   if(variants.findById(variantId).filter(v->v.isActive() && v.getProduct().isActive() && v.getProduct().getArchivedAt()==null).isEmpty())
+    throw new IllegalArgumentException("A receipt product or variant is no longer active. Reconcile the draft before confirming");
+   int accepted=((Number)line.get("accepted_quantity")).intValue();if(accepted>0){
    inventory.receiveStockByAdmin(((Number)h.get("location_id")).longValue(),((Number)line.get("variant_id")).longValue(),accepted,
     "DGRN:"+id+":"+line.get("id")+":"+h.get("idempotency_key"),actor.getId(),String.valueOf(h.get("reason")),"DIRECT_GOODS_RECEIPT",id);
   }}
