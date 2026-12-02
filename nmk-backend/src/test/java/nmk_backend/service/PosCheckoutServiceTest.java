@@ -217,6 +217,46 @@ class PosCheckoutServiceTest {
     }
 
     @Test
+    void checkoutAddsCoatingPricesToFramePriceAndPersistsCoatingBreakdown() {
+        PosCheckoutRequest request = validRequest();
+        PosSaleItemRequest item = request.getItems().get(0);
+        item.setCoatings(List.of(
+                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "250.00"),
+                Map.of("type", "Blue Cut", "brand", "Essilor", "price", "100.00")
+        ));
+        request.getPayments().get(0).setAmount(new BigDecimal("450.00"));
+        request.getPayments().get(0).setTenderedAmount(new BigDecimal("450.00"));
+
+        var response = service.checkout(request, "admin");
+
+        assertEquals("450.00", response.grandTotal().toPlainString());
+        assertEquals("450.00", response.items().get(0).unitPrice().toPlainString());
+        assertNotNull(response.items().get(0).prescription());
+        assertEquals(2, ((List<?>) response.items().get(0).prescription().get("coatings")).size());
+    }
+
+    @Test
+    void coatingChangesAreIncludedInCheckoutIdempotencyFingerprint() {
+        PosCheckoutRequest original = validRequest();
+        original.getItems().get(0).setCoatings(List.of(
+                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "250.00")
+        ));
+        String originalFingerprint = ReflectionTestUtils.invokeMethod(
+                service, "fingerprint", original, "admin"
+        );
+
+        PosCheckoutRequest changed = validRequest();
+        changed.getItems().get(0).setCoatings(List.of(
+                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "275.00")
+        ));
+        String changedFingerprint = ReflectionTestUtils.invokeMethod(
+                service, "fingerprint", changed, "admin"
+        );
+
+        assertNotEquals(originalFingerprint, changedFingerprint);
+    }
+
+    @Test
     void reusingIdempotencyKeyWithDifferentPrescriptionIsRejected() {
         PosCheckoutRequest original = validRequest();
         PosSaleItemRequest originalItem = original.getItems().get(0);
