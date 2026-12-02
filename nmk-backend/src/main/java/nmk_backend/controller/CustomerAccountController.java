@@ -26,7 +26,7 @@ public class CustomerAccountController {
                     "message", "Page must be non-negative and size must be between 1 and 100."
             ));
         }
-        return ResponseEntity.ok(customerAccountService.getCustomers(PageRequest.of(
+        return ResponseEntity.ok(customerAccountService.getOnlineCustomers(PageRequest.of(
                 page, size, Sort.by(Sort.Order.desc("lastPurchase"), Sort.Order.asc("customerKey"))
         )));
     }
@@ -42,7 +42,7 @@ public class CustomerAccountController {
             ));
         }
         try {
-            return ResponseEntity.ok(customerAccountService.getPurchaseHistory(
+            return ResponseEntity.ok(customerAccountService.getOnlinePurchaseHistory(
                     customerKey, PageRequest.of(page, size)
             ));
         } catch (IllegalArgumentException exception) {
