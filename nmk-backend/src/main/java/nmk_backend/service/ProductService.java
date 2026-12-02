@@ -48,7 +48,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<AdminProductResponse> getArchivedProducts(Pageable pageable) {
-        return productRepository.findByActiveFalseAndArchivedAtIsNotNull(pageable).map(AdminProductResponse::from);
+        return productRepository.findByArchivedAtIsNotNull(pageable).map(AdminProductResponse::from);
     }
 
     @Transactional
