@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -73,6 +75,34 @@ class ProductServiceTest {
 
         assertEquals("Frame renamed", result.getName());
         assertEquals(12, result.getStockQuantity());
+    }
+
+    @Test
+    void activeProductListUsesQueryThatExcludesArchivedProducts() {
+        when(productRepository.findByActiveTrueAndArchivedAtIsNull(any())).thenReturn(Page.empty());
+
+        service.getActiveProducts(PageRequest.of(0, 10));
+
+        verify(productRepository).findByActiveTrueAndArchivedAtIsNull(any());
+    }
+
+    @Test
+    void restoreClearsArchiveMetadataWhenProductIsActiveButStillArchived() {
+        Product archivedButActive = product("Puma");
+        archivedButActive.setId(7L);
+        archivedButActive.setActive(true);
+        archivedButActive.setArchivedAt(java.time.LocalDateTime.now());
+        archivedButActive.setArchiveReason("Product discontinued");
+        archivedButActive.setArchivedStockQuantity(10);
+        when(productRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(archivedButActive));
+
+        service.restoreProduct(7L);
+
+        assertTrue(archivedButActive.isActive());
+        assertNull(archivedButActive.getArchivedAt());
+        assertNull(archivedButActive.getArchiveReason());
+        assertEquals(0, archivedButActive.getArchivedStockQuantity());
+        verify(productRepository).saveAndFlush(archivedButActive);
     }
 
     @Test
