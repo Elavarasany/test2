@@ -27,7 +27,8 @@ public class DirectGoodsReceiptService {
   String fingerprint=receiptFingerprint(supplier,location,reason,items);
   var prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
   if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
-  suppliers.findByIdForUpdate(supplier).orElseThrow(()->new IllegalArgumentException("Supplier not found"));
+  var registeredSupplier=suppliers.findByIdForUpdate(supplier).orElseThrow(()->new IllegalArgumentException("Supplier not found"));
+  if(!registeredSupplier.isActive())throw new IllegalArgumentException("Select an active registered supplier");
   prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
   if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
   String no="GRN-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
@@ -36,7 +37,9 @@ public class DirectGoodsReceiptService {
   Set<Long> seenVariants = new HashSet<>();
   for(Object rawItem:items){
    if(!(rawItem instanceof Map<?,?> m))throw new IllegalArgumentException("Invalid receipt line");
-   long variant=id(m,"variantId");if(!seenVariants.add(variant))throw new IllegalArgumentException("Each Admin catalogue variant can appear only once in a goods receipt");if(variants.findById(variant).filter(v->v.isActive()).isEmpty())throw new IllegalArgumentException("Select an active variant from Admin product catalogue");
+   long variant=id(m,"variantId");if(!seenVariants.add(variant))throw new IllegalArgumentException("Each Admin catalogue variant can appear only once in a goods receipt");
+   var selectedVariant=variants.findById(variant).filter(v->v.isActive() && v.getProduct().isActive() && v.getProduct().getArchivedAt()==null)
+    .orElseThrow(()->new IllegalArgumentException("Select an active variant from a non-archived Admin product catalogue item"));
    int expected=qty(m,"expectedQuantity"),received=qty(m,"receivedQuantity"),accepted=qty(m,"acceptedQuantity"),damaged=qty(m,"damagedQuantity");
    int missing=Math.max(0,expected-received);
    if(expected<1||received<0||received>expected||accepted<0||damaged<0||received!=accepted+damaged)
