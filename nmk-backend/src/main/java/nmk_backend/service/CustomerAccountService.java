@@ -61,7 +61,7 @@ public class CustomerAccountService {
                    SUM(total_spent) AS totalSpent,
                    SUM(pending_balance) AS pendingBalance,
                    COALESCE((SELECT wa.balance FROM customer_wallet_accounts wa
-                             WHERE wa.customer_key = customer_rows.customer_key), 0.00) AS walletBalance,
+                             WHERE wa.customer_key COLLATE utf8mb4_unicode_ci = customer_rows.customer_key COLLATE utf8mb4_unicode_ci), 0.00) AS walletBalance,
                    CASE WHEN SUM(online_orders) > 0 AND SUM(in_store_sales) > 0 THEN 'BOTH'
                         WHEN SUM(online_orders) > 0 THEN 'ONLINE' ELSE 'IN_STORE' END AS channel
             FROM (
