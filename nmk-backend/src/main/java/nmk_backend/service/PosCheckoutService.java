@@ -336,8 +336,8 @@ public class PosCheckoutService {
                 if (itemRequest.getCoatings().size() > 20) throw new IllegalArgumentException("A sale item can contain at most 20 coating entries.");
                 for (Map<String, Object> coating : itemRequest.getCoatings()) {
                     if (coating == null) throw new IllegalArgumentException("Coating entries cannot be empty.");
-                    String type = trimToNull(String.valueOf(coating.getOrDefault("type", "")));
-                    String brand = trimToNull(String.valueOf(coating.getOrDefault("brand", "")));
+                    String type = coating.get("type") instanceof String value ? trimToNull(value) : null;
+                    String brand = coating.get("brand") instanceof String value ? trimToNull(value) : null;
                     if (type == null || type.length() > 100 || brand == null || brand.length() > 100) throw new IllegalArgumentException("Each coating needs a type and lens brand (maximum 100 characters each).");
                     Object rawPrice = coating.get("price");
                     if (rawPrice == null) throw new IllegalArgumentException("Each coating needs a price.");
