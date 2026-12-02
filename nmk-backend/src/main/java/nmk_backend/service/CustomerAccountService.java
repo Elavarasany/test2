@@ -94,6 +94,90 @@ public class CustomerAccountService {
         return new PageImpl<>(content, pageable, total == null ? 0 : total);
     }
 
+    /**
+     * Online-store customer directory. Kept separate from the combined POS directory
+     * so the Admin Dashboard never presents walk-in-only customers as website customers.
+     */
+    @Transactional(readOnly = true)
+    public Page<Map<String, Object>> getOnlineCustomers(Pageable pageable) {
+        String sql = """
+            SELECT RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS customer_key,
+                   MAX(o.customer_name) AS customer_name,
+                   MAX(o.email) AS email,
+                   MAX(o.phone) AS phone,
+                   COUNT(*) AS online_orders,
+                   SUM(CASE WHEN UPPER(COALESCE(o.payment_status, '')) = 'PAID'
+                            THEN COALESCE(o.total_amount, 0) ELSE 0 END) AS total_spent,
+                   MAX(o.order_date) AS last_purchase
+            FROM customer_orders o
+            WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
+            GROUP BY customer_key
+            ORDER BY last_purchase DESC, customer_key ASC
+            LIMIT ? OFFSET ?
+            """;
+        List<Map<String, Object>> content = jdbcTemplate.query(sql, (rs, row) -> {
+            Map<String, Object> customer = new LinkedHashMap<>();
+            String key = rs.getString("customer_key");
+            customer.put("id", key);
+            customer.put("customerKey", key);
+            customer.put("customerName", rs.getString("customer_name"));
+            customer.put("email", rs.getString("email"));
+            customer.put("phone", rs.getString("phone"));
+            customer.put("onlineOrders", rs.getLong("online_orders"));
+            customer.put("inStoreSales", 0L);
+            customer.put("totalOrders", rs.getLong("online_orders"));
+            customer.put("totalSpent", rs.getBigDecimal("total_spent"));
+            customer.put("channel", "ONLINE");
+            return customer;
+        }, pageable.getPageSize(), pageable.getOffset());
+        Long total = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM (
+                SELECT RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS customer_key
+                FROM customer_orders o
+                WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
+                GROUP BY customer_key
+            ) online_customer_keys
+            """, Long.class);
+        return new PageImpl<>(content, pageable, total == null ? 0 : total);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Map<String, Object>> getOnlinePurchaseHistory(String customerKey, Pageable pageable) {
+        String digits = customerKey == null ? "" : customerKey.replaceAll("[^0-9]", "");
+        if (digits.length() < 10 || digits.length() > 15) {
+            throw new IllegalArgumentException("A valid customer phone number is required.");
+        }
+        String lastTen = digits.substring(digits.length() - 10);
+        String sql = """
+            SELECT CONCAT('ONLINE-', o.id) AS purchase_id,
+                   CONCAT('Online order #', o.id) AS reference,
+                   o.order_date AS purchase_date,
+                   'ONLINE' AS channel,
+                   o.total_amount AS total,
+                   CONCAT_WS(' / ', NULLIF(o.order_status, ''), NULLIF(o.payment_status, '')) AS status
+            FROM customer_orders o
+            WHERE RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) = ?
+            ORDER BY o.order_date DESC, o.id DESC
+            LIMIT ? OFFSET ?
+            """;
+        List<Map<String, Object>> content = jdbcTemplate.query(sql, (rs, row) -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", rs.getString("purchase_id"));
+            item.put("reference", rs.getString("reference"));
+            Timestamp date = rs.getTimestamp("purchase_date");
+            item.put("date", date == null ? null : date.toLocalDateTime());
+            item.put("channel", rs.getString("channel"));
+            item.put("total", rs.getBigDecimal("total"));
+            item.put("status", rs.getString("status"));
+            return item;
+        }, lastTen, pageable.getPageSize(), pageable.getOffset());
+        Long total = jdbcTemplate.queryForObject("""
+            SELECT COUNT(*) FROM customer_orders o
+            WHERE RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) = ?
+            """, Long.class, lastTen);
+        return new PageImpl<>(content, pageable, total == null ? 0 : total);
+    }
+
     @Transactional(readOnly = true)
     public Page<Map<String, Object>> getPurchaseHistory(String customerKey, Pageable pageable) {
         String digits = customerKey == null ? "" : customerKey.replaceAll("[^0-9]", "");
