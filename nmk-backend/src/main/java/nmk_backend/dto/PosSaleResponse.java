@@ -68,10 +68,9 @@ public record PosSaleResponse(
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
-            java.math.BigInteger space = java.math.BigInteger.valueOf(36).pow(6);
-            String compact = new java.math.BigInteger(1, digest).mod(space)
-                    .toString(36).toUpperCase(java.util.Locale.ROOT);
-            return "0".repeat(6 - compact.length()) + compact;
+            int code = new java.math.BigInteger(1, digest)
+                    .mod(java.math.BigInteger.valueOf(10_000)).intValue();
+            return "NMK-" + String.format(java.util.Locale.ROOT, "%04d", code);
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 is not available", ex);
         }
