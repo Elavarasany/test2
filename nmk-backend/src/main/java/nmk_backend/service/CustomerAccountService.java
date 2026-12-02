@@ -261,7 +261,7 @@ public class CustomerAccountService {
                    0 AS online_orders,
                    COUNT(*) AS in_store_sales,
                    COUNT(*) AS total_orders,
-                   SUM(COALESCE(s.grand_total, 0) - COALESCE(s.balance_due, 0)) AS total_spent,
+                   SUM(COALESCE(s.grand_total, 0)) AS total_spent,
                    SUM(COALESCE(s.balance_due, 0)) AS pending_balance,
                    MAX(s.created_at) AS last_purchase
             FROM pos_sales s
