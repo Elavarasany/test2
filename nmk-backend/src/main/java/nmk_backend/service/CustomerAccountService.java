@@ -60,6 +60,8 @@ public class CustomerAccountService {
                    SUM(total_orders) AS totalOrders,
                    SUM(total_spent) AS totalSpent,
                    SUM(pending_balance) AS pendingBalance,
+                   COALESCE((SELECT wa.balance FROM customer_wallet_accounts wa
+                             WHERE wa.customer_key = customer_rows.customer_key), 0.00) AS walletBalance,
                    CASE WHEN SUM(online_orders) > 0 AND SUM(in_store_sales) > 0 THEN 'BOTH'
                         WHEN SUM(online_orders) > 0 THEN 'ONLINE' ELSE 'IN_STORE' END AS channel
             FROM (
@@ -86,6 +88,7 @@ public class CustomerAccountService {
             customer.put("totalOrders", rs.getLong("totalOrders"));
             customer.put("totalSpent", rs.getBigDecimal("totalSpent"));
             customer.put("pendingBalance", rs.getBigDecimal("pendingBalance"));
+            customer.put("walletBalance", rs.getBigDecimal("walletBalance"));
             customer.put("channel", rs.getString("channel"));
             return customer;
         }, args.toArray());
