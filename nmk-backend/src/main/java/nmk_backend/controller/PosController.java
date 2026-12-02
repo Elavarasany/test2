@@ -134,6 +134,15 @@ public class PosController {
         return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations));
     }
 
+    @GetMapping("/customers/wallet")
+    public ResponseEntity<?> getCustomerWallet(@RequestParam String phone) {
+        try {
+            return ResponseEntity.ok(customerAccountService.getWalletBalance(phone));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
     @GetMapping("/customers/history")
     public ResponseEntity<?> getCustomerHistory(
             @RequestParam String phone,
