@@ -406,6 +406,9 @@ public class PosCheckoutService {
         if (grandTotal.compareTo(ZERO) < 0) throw new IllegalArgumentException("Sale total cannot be negative");
 
         BigDecimal balanceDue = validateAndAttachPayments(request, sale, grandTotal);
+        if (walletEarned.compareTo(ZERO) > 0 && balanceDue.compareTo(ZERO) > 0) {
+            throw new IllegalArgumentException("Wallet rewards can be credited only when the bill is fully paid.");
+        }
 
         sale.setSubtotal(subtotal.setScale(2));
         sale.setGrandTotal(grandTotal);
