@@ -59,6 +59,12 @@ public class PosSale {
     @Column(name = "balance_due", nullable = false, precision = 12, scale = 2)
     private BigDecimal balanceDue = BigDecimal.ZERO;
 
+    @Column(name = "wallet_amount_earned", nullable = false, precision = 12, scale = 2)
+    private BigDecimal walletAmountEarned = BigDecimal.ZERO;
+
+    @Column(name = "wallet_amount_redeemed", nullable = false, precision = 12, scale = 2)
+    private BigDecimal walletAmountRedeemed = BigDecimal.ZERO;
+
     @Column(nullable = false, length = 20)
     private String status = "COMPLETED";
 
@@ -108,6 +114,10 @@ public class PosSale {
     public void setDiscountAmount(BigDecimal discountAmount) { this.discountAmount = discountAmount; }
     public BigDecimal getGrandTotal() { return grandTotal; }
     public void setGrandTotal(BigDecimal grandTotal) { this.grandTotal = grandTotal; }
+    public BigDecimal getWalletAmountEarned() { return walletAmountEarned; }
+    public void setWalletAmountEarned(BigDecimal value) { walletAmountEarned = value == null ? BigDecimal.ZERO : value; }
+    public BigDecimal getWalletAmountRedeemed() { return walletAmountRedeemed; }
+    public void setWalletAmountRedeemed(BigDecimal value) { walletAmountRedeemed = value == null ? BigDecimal.ZERO : value; }
     public BigDecimal getBalanceDue() { return balanceDue; }
     public void setBalanceDue(BigDecimal balanceDue) { this.balanceDue = balanceDue == null ? BigDecimal.ZERO : balanceDue; }
     public String getStatus() { return status; }
