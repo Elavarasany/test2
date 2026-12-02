@@ -26,6 +26,17 @@ public class CustomerAccountService {
     }
 
     @Transactional(readOnly = true)
+    public Map<String, Object> getWalletBalance(String phone) {
+        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
+        if (digits.length() < 10 || digits.length() > 15) throw new IllegalArgumentException("Enter a valid customer mobile number.");
+        String key = digits.substring(digits.length() - 10);
+        java.math.BigDecimal balance = jdbcTemplate.query(
+                "SELECT balance FROM customer_wallet_accounts WHERE customer_key = ?",
+                rs -> rs.next() ? rs.getBigDecimal(1) : java.math.BigDecimal.ZERO, key);
+        return Map.of("customerKey", key, "walletBalance", balance == null ? java.math.BigDecimal.ZERO : balance);
+    }
+
+    @Transactional(readOnly = true)
     public Page<Map<String, Object>> getCustomers(Pageable pageable) {
         return getCustomers(pageable, null);
     }
