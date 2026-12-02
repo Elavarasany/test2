@@ -22,7 +22,8 @@ public class DirectGoodsReceiptService {
  }
  @Transactional public Map<String,Object> create(Map<String,Object> r,String username){
   long supplier=id(r,"supplierId"),location=id(r,"locationId");String reason=txt(r,"reason",500),key=txt(r,"idempotencyKey",100);
-  if(!locations.existsById(location))throw new IllegalArgumentException("Location not found");
+  var selectedLocation=locations.findById(location).orElseThrow(()->new IllegalArgumentException("Location not found"));
+  if(!selectedLocation.isActive())throw new IllegalArgumentException("Select an active inventory location");
   Admin actor=admin(username);Object raw=r.get("items");if(!(raw instanceof List<?> items)||items.isEmpty())throw new IllegalArgumentException("At least one receipt item is required");
   String fingerprint=receiptFingerprint(supplier,location,reason,items);
   var prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
