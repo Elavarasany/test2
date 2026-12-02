@@ -670,6 +670,17 @@ public class PosCheckoutService {
         return value;
     }
 
+    private String canonicalCoatings(List<Map<String, Object>> coatings) {
+        if (coatings == null || coatings.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(canonicalizePrescriptionValue(coatings));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalArgumentException("Coating details cannot be fingerprinted.", exception);
+        }
+    }
+
     private BigDecimal canonicalAmount(BigDecimal value) {
         return value == null ? null : value.stripTrailingZeros();
     }
