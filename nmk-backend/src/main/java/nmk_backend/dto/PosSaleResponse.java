@@ -9,12 +9,16 @@ import java.math.BigDecimal;
 import java.util.Map;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 public record PosSaleResponse(
         Long id,
         String invoiceNumber,
         String customerName,
         String customerPhone,
+        String customerId,
         Long locationId,
         Long shiftId,
         String cashierUsername,
@@ -41,6 +45,7 @@ public record PosSaleResponse(
                 sale.getInvoiceNumber(),
                 sale.getCustomerName(),
                 sale.getCustomerPhone(),
+                buildCustomerId(sale.getCustomerPhone()),
                 sale.getLocationId(),
                 sale.getShiftId(),
                 sale.getCashierUsername(),
@@ -53,6 +58,23 @@ public record PosSaleResponse(
                 items,
                 payments
         );
+    }
+
+
+    private static String buildCustomerId(String phone) {
+        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
+        if (digits.length() < 10) return null;
+        String customerKey = digits.substring(digits.length() - 10);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
+            java.math.BigInteger space = java.math.BigInteger.valueOf(36).pow(6);
+            String compact = new java.math.BigInteger(1, digest).mod(space)
+                    .toString(36).toUpperCase(java.util.Locale.ROOT);
+            return "0".repeat(6 - compact.length()) + compact;
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
+        }
     }
 
     public record ItemResponse(
