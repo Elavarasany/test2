@@ -87,6 +87,15 @@ class ProductServiceTest {
     }
 
     @Test
+    void archivedProductListUsesArchiveTimestampAsSourceOfTruth() {
+        when(productRepository.findByArchivedAtIsNotNull(any())).thenReturn(Page.empty());
+
+        service.getArchivedProducts(PageRequest.of(0, 10));
+
+        verify(productRepository).findByArchivedAtIsNotNull(any());
+    }
+
+    @Test
     void restoreClearsArchiveMetadataWhenProductIsActiveButStillArchived() {
         Product archivedButActive = product("Puma");
         archivedButActive.setId(7L);
