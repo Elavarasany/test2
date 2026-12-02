@@ -18,7 +18,7 @@ import java.util.Optional;
 @Repository
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
-    Page<Product> findByActiveTrue(Pageable pageable);
+    Page<Product> findByActiveTrueAndArchivedAtIsNull(Pageable pageable);
 
     Page<Product> findByActiveFalseAndArchivedAtIsNotNull(Pageable pageable);
 
