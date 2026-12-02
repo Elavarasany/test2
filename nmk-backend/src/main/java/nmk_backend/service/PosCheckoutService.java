@@ -381,10 +381,11 @@ public class PosCheckoutService {
             throw new IllegalArgumentException("Sale total cannot be negative");
         }
 
-        validateAndAttachPayments(request, sale, grandTotal);
+        BigDecimal balanceDue = validateAndAttachPayments(request, sale, grandTotal);
 
         sale.setSubtotal(subtotal.setScale(2));
         sale.setGrandTotal(grandTotal);
+        sale.setBalanceDue(balanceDue);
 
         // Flush first to obtain the immutable sale ID used by the stock movement audit trail.
         saleRepository.saveAndFlush(sale);
@@ -484,7 +485,7 @@ public class PosCheckoutService {
         }
     }
 
-    private void validateAndAttachPayments(
+    private BigDecimal validateAndAttachPayments(
             PosCheckoutRequest request,
             PosSale sale,
             BigDecimal grandTotal
@@ -551,11 +552,20 @@ public class PosCheckoutService {
             paymentTotal = paymentTotal.add(amount);
         }
 
-        if (paymentTotal.compareTo(grandTotal) != 0) {
-            throw new IllegalArgumentException(
-                    "Payment amounts must exactly equal the sale total"
-            );
+        if (paymentTotal.compareTo(grandTotal) > 0) {
+            throw new IllegalArgumentException("Payment amounts cannot exceed the sale total");
         }
+        BigDecimal balanceDue = grandTotal.subtract(paymentTotal).setScale(2);
+        if (balanceDue.compareTo(ZERO) > 0) {
+            String digits = request.getCustomerPhone() == null
+                    ? "" : request.getCustomerPhone().replaceAll("[^0-9]", "");
+            if (digits.length() < 10 || digits.length() > 15) {
+                throw new IllegalArgumentException(
+                        "Enter a valid customer mobile number to record an unpaid balance."
+                );
+            }
+        }
+        return balanceDue;
     }
 
     private void validateCustomer(PosCheckoutRequest request) {
