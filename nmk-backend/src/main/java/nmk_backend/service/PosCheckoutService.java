@@ -18,6 +18,8 @@ import nmk_backend.repository.ProductVariantRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +51,9 @@ public class PosCheckoutService {
     private final ObjectMapper objectMapper;
     private final AdminLocationAccessService locationAccessService;
     private final PrescriptionCloudinaryService prescriptionStorage;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     public PosCheckoutService(
@@ -376,19 +381,52 @@ public class PosCheckoutService {
             throw new IllegalArgumentException("Discount cannot exceed the sale subtotal");
         }
 
-        BigDecimal grandTotal = subtotal.subtract(discount).setScale(2);
-        if (grandTotal.compareTo(ZERO) < 0) {
-            throw new IllegalArgumentException("Sale total cannot be negative");
+        BigDecimal walletPercent = request.getWalletCreditPercent() == null ? ZERO : request.getWalletCreditPercent();
+        BigDecimal walletRedeem = money(request.getWalletRedeemAmount(), "Wallet redemption");
+        if (walletPercent.compareTo(ZERO) < 0 || walletPercent.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException("Wallet credit percentage must be between 0 and 100.");
         }
+        if (walletRedeem.compareTo(ZERO) < 0) throw new IllegalArgumentException("Wallet redemption cannot be negative.");
+        String customerDigits = request.getCustomerPhone() == null ? "" : request.getCustomerPhone().replaceAll("[^0-9]", "");
+        String customerKey = customerDigits.length() >= 10 ? customerDigits.substring(customerDigits.length() - 10) : null;
+        if ((walletPercent.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0) && customerKey == null) {
+            throw new IllegalArgumentException("A registered customer mobile number is required to earn or redeem wallet money.");
+        }
+        BigDecimal walletBalance = ZERO;
+        if (customerKey != null) {
+            jdbcTemplate.update("INSERT INTO customer_wallet_accounts (customer_key, balance) VALUES (?, 0.00) ON DUPLICATE KEY UPDATE customer_key = VALUES(customer_key)", customerKey);
+            walletBalance = jdbcTemplate.queryForObject("SELECT balance FROM customer_wallet_accounts WHERE customer_key = ? FOR UPDATE", BigDecimal.class, customerKey);
+        }
+        if (walletRedeem.compareTo(walletBalance) > 0) {
+            throw new IllegalArgumentException("Wallet balance is insufficient. Available: " + walletBalance);
+        }
+        BigDecimal walletEarned = subtotal.multiply(walletPercent).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+        BigDecimal amountAfterDiscount = subtotal.subtract(discount).setScale(2);
+        if (walletRedeem.compareTo(amountAfterDiscount) > 0) throw new IllegalArgumentException("Wallet redemption cannot exceed the amount due after discount.");
+        BigDecimal grandTotal = amountAfterDiscount.subtract(walletRedeem).setScale(2);
+        if (grandTotal.compareTo(ZERO) < 0) throw new IllegalArgumentException("Sale total cannot be negative");
 
         BigDecimal balanceDue = validateAndAttachPayments(request, sale, grandTotal);
 
         sale.setSubtotal(subtotal.setScale(2));
         sale.setGrandTotal(grandTotal);
         sale.setBalanceDue(balanceDue);
+        sale.setWalletAmountEarned(walletEarned);
+        sale.setWalletAmountRedeemed(walletRedeem);
 
         // Flush first to obtain the immutable sale ID used by the stock movement audit trail.
         saleRepository.saveAndFlush(sale);
+
+        if (customerKey != null && (walletEarned.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)) {
+            BigDecimal nextWalletBalance = walletBalance.subtract(walletRedeem).add(walletEarned).setScale(2);
+            jdbcTemplate.update("UPDATE customer_wallet_accounts SET balance = ? WHERE customer_key = ?", nextWalletBalance, customerKey);
+            if (walletRedeem.compareTo(ZERO) > 0) jdbcTemplate.update(
+                    "INSERT INTO customer_wallet_transactions (customer_key, transaction_type, amount, reference_key, sale_id) VALUES (?, 'REDEEM', ?, ?, ?)",
+                    customerKey, walletRedeem, "POS-WALLET-REDEEM:" + idempotencyKey, sale.getId());
+            if (walletEarned.compareTo(ZERO) > 0) jdbcTemplate.update(
+                    "INSERT INTO customer_wallet_transactions (customer_key, transaction_type, amount, reference_key, sale_id) VALUES (?, 'EARN', ?, ?, ?)",
+                    customerKey, walletEarned, "POS-WALLET-EARN:" + idempotencyKey, sale.getId());
+        }
 
         int paymentIndex = 0;
         for (PosPayment payment : sale.getPayments()) {
@@ -645,6 +683,8 @@ public class PosCheckoutService {
                     trimToNull(request.getCustomerName()),
                     trimToNull(request.getCustomerPhone()),
                     canonicalAmount(request.getDiscountAmount()),
+                    canonicalAmount(request.getWalletCreditPercent()),
+                    canonicalAmount(request.getWalletRedeemAmount()),
                     items,
                     payments
             );
