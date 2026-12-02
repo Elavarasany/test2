@@ -742,6 +742,8 @@ public class PosCheckoutService {
             String customerName,
             String customerPhone,
             BigDecimal discountAmount,
+            BigDecimal walletCreditPercent,
+            BigDecimal walletRedeemAmount,
             java.util.List<CheckoutFingerprintItem> items,
             java.util.List<CheckoutFingerprintPayment> payments
     ) {
