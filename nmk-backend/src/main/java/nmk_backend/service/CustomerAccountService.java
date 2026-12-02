@@ -8,6 +8,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -62,6 +66,8 @@ public class CustomerAccountService {
             String key = rs.getString("customerKey");
             customer.put("id", key);
             customer.put("customerKey", key);
+            customer.put("customerId", buildCustomerId(key));
+            customer.put("customerId", buildCustomerId(key));
             customer.put("customerName", rs.getString("customerName"));
             customer.put("email", rs.getString("email"));
             customer.put("phone", rs.getString("phone"));
@@ -271,6 +277,21 @@ public class CustomerAccountService {
             """ + posScope + """
             GROUP BY customer_key
             """;
+    }
+
+
+    /**
+     * Stable, non-reversible customer identifier derived from the normalized
+     * last 10 digits used to merge the same mobile across POS and online sales.
+     */
+    private String buildCustomerId(String customerKey) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
+            return "NMK-C-" + HexFormat.of().formatHex(digest, 0, 6).toUpperCase(java.util.Locale.ROOT);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
+        }
     }
 
     private String scope(String column, Collection<Long> locationIds, List<Object> args) {
