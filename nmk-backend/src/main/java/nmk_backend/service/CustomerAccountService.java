@@ -248,6 +248,7 @@ public class CustomerAccountService {
                    COUNT(*) AS total_orders,
                    SUM(CASE WHEN UPPER(COALESCE(o.payment_status, '')) = 'PAID'
                             THEN COALESCE(o.total_amount, 0) ELSE 0 END) AS total_spent,
+                   0 AS pending_balance,
                    MAX(o.order_date) AS last_purchase
             FROM customer_orders o
             WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
