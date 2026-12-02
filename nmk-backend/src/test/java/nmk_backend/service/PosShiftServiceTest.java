@@ -576,4 +576,44 @@ class PosShiftServiceTest {
         verify(registerRepository, never()).saveAndFlush(any(PosRegister.class));
     }
 
+    @Test
+    void closedShiftCanBeFollowedByANewShiftOnTheSameRegister() {
+        when(shiftRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(shift));
+        when(movementRepository.findByShiftIdOrderByCreatedAtAscIdAsc(anyLong())).thenReturn(List.of());
+        when(shiftRepository.findByIdempotencyKey("SHIFT-OPEN-AFTER-CLOSE"))
+                .thenReturn(Optional.empty());
+        when(registerRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(shift.getRegister()));
+        when(shiftRepository.findFirstByRegisterIdAndStatusOrderByOpenedAtDesc(3L, "OPEN"))
+                .thenReturn(Optional.empty());
+        when(shiftRepository.saveAndFlush(any(PosShift.class))).thenAnswer(invocation -> {
+            PosShift saved = invocation.getArgument(0);
+            if (saved.getId() == null) {
+                ReflectionTestUtils.setField(saved, "id", 10L);
+            }
+            return saved;
+        });
+
+        var closed = service.closeShift(
+                9L,
+                new PosShiftCloseRequest(new BigDecimal("0.00"), null),
+                "cashier.one",
+                "CASHIER"
+        );
+        var reopened = service.openShift(
+                new nmk_backend.dto.PosShiftOpenRequest(
+                        3L, new BigDecimal("0.00"), "SHIFT-OPEN-AFTER-CLOSE"
+                ),
+                "cashier.one"
+        );
+
+        assertEquals("CLOSED", closed.status());
+        assertEquals("OPEN", reopened.status());
+        assertEquals(3L, reopened.registerId());
+        assertEquals(10L, reopened.id());
+        verify(shiftRepository).saveAndFlush(argThat(saved ->
+                "OPEN".equals(saved.getStatus())
+                        && "SHIFT-OPEN-AFTER-CLOSE".equals(saved.getIdempotencyKey())
+        ));
+    }
+
 }
