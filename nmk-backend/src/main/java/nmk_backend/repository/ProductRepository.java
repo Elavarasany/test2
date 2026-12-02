@@ -20,7 +20,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     Page<Product> findByActiveTrueAndArchivedAtIsNull(Pageable pageable);
 
-    Page<Product> findByActiveFalseAndArchivedAtIsNotNull(Pageable pageable);
+    Page<Product> findByArchivedAtIsNotNull(Pageable pageable);
 
     @Query("""
         SELECT p
