@@ -20,7 +20,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -393,7 +392,7 @@ public class PosCheckoutService {
             throw new IllegalArgumentException("A registered customer mobile number is required to earn or redeem wallet money.");
         }
         BigDecimal walletBalance = ZERO;
-        if (customerKey != null) {
+        if (customerKey != null && (walletPercent.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)) {
             jdbcTemplate.update("INSERT INTO customer_wallet_accounts (customer_key, balance) VALUES (?, 0.00) ON DUPLICATE KEY UPDATE customer_key = VALUES(customer_key)", customerKey);
             walletBalance = jdbcTemplate.queryForObject("SELECT balance FROM customer_wallet_accounts WHERE customer_key = ? FOR UPDATE", BigDecimal.class, customerKey);
         }
