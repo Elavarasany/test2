@@ -28,6 +28,7 @@ public class ProductService {
         return productRepository.findAll()
                 .stream()
                 .filter(Product::isActive)
+                .filter(product -> product.getArchivedAt() == null)
                 .toList();
     }
 
@@ -42,7 +43,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public Page<AdminProductResponse> getActiveProducts(Pageable pageable) {
-        return productRepository.findByActiveTrue(pageable).map(AdminProductResponse::from);
+        return productRepository.findByActiveTrueAndArchivedAtIsNull(pageable).map(AdminProductResponse::from);
     }
 
     @Transactional(readOnly = true)
@@ -61,7 +62,7 @@ public class ProductService {
                         HttpStatus.NOT_FOUND, "Product not found"
                 ));
 
-        if (!product.isActive()) {
+        if (!product.isActive() || product.getArchivedAt() != null) {
             product.setActive(true);
             // The stock-removal audit remains in stock movements; clear the current
             // archive marker so a later POS deactivation is not misclassified.
