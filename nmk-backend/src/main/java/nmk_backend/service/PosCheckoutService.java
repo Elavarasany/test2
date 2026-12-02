@@ -430,7 +430,7 @@ public class PosCheckoutService {
 
         int paymentIndex = 0;
         for (PosPayment payment : sale.getPayments()) {
-            if ("CASH".equals(payment.getPaymentMethod())) {
+            if ("CASH".equals(payment.getPaymentMethod()) && payment.getAmount().compareTo(ZERO) > 0) {
                 shiftService.recordCashSale(
                         shift,
                         payment.getAmount(),
@@ -550,8 +550,11 @@ public class PosCheckoutService {
             }
 
             BigDecimal amount = money(paymentRequest.getAmount(), "Payment amount");
-            if (amount.compareTo(ZERO) <= 0) {
-                throw new IllegalArgumentException("Payment amount must be greater than zero");
+            if (amount.compareTo(ZERO) < 0) {
+                throw new IllegalArgumentException("Payment amount cannot be negative");
+            }
+            if (amount.compareTo(ZERO) == 0 && grandTotal.compareTo(ZERO) > 0) {
+                throw new IllegalArgumentException("Payment amount must be greater than zero unless the wallet covers the full bill.");
             }
 
             BigDecimal tendered = paymentRequest.getTenderedAmount();
@@ -571,7 +574,7 @@ public class PosCheckoutService {
             }
 
             String reference = trimToNull(paymentRequest.getTransactionReference());
-            if (!"CASH".equals(method) && (reference == null || reference.isBlank())) {
+            if (amount.compareTo(ZERO) > 0 && !"CASH".equals(method) && (reference == null || reference.isBlank())) {
                 throw new IllegalArgumentException("A transaction reference is required for UPI and card payments");
             }
             if (reference != null && reference.length() > 150) {
