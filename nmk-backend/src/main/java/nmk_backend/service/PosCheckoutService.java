@@ -168,10 +168,6 @@ public class PosCheckoutService {
         PosSale sale = saleRepository.findById(saleId)
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
         locationAccessService.assertCanAccess(username, role, sale.getLocationId());
-        if (whatsAppBillService != null) {
-            whatsAppBillService.enqueueForSale(sale.getId(), sale.getCustomerPhone());
-        }
-
         return PosSaleResponse.from(sale);
     }
 
@@ -463,6 +459,12 @@ public class PosCheckoutService {
                     "POS_SALE",
                     sale.getId()
             );
+        }
+
+        // Enqueue the WhatsApp bill in the successful, read-write POS checkout transaction.
+        // Never write to the outbox from getSale(), which is a read-only endpoint.
+        if (whatsAppBillService != null) {
+            whatsAppBillService.enqueueForSale(sale.getId(), sale.getCustomerPhone());
         }
 
         return PosSaleResponse.from(sale);
