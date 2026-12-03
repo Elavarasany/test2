@@ -32,6 +32,8 @@ public class WhatsAppBillService {
     @Value("${app.whatsapp.api-version:v25.0}") private String apiVersion;
     @Value("${app.whatsapp.phone-number-id:}") private String phoneNumberId;
     @Value("${app.whatsapp.access-token:}") private String accessToken;
+    @Value("${app.whatsapp.template-name:}") private String templateName;
+    @Value("${app.whatsapp.template-language:en_US}") private String templateLanguage;
 
     public WhatsAppBillService(JdbcTemplate jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
@@ -108,13 +110,14 @@ public class WhatsAppBillService {
             UPDATE whatsapp_bill_outbox
             SET status = 'PENDING', attempts = 0, next_attempt_at = NOW(), last_error = NULL, updated_at = NOW()
             WHERE sale_id = ? AND status IN ('FAILED', 'SKIPPED_CONSENT')
+              AND EXISTS (SELECT 1 FROM whatsapp_customer_consents c WHERE c.customer_key = RIGHT(whatsapp_bill_outbox.recipient_phone, 10) AND c.opted_in = 1)
             """, saleId);
         if (changed == 0) throw new IllegalArgumentException("This bill is not eligible for retry. Check its WhatsApp status and customer consent.");
     }
 
     @Scheduled(fixedDelayString = "${app.whatsapp.retry-delay-ms:60000}")
     public void dispatchDueBills() {
-        if (!enabled || isBlank(phoneNumberId) || isBlank(accessToken)) return;
+        if (!enabled || isBlank(phoneNumberId) || isBlank(accessToken) || isBlank(templateName)) return;
         List<Long> ids = jdbc.query("""
             SELECT id FROM whatsapp_bill_outbox
             WHERE status IN ('PENDING','FAILED') AND attempts < 5 AND next_attempt_at <= NOW()
@@ -148,8 +151,8 @@ public class WhatsAppBillService {
                 }, outboxId);
             byte[] pdf = buildInvoice(data);
             String mediaId = uploadPdf(pdf, String.valueOf(data.get("invoice")) + ".pdf");
-            String wamid = sendDocument(String.valueOf(data.get("phone")), mediaId,
-                    String.valueOf(data.get("invoice")) + ".pdf", "Thank you for shopping at NMK Opticals. Your bill is attached.");
+            String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId,
+                    String.valueOf(data.get("invoice")) + ".pdf");
             jdbc.update("""
                 UPDATE whatsapp_bill_outbox
                 SET status='SENT', provider_message_id=?, sent_at=NOW(), last_error=NULL, updated_at=NOW()
@@ -230,12 +233,17 @@ public class WhatsAppBillService {
         return requiredText(response, "id");
     }
 
-    private String sendDocument(String to, String mediaId, String filename, String caption) throws Exception {
-        Map<String,Object> doc = Map.of("messaging_product","whatsapp","to",to,"type","document",
-                "document",Map.of("id",mediaId,"filename",filename,"caption",caption));
+    private String sendInvoiceTemplate(String to, String mediaId, String filename) throws Exception {
+        Map<String,Object> document = Map.of("id", mediaId, "filename", filename);
+        Map<String,Object> headerParameter = Map.of("type", "document", "document", document);
+        Map<String,Object> header = Map.of("type", "header", "parameters", List.of(headerParameter));
+        Map<String,Object> template = Map.of("name", templateName, "language", Map.of("code", templateLanguage),
+                "components", List.of(header));
+        Map<String,Object> message = Map.of("messaging_product", "whatsapp", "to", to,
+                "type", "template", "template", template);
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://graph.facebook.com/" + apiVersion + "/" + phoneNumberId + "/messages"))
-                .header("Authorization", "Bearer " + accessToken).header("Content-Type","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(doc))).build();
+                .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(message))).build();
         JsonNode response = execute(req);
         JsonNode messages = response.path("messages");
         if (!messages.isArray() || messages.isEmpty()) throw new IllegalStateException("Meta did not return a WhatsApp message ID");
