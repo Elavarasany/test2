@@ -140,6 +140,13 @@
 			<version>2.6.0</version>
 		</dependency>
 
+		<!-- PDF invoice generation for WhatsApp bill delivery -->
+		<dependency>
+			<groupId>com.github.librepdf</groupId>
+			<artifactId>openpdf</artifactId>
+			<version>2.0.3</version>
+		</dependency>
+
 		<!-- Razorpay -->
 		<dependency>
 			<groupId>com.razorpay</groupId>
