@@ -153,8 +153,15 @@ public class OrderController {
             return ResponseEntity.ok(response);
 
         } catch (Exception e) {
-            log.error("Razorpay checkout result requires review; orderId={}, exceptionType={}",
-                    order.getId(), e.getClass().getSimpleName());
+            // Log provider exception details for diagnosis without logging credentials
+            // or the full checkout request payload.
+            log.error(
+                    "Razorpay checkout result requires review; orderId={}, exceptionType={}, message={}",
+                    order.getId(),
+                    e.getClass().getSimpleName(),
+                    e.getMessage(),
+                    e
+            );
 
             // Intentionally retain stock reservation.
             // Payment creation status remains IN_PROGRESS if the
