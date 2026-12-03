@@ -26,7 +26,7 @@ import java.math.BigDecimal;
 public class WhatsAppBillService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
 
     @Value("${app.whatsapp.enabled:false}") private boolean enabled;
     @Value("${app.whatsapp.api-version:v25.0}") private String apiVersion;
@@ -34,6 +34,7 @@ public class WhatsAppBillService {
     @Value("${app.whatsapp.access-token:}") private String accessToken;
     @Value("${app.whatsapp.template-name:}") private String templateName;
     @Value("${app.whatsapp.template-language:en_US}") private String templateLanguage;
+    @Value("${app.whatsapp.default-country-code:91}") private String defaultCountryCode;
 
     public WhatsAppBillService(JdbcTemplate jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
@@ -42,6 +43,7 @@ public class WhatsAppBillService {
 
     @Transactional
     public void enqueueForSale(Long saleId, String rawPhone) {
+        if (!enabled) return;
         String phone = normalizePhone(rawPhone);
         if (phone == null) {
             jdbc.update("""
@@ -228,6 +230,7 @@ public class WhatsAppBillService {
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://graph.facebook.com/" + apiVersion + "/" + phoneNumberId + "/media"))
                 .header("Authorization", "Bearer " + accessToken)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .timeout(java.time.Duration.ofSeconds(30))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
         JsonNode response = execute(req);
         return requiredText(response, "id");
@@ -243,6 +246,7 @@ public class WhatsAppBillService {
                 "type", "template", "template", template);
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://graph.facebook.com/" + apiVersion + "/" + phoneNumberId + "/messages"))
                 .header("Authorization", "Bearer " + accessToken).header("Content-Type", "application/json")
+                .timeout(java.time.Duration.ofSeconds(30))
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(message))).build();
         JsonNode response = execute(req);
         JsonNode messages = response.path("messages");
@@ -268,10 +272,11 @@ public class WhatsAppBillService {
         if (value == null || value.isBlank() || "null".equals(value)) throw new IllegalStateException("Meta response did not include " + field);
         return value;
     }
-    private static String normalizePhone(String raw) {
+    private String normalizePhone(String raw) {
         if (raw == null) return null;
         String digits = raw.replaceAll("[^0-9]", "");
-        if (digits.length() < 10 || digits.length() > 15) return null;
+        if (digits.length() == 10) digits = defaultCountryCode + digits;
+        if (digits.length() < 11 || digits.length() > 15) return null;
         return digits;
     }
     private static boolean isBlank(String value) { return value == null || value.isBlank(); }
