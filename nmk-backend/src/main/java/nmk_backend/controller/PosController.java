@@ -11,6 +11,7 @@ import nmk_backend.service.PosCatalogService;
 import nmk_backend.service.PosCheckoutService;
 import nmk_backend.service.AdminLocationAccessService;
 import nmk_backend.service.CustomerAccountService;
+import nmk_backend.service.WhatsAppBillService;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -42,6 +43,9 @@ public class PosController {
     private final OrderRepository orderRepository;
     private final AdminLocationAccessService locationAccessService;
     private final CustomerAccountService customerAccountService;
+
+    @Autowired(required = false)
+    private WhatsAppBillService whatsAppBillService;
 
     @Autowired
     public PosController(
@@ -268,6 +272,43 @@ public class PosController {
                     "message",
                     exception.getMessage() == null ? "Invalid checkout request" : exception.getMessage()
             ));
+        }
+    }
+
+
+    @PutMapping("/customers/whatsapp-consent")
+    public ResponseEntity<?> updateWhatsAppConsent(@RequestBody Map<String, Object> request) {
+        if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
+        Object rawPhone = request.get("phone");
+        Object rawConsent = request.get("optedIn");
+        if (!(rawConsent instanceof Boolean optedIn)) return ResponseEntity.badRequest().body(Map.of("message", "optedIn must be true or false."));
+        try {
+            return ResponseEntity.ok(whatsAppBillService.saveConsent(
+                    rawPhone == null ? null : String.valueOf(rawPhone),
+                    optedIn,
+                    request.get("source") == null ? "IN_STORE" : String.valueOf(request.get("source"))
+            ));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @GetMapping("/sales/{saleId}/whatsapp-status")
+    public ResponseEntity<?> getWhatsAppBillStatus(@PathVariable Long saleId) {
+        if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
+        if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
+        return ResponseEntity.ok(whatsAppBillService.getStatus(saleId));
+    }
+
+    @PostMapping("/sales/{saleId}/whatsapp-retry")
+    public ResponseEntity<?> retryWhatsAppBill(@PathVariable Long saleId) {
+        if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
+        if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
+        try {
+            whatsAppBillService.retry(saleId);
+            return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", "PENDING"));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
         }
     }
 
