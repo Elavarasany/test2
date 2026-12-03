@@ -54,6 +54,9 @@ public class PosCheckoutService {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired(required = false)
+    private WhatsAppBillService whatsAppBillService;
+
     @Autowired
     public PosCheckoutService(
             PosSaleRepository saleRepository, ProductRepository productRepository,
@@ -165,6 +168,10 @@ public class PosCheckoutService {
         PosSale sale = saleRepository.findById(saleId)
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
         locationAccessService.assertCanAccess(username, role, sale.getLocationId());
+        if (whatsAppBillService != null) {
+            whatsAppBillService.enqueueForSale(sale.getId(), sale.getCustomerPhone());
+        }
+
         return PosSaleResponse.from(sale);
     }
 
