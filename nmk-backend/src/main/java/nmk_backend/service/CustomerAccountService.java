@@ -38,18 +38,30 @@ public class CustomerAccountService {
 
     @Transactional(readOnly = true)
     public Page<Map<String, Object>> getCustomers(Pageable pageable) {
-        return getCustomers(pageable, null);
+        return getCustomers(pageable, null, "ALL");
     }
 
     @Transactional(readOnly = true)
     public Page<Map<String, Object>> getCustomers(Pageable pageable, Collection<Long> locationIds) {
+        return getCustomers(pageable, locationIds, "ALL");
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Map<String, Object>> getCustomers(Pageable pageable, Collection<Long> locationIds, String period) {
         if (locationIds != null && locationIds.isEmpty()) {
             return Page.empty(pageable);
         }
+        int months = switch (period == null ? "ALL" : period.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "MONTH" -> 1;
+            case "6MONTHS" -> 6;
+            case "YEAR" -> 12;
+            case "ALL" -> 0;
+            default -> throw new IllegalArgumentException("Period must be ALL, MONTH, 6MONTHS or YEAR.");
+        };
         List<Object> args = new ArrayList<>();
         String onlineScope = scope("o.inventory_location_id", locationIds, args);
         String posScope = scope("s.location_id", locationIds, args);
-        String rows = customerRows(onlineScope, posScope);
+        String rows = customerRows(onlineScope, posScope, months);
         String sql = """
             SELECT customer_key AS customerKey,
                    MAX(customer_name) AS customerName,
@@ -100,14 +112,14 @@ public class CustomerAccountService {
                 SELECT RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS customer_key
                 FROM customer_orders o
                 WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
-            """ + countOnlineScope + """
+            """ + (months > 0 ? " AND o.order_date >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL " + months + " MONTH) " : "") + countOnlineScope + """
                 GROUP BY customer_key
                 UNION
                 SELECT RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) AS customer_key
                 FROM pos_sales s
                 WHERE s.status = 'COMPLETED'
                   AND LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10
-            """ + countPosScope + """
+            """ + (months > 0 ? " AND s.created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL " + months + " MONTH) " : "") + countPosScope + """
                 GROUP BY customer_key
             ) customer_keys
             """;
@@ -256,7 +268,7 @@ public class CustomerAccountService {
         return new PageImpl<>(content, pageable, total == null ? 0 : total);
     }
 
-    private String customerRows(String onlineScope, String posScope) {
+    private String customerRows(String onlineScope, String posScope, int months) {
         return """
             SELECT RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS customer_key,
                    MAX(o.customer_name) AS customer_name,
@@ -271,7 +283,7 @@ public class CustomerAccountService {
                    MAX(o.order_date) AS last_purchase
             FROM customer_orders o
             WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
-            """ + onlineScope + """
+            """ + (months > 0 ? " AND o.order_date >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL " + months + " MONTH) " : "") + onlineScope + """
             GROUP BY customer_key
             UNION ALL
             SELECT RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) AS customer_key,
@@ -287,7 +299,7 @@ public class CustomerAccountService {
             FROM pos_sales s
             WHERE s.status = 'COMPLETED'
               AND LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10
-            """ + posScope + """
+            """ + (months > 0 ? " AND s.created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL " + months + " MONTH) " : "") + posScope + """
             GROUP BY customer_key
             """;
     }
