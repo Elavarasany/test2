@@ -115,6 +115,7 @@ public class PosController {
     public ResponseEntity<?> getCustomers(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size,
+            @RequestParam(defaultValue = "ALL") String period,
             Authentication authentication
     ) {
         if (page < 0 || size < 1 || size > 100) {
@@ -130,12 +131,12 @@ public class PosController {
         String role = authenticatedRole(authentication);
         var pageable = PageRequest.of(page, size);
         if ("ADMIN".equalsIgnoreCase(role)) {
-            return ResponseEntity.ok(customerAccountService.getCustomers(pageable));
+            return ResponseEntity.ok(customerAccountService.getCustomers(pageable, null, period));
         }
         List<Long> allowedLocations = locationAccessService.getAccessibleLocationIds(
                 authentication.getName(), role
         );
-        return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations));
+        return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations, period));
     }
 
     @GetMapping("/customers/wallet")
