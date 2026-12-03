@@ -59,6 +59,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/whatsapp/webhook").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/whatsapp/webhook").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/prescriptions/upload").permitAll()
@@ -113,6 +115,12 @@ public class SecurityConfig {
                                 "/api/admin/pos/customers/online-history",
                                 "/api/admin/pos/sales/*/items/*/prescription")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
+                        .requestMatchers(HttpMethod.PUT, "/api/admin/pos/customers/whatsapp-consent")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
+                        .requestMatchers(HttpMethod.GET, "/api/admin/pos/sales/*/whatsapp-status")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/admin/pos/sales/*/whatsapp-retry")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
                         // Cashiers may sell but cannot browse the full sales ledger.
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/sales", "/api/admin/pos/sales/**")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
