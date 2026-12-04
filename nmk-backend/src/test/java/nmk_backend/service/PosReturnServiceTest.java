@@ -55,6 +55,12 @@ class PosReturnServiceTest {
         sale.setDiscountAmount(new BigDecimal("20.00"));
         sale.setGrandTotal(new BigDecimal("180.00"));
 
+        PosPayment collectedPayment = new PosPayment();
+        collectedPayment.setSale(sale);
+        collectedPayment.setPaymentMethod("CASH");
+        collectedPayment.setAmount(new BigDecimal("180.00"));
+        sale.getPayments().add(collectedPayment);
+
         line = new PosSaleItem();
         ReflectionTestUtils.setField(line, "id", 11L);
         line.setSale(sale);
@@ -98,6 +104,7 @@ class PosReturnServiceTest {
         when(returnRepository.findByIdempotencyKey(anyString())).thenReturn(Optional.empty());
         when(returnRepository.findByIdempotencyKeyForUpdate(anyString())).thenReturn(Optional.empty());
         when(returnRepository.sumRefundTotalBySaleId(1L)).thenReturn(BigDecimal.ZERO);
+        when(returnRepository.sumRecordedRefundPaymentsBySaleId(1L)).thenReturn(BigDecimal.ZERO);
         when(returnRepository.saveAndFlush(any(PosReturn.class))).thenAnswer(invocation -> {
             PosReturn record = invocation.getArgument(0);
             ReflectionTestUtils.setField(record, "id", 50L);
