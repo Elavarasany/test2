@@ -83,7 +83,7 @@ Example cash sale:
 
 Supported payment methods are `CASH`, `UPI`, and `CARD`. A checkout can contain at most one row per method and at most three rows. Cash rows require `tenderedAmount`; non-cash rows must omit it. Cash change is `tenderedAmount - amount`; only the allocated cash payment amount is added to the drawer.
 
-Payment allocations may be less than the net grand total. The unpaid difference is stored as `balance_due` and requires a valid customer mobile number. Payment allocations cannot exceed the grand total. UPI/card transaction references are operator-entered references after payment at the shop terminal or QR; this POS endpoint does not initiate or independently verify provider settlement.
+Payment allocations may be less than the net grand total. The unpaid difference is stored as `balance_due` and requires a valid customer mobile number. Payment allocations cannot exceed the grand total. If wallet redemption covers the entire bill, the payment list may be empty; zero-value placeholder tenders are not persisted. UPI/card transaction references are operator-entered references after payment at the shop terminal or QR; this POS endpoint does not initiate or independently verify provider settlement.
 
 Optional wallet fields:
 - `walletRedeemAmount`: wallet value to redeem. A valid customer phone and sufficient locked wallet balance are required.
