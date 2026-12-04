@@ -62,7 +62,7 @@ public class AdminDashboardController {
                 .addValue("today", today);
 
         String orderWhere = dateWhere("order_date", "orderStart", "orderEnd", start, end, parameters);
-        String appointmentWhere = dateWhere("appointment_date", "appointmentStart", "appointmentEnd", start, end, parameters);
+        String appointmentWhere = dateWhereLocalDate("appointment_date", "appointmentStart", "appointmentEnd", start, end, parameters);
 
         Map<String, Object> orderStats = jdbc.queryForMap("""
                 SELECT COUNT(*) AS totalOrders,
@@ -100,6 +100,7 @@ public class AdminDashboardController {
                 JOIN product_variants pv ON pv.id = ib.variant_id
                 JOIN products p ON p.id = pv.product_id AND p.active = TRUE AND p.archived_at IS NULL
                 WHERE ib.reorder_level > 0
+                  AND pv.active = TRUE
                   AND (ib.on_hand_quantity - ib.reserved_quantity) <= ib.reorder_level
                 """, new MapSqlParameterSource(), Number.class);
 
@@ -121,6 +122,26 @@ public class AdminDashboardController {
 
     private static LocalDate parseDate(String value) {
         return value == null || value.isBlank() ? null : LocalDate.parse(value.trim());
+    }
+
+    private static String dateWhereLocalDate(
+            String column,
+            String startParameter,
+            String endParameter,
+            LocalDate start,
+            LocalDate end,
+            MapSqlParameterSource parameters
+    ) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (start != null) {
+            where.append(" AND ").append(column).append(" >= :").append(startParameter);
+            parameters.addValue(startParameter, start);
+        }
+        if (end != null) {
+            where.append(" AND ").append(column).append(" < :").append(endParameter);
+            parameters.addValue(endParameter, end.plusDays(1));
+        }
+        return where.toString();
     }
 
     private static String dateWhere(
