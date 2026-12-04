@@ -134,6 +134,17 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             Pageable pageable
     );
 
+    @Query("""
+        SELECT COUNT(o)
+        FROM Order o
+        WHERE UPPER(COALESCE(o.paymentStatus, '')) IN ('PAID', 'REFUNDED')
+           OR o.razorpayOrderId IS NOT NULL
+           OR o.razorpayPaymentId IS NOT NULL
+           OR o.stockReserved = true
+           OR UPPER(COALESCE(o.paymentCreationStatus, '')) IN ('IN_PROGRESS', 'CREATED')
+        """)
+    long countOrdersWithFinancialOrReservationState();
+
     @Query("SELECT o.id FROM Order o")
     Page<Long> findAllOrderIds(Pageable pageable);
 
