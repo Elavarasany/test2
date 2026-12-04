@@ -105,6 +105,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                OR (LENGTH(REGEXP_REPLACE(:searchTerm, '[^0-9]', '')) >= 4
                    AND REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')
                        LIKE CONCAT('%', REGEXP_REPLACE(:searchTerm, '[^0-9]', ''), '%')))
+          AND (:orderId IS NULL OR o.id = :orderId)
           AND (:status IS NULL OR UPPER(COALESCE(o.order_status, 'PENDING')) = :status)
           AND (:startDate IS NULL OR o.order_date >= :startDate)
           AND (:endDate IS NULL OR o.order_date < :endDate)
@@ -121,6 +122,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                OR (LENGTH(REGEXP_REPLACE(:searchTerm, '[^0-9]', '')) >= 4
                    AND REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')
                        LIKE CONCAT('%', REGEXP_REPLACE(:searchTerm, '[^0-9]', ''), '%')))
+          AND (:orderId IS NULL OR o.id = :orderId)
           AND (:status IS NULL OR UPPER(COALESCE(o.order_status, 'PENDING')) = :status)
           AND (:startDate IS NULL OR o.order_date >= :startDate)
           AND (:endDate IS NULL OR o.order_date < :endDate)
@@ -128,6 +130,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
         nativeQuery = true)
     Page<Long> findFilteredOrderIds(
             @Param("searchTerm") String searchTerm,
+            @Param("orderId") Long orderId,
             @Param("status") String status,
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate,
