@@ -548,8 +548,7 @@ class PosCheckoutServiceTest {
         item.setPrescriptionType("Contact Lens");
         item.setPrescription(Map.of(
                 "mode", "contact",
-                "right", Map.of("sph", "-1.00", "cyl", "", "axis", "", "boxes", 2),
-                "left", (Object) null
+                "right", Map.of("sph", "-1.00", "cyl", "", "axis", "", "boxes", 2)
         ));
 
         IllegalArgumentException failure = assertThrows(
