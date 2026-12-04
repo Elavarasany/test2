@@ -508,8 +508,9 @@ public class InventoryService {
 
 
     /**
-     * Atomically removes on-hand stock for every variant/location and archives
-     * the product. Lock order follows location -> product -> variant -> balance.
+     * Archives a product as a catalogue switch-off. Stock balances and reservations
+     * remain untouched; normal active-catalogue and inventory-operation guards keep
+     * the product out of new sales and receipts until it is restored.
      */
     @Transactional
     public Map<String, Object> removeProductFromInventory(
@@ -520,15 +521,14 @@ public class InventoryService {
             throw new InvalidInventoryOperationException("A valid product ID is required");
         }
         if (reason == null || reason.isBlank() || reason.trim().length() > 450) {
-            throw new InvalidInventoryOperationException("A removal reason of 1 to 450 characters is required");
+            throw new InvalidInventoryOperationException("An archive reason of 1 to 450 characters is required");
         }
-        String baseKey = validateAndNormalizeIdempotencyKey(idempotencyKey);
-        if (baseKey.length() > 90) {
-            throw new InvalidInventoryOperationException("Removal idempotency key must not exceed 90 characters");
+        String normalizedKey = validateAndNormalizeIdempotencyKey(idempotencyKey);
+        if (normalizedKey.length() > 90) {
+            throw new InvalidInventoryOperationException("Archive idempotency key must not exceed 90 characters");
         }
 
-        // Lock all locations in stable order before the product, preventing
-        // concurrent receipts or adjustments from racing with this operation.
+        // Keep the global lock order stable: locations -> product -> variants -> balances.
         List<InventoryLocation> locations = locationRepository.findAll().stream()
                 .sorted(Comparator.comparing(InventoryLocation::getId))
                 .map(location -> locationRepository.findByIdForUpdate(location.getId())
@@ -538,13 +538,13 @@ public class InventoryService {
         locations.stream().filter(InventoryLocation::isStockCountLocked).findFirst()
                 .ifPresent(location -> {
                     throw new InventoryConflictException(
-                            "Cannot remove a product while a physical stock count is active at " + location.getName());
+                            "Cannot archive a product while a physical stock count is active at " + location.getName());
                 });
 
         Product product = productRepository.findByIdForUpdate(productId)
                 .orElseThrow(() -> new InventoryNotFoundException("Product not found"));
         if (product.getArchivedAt() != null) {
-            throw new InventoryConflictException("Product has already been removed from inventory");
+            throw new InventoryConflictException("Product is already archived");
         }
 
         List<ProductVariant> variants = variantRepository.findByProductId(productId).stream()
@@ -553,17 +553,16 @@ public class InventoryService {
                         .orElseThrow(() -> new InventoryNotFoundException("Product variant not found")))
                 .toList();
 
-        int totalRemoved = 0;
-        int movementCount = 0;
+        int archivedOnHand = 0;
+        int preservedReserved = 0;
         LinkedHashSet<Long> affectedLocations = new LinkedHashSet<>();
-        String movementReason = "Product removal: " + reason.trim();
 
         for (ProductVariant variant : variants) {
-            List<InventoryBalance> balances = balanceRepository.findByVariantId(variant.getId()).stream()
+            List<InventoryBalance> snapshots = balanceRepository.findByVariantId(variant.getId()).stream()
                     .sorted(Comparator.comparing(balance -> balance.getLocation().getId()))
                     .toList();
 
-            for (InventoryBalance snapshot : balances) {
+            for (InventoryBalance snapshot : snapshots) {
                 InventoryLocation location = locations.stream()
                         .filter(candidate -> candidate.getId().equals(snapshot.getLocation().getId()))
                         .findFirst()
@@ -572,44 +571,28 @@ public class InventoryService {
 
                 InventoryBalance balance = balanceRepository
                         .findByLocationAndVariantForUpdate(location.getId(), variant.getId())
-                        .orElseThrow(() -> new InventoryConflictException("Inventory balance changed during removal"));
+                        .orElseThrow(() -> new InventoryConflictException("Inventory balance changed during archive"));
 
-                int onHand = balance.getOnHandQuantity();
-                int reserved = balance.getReservedQuantity();
-                if (reserved > 0) {
-                    throw new InventoryConflictException(
-                            "Cannot remove this product: " + reserved + " unit(s) are reserved at "
-                                    + location.getName() + " for variant " + variant.getVariantName());
+                archivedOnHand = Math.addExact(archivedOnHand, balance.getOnHandQuantity());
+                preservedReserved = Math.addExact(preservedReserved, balance.getReservedQuantity());
+                if (balance.getOnHandQuantity() > 0 || balance.getReservedQuantity() > 0) {
+                    affectedLocations.add(location.getId());
                 }
-                if (onHand <= 0) continue;
-                if (!location.isActive()) {
-                    throw new InventoryConflictException(
-                            "Cannot remove stock from inactive inventory location: " + location.getName());
-                }
-                if (location.isStockCountLocked()) {
-                    throw new InventoryConflictException(
-                            "Cannot remove product while a physical stock count is active at " + location.getName());
-                }
-
-                String movementKey = baseKey + "-" + location.getId() + "-" + variant.getId();
-                execute(location.getId(), variant.getId(), onHand, movementKey,
-                        null, actorAdminId, movementReason, "ADJUSTMENT",
-                        -onHand, 0, false, "PRODUCT_REMOVAL", productId);
-                totalRemoved = Math.addExact(totalRemoved, onHand);
-                movementCount++;
-                affectedLocations.add(location.getId());
             }
         }
 
         product.setActive(false);
         product.setArchivedAt(LocalDateTime.now());
         product.setArchiveReason(reason.trim());
-        product.setArchivedStockQuantity(totalRemoved);
+        // Snapshot only. This is not a stock deduction or a stock movement.
+        product.setArchivedStockQuantity(archivedOnHand);
         productRepository.saveAndFlush(product);
+
         return Map.of(
                 "productId", productId,
-                "removedQuantity", totalRemoved,
-                "movementCount", movementCount,
+                "archivedOnHandQuantity", archivedOnHand,
+                "preservedReservedQuantity", preservedReserved,
+                "stockMovementsCreated", 0,
                 "affectedLocationCount", affectedLocations.size(),
                 "status", "ARCHIVED"
         );
