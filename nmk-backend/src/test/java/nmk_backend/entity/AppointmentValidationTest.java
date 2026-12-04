@@ -47,6 +47,14 @@ class AppointmentValidationTest {
     }
 
     @Test
+    void rejectsPhoneNumbersThatDoNotMatchTheCustomerForm() {
+        Appointment appointment = validAppointment();
+        appointment.setPhone("+91 9876543210");
+
+        assertFalse(validator.validate(appointment).isEmpty());
+    }
+
+    @Test
     void acceptsValidBookingFields() {
         assertTrue(validator.validate(validAppointment()).isEmpty());
     }
