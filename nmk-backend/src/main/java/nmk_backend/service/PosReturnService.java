@@ -33,6 +33,7 @@ public class PosReturnService {
     private final PosShiftService shiftService;
     private final ObjectMapper objectMapper;
     private final AdminLocationAccessService locationAccessService;
+    private final PosExchangeCreditSettlementRepository exchangeCreditRepository;
 
     public PosReturnService(
             InventoryLocationRepository locationRepository,
@@ -45,7 +46,22 @@ public class PosReturnService {
             ObjectMapper objectMapper
     ) {
         this(locationRepository, saleRepository, returnRepository, returnItemRepository,
-                adminRepository, inventoryService, shiftService, objectMapper, null);
+                adminRepository, inventoryService, shiftService, objectMapper, null, null);
+    }
+
+    public PosReturnService(
+            InventoryLocationRepository locationRepository,
+            PosSaleRepository saleRepository,
+            PosReturnRepository returnRepository,
+            PosReturnItemRepository returnItemRepository,
+            AdminRepository adminRepository,
+            InventoryService inventoryService,
+            PosShiftService shiftService,
+            ObjectMapper objectMapper,
+            AdminLocationAccessService locationAccessService
+    ) {
+        this(locationRepository, saleRepository, returnRepository, returnItemRepository,
+                adminRepository, inventoryService, shiftService, objectMapper, locationAccessService, null);
     }
 
     @Autowired
@@ -58,7 +74,8 @@ public class PosReturnService {
             InventoryService inventoryService,
             PosShiftService shiftService,
             ObjectMapper objectMapper,
-            AdminLocationAccessService locationAccessService
+            AdminLocationAccessService locationAccessService,
+            PosExchangeCreditSettlementRepository exchangeCreditRepository
     ) {
         this.locationRepository = locationRepository;
         this.saleRepository = saleRepository;
@@ -69,6 +86,7 @@ public class PosReturnService {
         this.shiftService = shiftService;
         this.objectMapper = objectMapper;
         this.locationAccessService = locationAccessService;
+        this.exchangeCreditRepository = exchangeCreditRepository;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -254,6 +272,11 @@ public class PosReturnService {
         BigDecimal previouslyPaidOut = Optional.ofNullable(
                 returnRepository.sumRecordedRefundPaymentsBySaleId(sale.getId())
         ).orElse(ZERO);
+        if (exchangeCreditRepository != null) {
+            previouslyPaidOut = previouslyPaidOut.add(Optional.ofNullable(
+                    exchangeCreditRepository.sumAppliedCreditByOriginalSaleId(sale.getId())
+            ).orElse(ZERO));
+        }
         BigDecimal refundablePaidAmount = PosReturnPricing.refundablePaidAmount(sale, previouslyPaidOut);
         BigDecimal refundDue = refundTotal.min(refundablePaidAmount).setScale(2, RoundingMode.HALF_UP);
 
