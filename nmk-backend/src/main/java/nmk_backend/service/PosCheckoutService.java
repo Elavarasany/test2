@@ -566,11 +566,11 @@ public class PosCheckoutService {
             Object rawEye, String label, boolean hasCylinder, boolean needsAddition
     ) {
         if (!(rawEye instanceof Map<?, ?> eye)
-                || trimToNull(String.valueOf(eye.get("sph"))) == null) {
+                || prescriptionText(eye.get("sph")) == null) {
             throw new IllegalArgumentException("Select SPH for the " + label + " eye.");
         }
         if (hasCylinder) {
-            if (trimToNull(String.valueOf(eye.get("cyl"))) == null) {
+            if (prescriptionText(eye.get("cyl")) == null) {
                 throw new IllegalArgumentException("Select CYL for the " + label + " eye.");
             }
             validateAxis(eye.get("axis"), label);
