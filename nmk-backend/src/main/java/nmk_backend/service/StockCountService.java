@@ -84,6 +84,20 @@ public class StockCountService {
             throw new InventoryConflictException("An active stock count already exists for this location");
         }
 
+        // A physical count freezes every inventory movement, including payment
+        // conversion and reservation release. Do not begin while an online order
+        // still owns reserved units: a payment could be captured during the count
+        // but its stock transition would be rejected by the freeze.
+        List<InventoryBalance> locationBalances = balanceRepository.findByLocationId(location.getId());
+        long reservedUnits = locationBalances.stream()
+                .mapToLong(balance -> balance.getReservedQuantity() == null ? 0 : balance.getReservedQuantity())
+                .sum();
+        if (reservedUnits > 0) {
+            throw new InventoryConflictException(
+                    "Cannot start a physical stock count while " + reservedUnits
+                            + " unit(s) are reserved by online orders. Resolve pending payments or reservations first.");
+        }
+
         // Enumerate variants only after acquiring the location lock. This keeps
         // the count's variant snapshot aligned with the inventory freeze boundary.
         List<ProductVariant> variantsToCount = variantRepository.findAll().stream()
@@ -106,9 +120,7 @@ public class StockCountService {
         sessionRepository.saveAndFlush(session);
 
         Map<Long, InventoryBalance> balances = new HashMap<>();
-        balanceRepository.findByLocationId(location.getId()).forEach(
-                balance -> balances.put(balance.getVariant().getId(), balance)
-        );
+        locationBalances.forEach(balance -> balances.put(balance.getVariant().getId(), balance));
 
         for (ProductVariant variant : variantsToCount) {
             InventoryBalance balance = balances.get(variant.getId());
