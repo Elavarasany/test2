@@ -7,6 +7,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 public interface PosExchangeCreditSettlementRepository extends JpaRepository<PosExchangeCreditSettlement, Long> {
     boolean existsByExchangeId(Long exchangeId);
+
+    @Query("select coalesce(sum(c.amount), 0) from PosExchangeCreditSettlement c where c.exchange.originalSale.id = :saleId")
+    BigDecimal sumAppliedCreditByOriginalSaleId(@Param("saleId") Long saleId);
  @Query("""
   select coalesce(sum(c.amount), 0) from PosExchangeCreditSettlement c
   where c.exchange.originalSale.locationId = :locationId
