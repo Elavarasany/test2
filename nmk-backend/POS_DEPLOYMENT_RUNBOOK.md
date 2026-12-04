@@ -206,8 +206,11 @@ The upload endpoint has a dedicated rate limit and a 6 MB multipart transport ce
 
 The original POS sales-table constraint from manual migration 005 predates customer wallet redemption. The wallet schema (V32) adds `wallet_amount_redeemed`, and checkout calculates `grand_total = subtotal - discount_amount - wallet_amount_redeemed`. A database retaining the original `chk_pos_sales_amounts` expression will reject a sale that redeems wallet credit.
 
-- Confirm V32 is applied and `pos_sales.wallet_amount_redeemed` exists before proceeding.
-- Apply manual migration `037-align-pos-sale-wallet-redemption-total-check.sql` after V32. It replaces the original check constraint so redeemed wallet value is included in the net sale total and cannot exceed the discounted subtotal.
-- The matching Flyway migration is `V34__align_pos_sale_wallet_redemption_total_check.sql`; Flyway remains disabled in the current deployment configuration, so do not assume it runs automatically.
-- Rehearse on a disposable MySQL 8.4 clone, verify a wallet-funded sale commits with the expected grand total, verify a redemption above the discounted subtotal is rejected, and record the script checksum and execution evidence.
-- Do not run this migration against the client database without explicit approval, a verified backup and a reviewed schema precondition.
+Production has Flyway disabled. Do not assume versioned scripts under `db/migration` run automatically:
+- If the POS balance-due column is missing, inspect the schema and apply `V31__add_pos_sale_balance_due.sql` first.
+- If the wallet tables or wallet columns are missing, inspect the schema and apply `V32__add_customer_wallet.sql` after V31. V32 expects `pos_sales.balance_due` to exist.
+- Confirm `pos_sales.wallet_amount_redeemed` exists before applying manual migration `037-align-pos-sale-wallet-redemption-total-check.sql`. It replaces the original check constraint so redeemed wallet value is included in the net sale total and cannot exceed the discounted subtotal.
+- The matching Flyway migration is `V34__align_pos_sale_wallet_redemption_total_check.sql`; Flyway remains disabled in the production profile, so use the reviewed manual script for production.
+- If WhatsApp bill delivery is enabled, separately verify and apply `V33__add_whatsapp_bill_outbox.sql` before enabling the worker.
+- Rehearse the exact missing migrations in dependency order on a disposable MySQL 8.4 clone. Verify a wallet-funded sale commits with the expected grand total, verify a redemption above the discounted subtotal is rejected, and record each script checksum and execution evidence.
+- Do not run these migrations against the client database without explicit approval, a verified backup and a reviewed schema precondition.
