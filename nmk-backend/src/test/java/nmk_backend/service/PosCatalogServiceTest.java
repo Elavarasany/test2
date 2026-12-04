@@ -94,4 +94,37 @@ class PosCatalogServiceTest {
         assertThrows(InvalidInventoryOperationException.class, () -> service.getCatalog(1L));
         verifyNoInteractions(balanceRepository, productRepository, variantRepository);
     }
+
+    @Test
+    void catalogNeverIncludesArchivedProductsEvenIfActiveFlagIsInconsistent() {
+        InventoryLocation location = new InventoryLocation();
+        location.setId(1L);
+        location.setCode("AVP-01");
+        location.setName("Main Store");
+        location.setActive(true);
+
+        Product archived = new Product();
+        archived.setId(11L);
+        archived.setName("Archived Ray-Ban");
+        archived.setPrice(new BigDecimal("100.00"));
+        archived.setActive(true);
+        archived.setArchivedAt(java.time.LocalDateTime.now());
+
+        ProductVariant variant = new ProductVariant();
+        variant.setId(21L);
+        variant.setProduct(archived);
+        variant.setSku("ARCHIVED-RB");
+        variant.setVariantName("Standard");
+        variant.setActive(true);
+
+        when(locationRepository.findById(1L)).thenReturn(java.util.Optional.of(location));
+        when(balanceRepository.findByLocationId(1L)).thenReturn(List.of());
+        when(variantRepository.findAll()).thenReturn(List.of(variant));
+        when(productRepository.findAll()).thenReturn(List.of(archived));
+
+        var result = service.getCatalog(1L);
+
+        assertTrue(result.products().isEmpty());
+    }
+
 }
