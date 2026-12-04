@@ -129,7 +129,8 @@ public class PosExchangeService {
   }
   if(discount.compareTo(subtotal)>0) throw new IllegalArgumentException("Discount cannot exceed replacement subtotal");
   BigDecimal replacementValue=subtotal.subtract(discount).setScale(2,RoundingMode.HALF_UP);
-  BigDecimal previouslyPaidOut=Optional.ofNullable(returns.sumRecordedRefundPaymentsBySaleId(saleId)).orElse(ZERO);
+  BigDecimal previouslyPaidOut=Optional.ofNullable(returns.sumRecordedRefundPaymentsBySaleId(saleId)).orElse(ZERO)
+   .add(Optional.ofNullable(credits.sumAppliedCreditByOriginalSaleId(saleId)).orElse(ZERO));
   BigDecimal refundablePaidAmount=PosReturnPricing.refundablePaidAmount(original,previouslyPaidOut);
   PosExchangeSettlement.Result settlement=PosExchangeSettlement.calculate(returned,replacementValue,refundablePaidAmount);
   attachCollection(req.collectionPayments(),replacement,settlement.amountCollected());
