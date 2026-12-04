@@ -168,9 +168,11 @@ public class OrderService {
                                     )
                             );
 
-                    if (!product.isActive() || product.getArchivedAt() != null) {
+                    if (!product.isActive()
+                            || product.getArchivedAt() != null
+                            || !Boolean.TRUE.equals(product.getWebsiteVisible())) {
                         throw new IllegalArgumentException(
-                                product.getName() + " is unavailable."
+                                product.getName() + " is unavailable on the website."
                         );
                     }
 
