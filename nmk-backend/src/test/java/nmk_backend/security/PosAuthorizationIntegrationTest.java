@@ -723,6 +723,24 @@ class PosAuthorizationIntegrationTest {
 
 
     @Test
+    void cashierCanReachCustomerWalletLookupValidation() throws Exception {
+        String cashierToken = tokenForRole("CASHIER");
+        mockMvc.perform(get("/api/admin/pos/customers/wallet?phone=123")
+                        .header("Authorization", "Bearer " + cashierToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").exists());
+    }
+
+    @Test
+    void managerCanReachCustomerWalletLookupValidation() throws Exception {
+        String managerToken = tokenForRole("MANAGER");
+        mockMvc.perform(get("/api/admin/pos/customers/wallet?phone=123")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").exists());
+    }
+
+    @Test
     void cashierOnlineOrderHistoryIsRestrictedToAssignedLocations() throws Exception {
         InventoryLocation otherLocation = new InventoryLocation();
         otherLocation.setCode("POS-AUTH-OTHER-" + java.util.UUID.randomUUID().toString().substring(0, 8));
