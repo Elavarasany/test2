@@ -104,6 +104,138 @@ class CustomerOrderVariantMySqlIntegrationTest {
     }
 
     @Test
+    void poweredEyeglassesCheckoutRequiresPrescriptionConsent() {
+        InventoryLocation location = new InventoryLocation();
+        location.setCode("MYSQL-ORDER-TEST");
+        location.setName("MySQL Order Integration Test");
+        location.setActive(true);
+        entityManager.persist(location);
+        entityManager.flush();
+
+        Product product = new Product();
+        product.setName("Prescription Eyeglasses");
+        product.setCategory("Eyeglasses");
+        product.setPrice(new BigDecimal("999.00"));
+        product.setStockQuantity(0);
+        product.setActive(true);
+        entityManager.persist(product);
+        entityManager.flush();
+
+        ProductVariant variant = new ProductVariant();
+        variant.setProduct(product);
+        variant.setSku("MYSQL-PRESCRIPTION-REQUIRED-001");
+        variant.setVariantName("Black");
+        variant.setAttributes(Map.of("color", "Black"));
+        variant.setActive(true);
+        entityManager.persist(variant);
+        entityManager.flush();
+
+        inventoryService.receiveStock(
+                location.getId(), variant.getId(), 3,
+                "TEST-RECEIPT-PRESCRIPTION-REQUIRED-001", null,
+                "Integration test stock receipt"
+        );
+
+        OrderItemRequest item = new OrderItemRequest();
+        item.setProductId(product.getId());
+        item.setVariantId(variant.getId());
+        item.setQuantity(1);
+        item.setPrescriptionType("Single Vision");
+        item.setLensType("ClearGuard");
+        item.setPrescription(Map.of("mode", "manual", "consent", false));
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setCustomerName("Integration Test Customer");
+        request.setPhone("9000000000");
+        request.setAddress("Test Address");
+        request.setCity("Avalurpet");
+        request.setState("Tamil Nadu");
+        request.setPincode("604201");
+        request.setItems(List.of(item));
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> orderService.createPendingOrder(request)
+        );
+        assertTrue(error.getMessage().contains("confirm that the prescription"));
+
+        InventoryBalance balance = balanceRepository
+                .findByLocationIdAndVariantId(location.getId(), variant.getId())
+                .orElseThrow();
+        assertEquals(3, balance.getAvailableQuantity());
+        assertEquals(0, balance.getReservedQuantity());
+    }
+
+    @Test
+    void contactLensCheckoutRequiresQuantityToMatchSelectedBoxes() {
+        InventoryLocation location = new InventoryLocation();
+        location.setCode("MYSQL-ORDER-TEST");
+        location.setName("MySQL Order Integration Test");
+        location.setActive(true);
+        entityManager.persist(location);
+        entityManager.flush();
+
+        Product product = new Product();
+        product.setName("Daily Contact Lenses");
+        product.setCategory("Contact Lenses");
+        product.setPrice(new BigDecimal("500.00"));
+        product.setStockQuantity(0);
+        product.setActive(true);
+        entityManager.persist(product);
+        entityManager.flush();
+
+        ProductVariant variant = new ProductVariant();
+        variant.setProduct(product);
+        variant.setSku("MYSQL-CONTACT-BOXES-001");
+        variant.setVariantName("Standard");
+        variant.setAttributes(Map.of("power", "standard"));
+        variant.setActive(true);
+        entityManager.persist(variant);
+        entityManager.flush();
+
+        inventoryService.receiveStock(
+                location.getId(), variant.getId(), 5,
+                "TEST-RECEIPT-CONTACT-BOXES-001", null,
+                "Integration test stock receipt"
+        );
+
+        Map<String, Object> rightEye = Map.of(
+                "sph", "-1.00", "cyl", "", "axis", "", "boxes", 2
+        );
+        Map<String, Object> prescription = new java.util.HashMap<>();
+        prescription.put("right", rightEye);
+        prescription.put("left", null);
+
+        OrderItemRequest item = new OrderItemRequest();
+        item.setProductId(product.getId());
+        item.setVariantId(variant.getId());
+        item.setQuantity(1);
+        item.setLensKind("contact");
+        item.setPrescription(prescription);
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setCustomerName("Integration Test Customer");
+        request.setPhone("9000000000");
+        request.setAddress("Test Address");
+        request.setCity("Avalurpet");
+        request.setState("Tamil Nadu");
+        request.setPincode("604201");
+        request.setItems(List.of(item));
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> orderService.createPendingOrder(request)
+        );
+        assertTrue(error.getMessage().contains("quantity must match"));
+
+        InventoryBalance balance = balanceRepository
+                .findByLocationIdAndVariantId(location.getId(), variant.getId())
+                .orElseThrow();
+        assertEquals(5, balance.getAvailableQuantity());
+        assertEquals(0, balance.getReservedQuantity());
+    }
+
+    @Test
     void customerCheckoutReservesStockForSelectedVariant() {
 
         // Create an isolated checkout inventory location.
