@@ -337,6 +337,8 @@ class InventoryMySqlConcurrencyTest {
         balance.setReservedQuantity(0);
         balance.setReorderLevel(0);
         balanceRepository.saveAndFlush(balance);
+        final Long sharedLocationId = location.getId();
+        final Long sharedVariantId = variant.getId();
 
         var register = posShiftService.createRegister(
                 new PosRegisterCreateRequest(location.getId(), "REG-" + suffix, "Shared stock test register")
@@ -403,14 +405,14 @@ class InventoryMySqlConcurrencyTest {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         transaction.execute(status -> {
             InventoryBalance finalBalance = balanceRepository
-                    .findByLocationIdAndVariantId(location.getId(), variant.getId())
+                    .findByLocationIdAndVariantId(sharedLocationId, sharedVariantId)
                     .orElseThrow();
             assertTrue(
                     (finalBalance.getOnHandQuantity() == 1 && finalBalance.getReservedQuantity() == 1)
                             || (finalBalance.getOnHandQuantity() == 0 && finalBalance.getReservedQuantity() == 0)
             );
             assertEquals(1, movementRepository
-                    .findByLocationIdAndVariantIdOrderByCreatedAtDesc(location.getId(), variant.getId()).size(),
+                    .findByLocationIdAndVariantIdOrderByCreatedAtDesc(sharedLocationId, sharedVariantId).size(),
                     "Only the winning checkout may write a stock movement");
 
             long onlineOrders = orderRepository.findAll().stream()
