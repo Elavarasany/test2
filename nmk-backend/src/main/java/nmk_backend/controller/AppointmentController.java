@@ -16,6 +16,7 @@ import nmk_backend.dto.AppointmentStatusRequest;
 import nmk_backend.repository.AppointmentRepository;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
@@ -39,6 +40,7 @@ public class AppointmentController {
     private final Clock clock;
     private final JdbcTemplate jdbcTemplate;
 
+    @Autowired
     public AppointmentController(
             AppointmentRepository appointmentRepository,
             AdminActionAuthorizationService authorizationService,
