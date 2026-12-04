@@ -981,4 +981,23 @@ class InventoryServiceTest {
         verifyNoInteractions(movementRepository);
     }
 
+
+    @Test
+    void archivedProductCannotReceiveNewReservationsEvenIfActiveFlagIsInconsistent() {
+        product.setArchivedAt(java.time.LocalDateTime.now());
+        stubLocation();
+        stubActiveProductAndVariant();
+        stubNewMovement();
+
+        assertThrows(
+                InvalidInventoryOperationException.class,
+                () -> inventoryService.reserveStock(
+                        1L, 2L, 1, "ARCHIVED-RESERVE-001", null, "Archived product"
+                )
+        );
+
+        verify(balanceRepository, never()).saveAndFlush(any());
+        verify(movementRepository, never()).saveAndFlush(any());
+    }
+
 }
