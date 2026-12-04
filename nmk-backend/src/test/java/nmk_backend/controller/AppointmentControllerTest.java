@@ -42,6 +42,17 @@ class AppointmentControllerTest {
     }
 
     @Test
+    void rejectsAppointmentTimeThatHasAlreadyPassedToday() {
+        Appointment appointment = validAppointment();
+        appointment.setAppointmentTime(LocalTime.now(ZoneId.of("Asia/Kolkata")).minusMinutes(2));
+
+        var response = controller.bookAppointment(appointment);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        verifyNoInteractions(repository, jdbcTemplate);
+    }
+
+    @Test
     void acceptsAppointmentOnShopLocalToday() {
         Appointment appointment = validAppointment();
         appointment.setAppointmentDate(LocalDate.now(ZoneId.of("Asia/Kolkata")));
