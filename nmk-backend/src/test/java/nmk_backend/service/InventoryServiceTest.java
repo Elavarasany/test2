@@ -367,6 +367,25 @@ class InventoryServiceTest {
     }
 
     @Test
+    void lowStockAlertsRejectUnknownLocation() {
+        when(locationRepository.findById(999L)).thenReturn(Optional.empty());
+
+        assertThrows(InventoryNotFoundException.class,
+                () -> inventoryService.getLowStockBalances(999L));
+        verifyNoInteractions(balanceRepository);
+    }
+
+    @Test
+    void lowStockAlertsRejectInactiveLocation() {
+        location.setActive(false);
+        when(locationRepository.findById(1L)).thenReturn(Optional.of(location));
+
+        assertThrows(InvalidInventoryOperationException.class,
+                () -> inventoryService.getLowStockBalances(1L));
+        verifyNoInteractions(balanceRepository);
+    }
+
+    @Test
     void stockCountFreezeBlocksNewInventoryMovements() {
         stubLocation();
         location.setStockCountLocked(true);
