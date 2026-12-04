@@ -17,7 +17,9 @@ public class WebsiteImageController {
             "HERO", "LOGO", "STORE",
             "CATEGORY_EYEGLASSES",
             "CATEGORY_SUNGLASSES",
+            "CATEGORY_POWER_SUNGLASSES",
             "CATEGORY_CONTACT_LENSES",
+            "CATEGORY_ACCESSORIES",
             "CATEGORY_COMPUTER_GLASSES"
     );
 
