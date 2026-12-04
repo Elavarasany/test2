@@ -34,6 +34,7 @@ public interface InventoryBalanceRepository
             @Param("variantId") Long variantId
     );
 
+    @EntityGraph(attributePaths = {"variant", "variant.product"})
     List<InventoryBalance> findByLocationId(Long locationId);
 
     @EntityGraph(attributePaths = {"variant", "variant.product"})
