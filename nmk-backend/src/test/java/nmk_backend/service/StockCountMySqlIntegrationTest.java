@@ -163,13 +163,19 @@ class StockCountMySqlIntegrationTest {
                 "MYSQL-COUNT-RB-RECEIVE-A-" + suffix, null, "Rollback fixture first stock");
         inventory.receiveStock(location.getId(), secondVariant.getId(), 2,
                 "MYSQL-COUNT-RB-RECEIVE-B-" + suffix, null, "Rollback fixture second stock");
-        inventory.reserveStock(location.getId(), secondVariant.getId(), 1,
-                "MYSQL-COUNT-RB-RESERVE-" + suffix, null, "Reservation must not be counted away");
-
         var started = stockCounts.start(
                 new StockCountStartRequest(location.getId(), "Verify multi-line count rollback"),
                 counter
         );
+        // Normal reservation creation is blocked by the count freeze. Simulate
+        // an out-of-band reserved balance here to verify post-time invariants
+        // and transaction rollback still protect the ledger if data is corrupted.
+        InventoryBalance secondBalanceDuringCount = balances.findByLocationIdAndVariantId(
+                location.getId(), secondVariant.getId()
+        ).orElseThrow();
+        secondBalanceDuringCount.setReservedQuantity(1);
+        balances.saveAndFlush(secondBalanceDuringCount);
+
         for (var line : started.lines()) {
             int physicalQuantity = line.variantId().equals(firstVariant.getId())
                     ? 3
