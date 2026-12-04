@@ -87,6 +87,44 @@ class OrderMySqlConcurrencyTest {
         assertFalse(saved.isStockReserved());
     }
 
+    @Test
+    void orderHistoryFiltersSearchStatusAndInclusiveDateRangeInDatabase() {
+        String unique = "OrderFilter-" + UUID.randomUUID();
+        Order inRange = new Order();
+        inRange.setCustomerName(unique);
+        inRange.setPhone("+91 98765-43210");
+        inRange.setTotalAmount(new BigDecimal("100.00"));
+        inRange.setPaymentStatus("PAID");
+        inRange.setOrderStatus("CONFIRMED");
+        inRange.setOrderDate(java.time.LocalDateTime.of(2026, 12, 4, 10, 30));
+        orderRepository.saveAndFlush(inRange);
+
+        Order outsideRange = new Order();
+        outsideRange.setCustomerName(unique);
+        outsideRange.setPhone("+91 98765-43210");
+        outsideRange.setTotalAmount(new BigDecimal("200.00"));
+        outsideRange.setPaymentStatus("PAID");
+        outsideRange.setOrderStatus("DELIVERED");
+        outsideRange.setOrderDate(java.time.LocalDateTime.of(2026, 12, 5, 0, 0));
+        orderRepository.saveAndFlush(outsideRange);
+
+        var byNameAndStatus = orderRepository.findFilteredOrderIds(
+                unique, "CONFIRMED",
+                java.time.LocalDateTime.of(2026, 12, 4, 0, 0),
+                java.time.LocalDateTime.of(2026, 12, 5, 0, 0),
+                org.springframework.data.domain.PageRequest.of(0, 10)
+        );
+        assertEquals(List.of(inRange.getId()), byNameAndStatus.getContent());
+        assertEquals(1, byNameAndStatus.getTotalElements());
+
+        var byFormattedPhone = orderRepository.findFilteredOrderIds(
+                "98765-43210", null, null, null,
+                org.springframework.data.domain.PageRequest.of(0, 10)
+        );
+        assertTrue(byFormattedPhone.getContent().contains(inRange.getId()));
+        assertTrue(byFormattedPhone.getContent().contains(outsideRange.getId()));
+    }
+
     private boolean confirmOrConflict(
             String razorpayOrderId,
             String paymentId
