@@ -10,6 +10,7 @@ import nmk_backend.repository.AppointmentRepository;
 import nmk_backend.service.AdminActionAuthorizationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -22,10 +23,11 @@ import static org.mockito.Mockito.*;
 class AppointmentControllerTest {
 
     private final AppointmentRepository repository = mock(AppointmentRepository.class);
+    private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
     private final AdminActionAuthorizationService authorizationService =
             mock(AdminActionAuthorizationService.class);
     private final AppointmentController controller =
-            new AppointmentController(repository, authorizationService, "Asia/Kolkata");
+            new AppointmentController(repository, authorizationService, jdbcTemplate, "Asia/Kolkata");
 
     @Test
     void rejectsAppointmentDateBeforeShopLocalToday() {
@@ -43,6 +45,8 @@ class AppointmentControllerTest {
     void acceptsAppointmentOnShopLocalToday() {
         Appointment appointment = validAppointment();
         appointment.setAppointmentDate(LocalDate.now(ZoneId.of("Asia/Kolkata")));
+        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);
+        when(repository.existsByAppointmentDateAndAppointmentTimeAndStatusIn(any(), any(), anyList())).thenReturn(false);
         when(repository.save(any(Appointment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -51,6 +55,19 @@ class AppointmentControllerTest {
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertEquals("PENDING", ((AppointmentResponse) response.getBody()).status());
         verify(repository).save(appointment);
+    }
+
+    @Test
+    void rejectsAlreadyBookedSlotWithConflict() {
+        Appointment appointment = validAppointment();
+        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);
+        when(repository.existsByAppointmentDateAndAppointmentTimeAndStatusIn(
+                any(), any(), anyList())).thenReturn(true);
+
+        var response = controller.bookAppointment(appointment);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        verify(repository, never()).save(any());
     }
 
     @Test
