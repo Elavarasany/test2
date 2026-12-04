@@ -1,5 +1,12 @@
 package nmk_backend.service;
 
+import nmk_backend.dto.CreateOrderRequest;
+import nmk_backend.dto.OrderItemRequest;
+import nmk_backend.dto.PosCheckoutRequest;
+import nmk_backend.dto.PosPaymentRequest;
+import nmk_backend.dto.PosRegisterCreateRequest;
+import nmk_backend.dto.PosShiftOpenRequest;
+import nmk_backend.dto.PosSaleItemRequest;
 import nmk_backend.entity.*;
 import nmk_backend.exception.InsufficientStockException;
 import nmk_backend.exception.InventoryConflictException;
@@ -9,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -21,10 +29,29 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @ActiveProfiles("mysql-test")
+@TestPropertySource(properties = "inventory.checkout.location-code=SHARED-CHANNEL-CONCURRENCY")
 class InventoryMySqlConcurrencyTest {
 
     @Autowired
     private InventoryService inventoryService;
+
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
+    private PosCheckoutService posCheckoutService;
+
+    @Autowired
+    private PosShiftService posShiftService;
+
+    @Autowired
+    private AdminRepository adminRepository;
+
+    @Autowired
+    private PosSaleRepository posSaleRepository;
+
+    @Autowired
+    private OrderRepository orderRepository;
 
     @Autowired
     private ProductRepository productRepository;
@@ -268,6 +295,132 @@ class InventoryMySqlConcurrencyTest {
         } catch (InsufficientStockException exception) {
             return false;
         }
+    }
+
+    @Test
+    void actualOnlineCheckoutAndPosCheckoutCannotSellTheSameLastUnit() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String cashierUsername = "shared-stock-" + suffix;
+
+        InventoryLocation location = new InventoryLocation();
+        location.setCode("SHARED-CHANNEL-CONCURRENCY");
+        location.setName("Shared Channel Concurrency Test");
+        location.setActive(true);
+        location = locationRepository.saveAndFlush(location);
+
+        Admin cashier = new Admin();
+        cashier.setUsername(cashierUsername);
+        cashier.setPassword("mysql-test-only-password");
+        cashier.setAssignedLocations(java.util.Set.of(location));
+        adminRepository.saveAndFlush(cashier);
+
+        Product product = new Product();
+        product.setName("Shared channel race " + suffix);
+        product.setCategory("Sunglasses");
+        product.setPrice(new BigDecimal("999.00"));
+        product.setStockQuantity(0);
+        product.setActive(true);
+        product = productRepository.saveAndFlush(product);
+
+        ProductVariant variant = new ProductVariant();
+        variant.setProduct(product);
+        variant.setSku("SHARED-" + suffix);
+        variant.setVariantName("One available unit");
+        variant.setAttributes(java.util.Map.of("color", "Black"));
+        variant.setActive(true);
+        variant = variantRepository.saveAndFlush(variant);
+
+        InventoryBalance balance = new InventoryBalance();
+        balance.setLocation(location);
+        balance.setVariant(variant);
+        balance.setOnHandQuantity(1);
+        balance.setReservedQuantity(0);
+        balance.setReorderLevel(0);
+        balanceRepository.saveAndFlush(balance);
+
+        var register = posShiftService.createRegister(
+                new PosRegisterCreateRequest(location.getId(), "REG-" + suffix, "Shared stock test register")
+        );
+        Long shiftId = posShiftService.openShift(
+                new PosShiftOpenRequest(register.id(), new BigDecimal("100.00"), "SHIFT-" + suffix),
+                cashierUsername
+        ).id();
+
+        CreateOrderRequest onlineRequest = new CreateOrderRequest();
+        onlineRequest.setCustomerName("Shared Online " + suffix);
+        onlineRequest.setPhone("9876543210");
+        onlineRequest.setAddress("1 Test Road");
+        onlineRequest.setCity("Chennai");
+        onlineRequest.setState("Tamil Nadu");
+        onlineRequest.setPincode("600001");
+        OrderItemRequest onlineItem = new OrderItemRequest();
+        onlineItem.setProductId(product.getId());
+        onlineItem.setVariantId(variant.getId());
+        onlineItem.setQuantity(1);
+        onlineRequest.setItems(List.of(onlineItem));
+
+        String posKey = "POS-SHARED-" + suffix;
+        PosCheckoutRequest posRequest = new PosCheckoutRequest();
+        posRequest.setLocationId(location.getId());
+        posRequest.setShiftId(shiftId);
+        posRequest.setIdempotencyKey(posKey);
+        posRequest.setDiscountAmount(new BigDecimal("0.00"));
+        PosSaleItemRequest posItem = new PosSaleItemRequest();
+        posItem.setProductId(product.getId());
+        posItem.setVariantId(variant.getId());
+        posItem.setQuantity(1);
+        posRequest.setItems(List.of(posItem));
+        PosPaymentRequest payment = new PosPaymentRequest();
+        payment.setPaymentMethod("CASH");
+        payment.setAmount(new BigDecimal("999.00"));
+        payment.setTenderedAmount(new BigDecimal("999.00"));
+        posRequest.setPayments(List.of(payment));
+
+        List<Boolean> outcomes = runConcurrently(
+                () -> {
+                    try {
+                        orderService.createPendingOrder(onlineRequest);
+                        return true;
+                    } catch (InsufficientStockException rejected) {
+                        return false;
+                    }
+                },
+                () -> {
+                    try {
+                        posCheckoutService.checkout(posRequest, cashierUsername, "CASHIER");
+                        return true;
+                    } catch (InsufficientStockException rejected) {
+                        return false;
+                    }
+                }
+        );
+
+        assertEquals(1, outcomes.stream().filter(Boolean::booleanValue).count(),
+                "Exactly one real checkout channel must claim the only available unit");
+        assertEquals(1, outcomes.stream().filter(result -> !result).count(),
+                "The losing channel must be rejected for insufficient stock");
+
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.execute(status -> {
+            InventoryBalance finalBalance = balanceRepository
+                    .findByLocationIdAndVariantId(location.getId(), variant.getId())
+                    .orElseThrow();
+            assertTrue(
+                    (finalBalance.getOnHandQuantity() == 1 && finalBalance.getReservedQuantity() == 1)
+                            || (finalBalance.getOnHandQuantity() == 0 && finalBalance.getReservedQuantity() == 0)
+            );
+            assertEquals(1, movementRepository
+                    .findByLocationIdAndVariantIdOrderByCreatedAtDesc(location.getId(), variant.getId()).size(),
+                    "Only the winning checkout may write a stock movement");
+
+            long onlineOrders = orderRepository.findAll().stream()
+                    .filter(order -> ("Shared Online " + suffix).equals(order.getCustomerName()))
+                    .count();
+            long posSales = posSaleRepository.findByIdempotencyKey(posKey).stream().count();
+            assertEquals(1L, onlineOrders + posSales,
+                    "Exactly one source transaction must commit");
+            return null;
+        });
     }
 
     @Test
