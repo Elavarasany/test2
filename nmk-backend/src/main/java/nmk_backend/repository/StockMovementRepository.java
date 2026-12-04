@@ -50,4 +50,11 @@ public interface StockMovementRepository
             String referenceType,
             Long referenceId
     );
+
+    List<StockMovement> findByReferenceTypeAndReferenceIdAndLocationIdAndVariantIdOrderByIdAsc(
+            String referenceType,
+            Long referenceId,
+            Long locationId,
+            Long variantId
+    );
 }
