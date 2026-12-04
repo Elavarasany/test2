@@ -9,6 +9,7 @@ import nmk_backend.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.security.MessageDigest;
@@ -67,6 +68,7 @@ class PosCheckoutServiceTest {
                 locationAccessService,
                 prescriptionStorage
         );
+        ReflectionTestUtils.setField(service, "jdbcTemplate", mock(JdbcTemplate.class));
 
         product = new Product();
         product.setId(10L);
@@ -496,6 +498,44 @@ class PosCheckoutServiceTest {
         var response = service.checkout(validRequest(), "admin", "CASHIER");
         assertEquals("100.00", response.grandTotal().toPlainString());
         verify(saleRepository).saveAndFlush(any(PosSale.class));
+    }
+
+    @Test
+    void allowsFullWalletRedemptionWithoutPersistingZeroPaymentRows() {
+        PosCheckoutRequest request = validRequest();
+        request.setCustomerPhone("9876543210");
+        request.setWalletRedeemAmount(new BigDecimal("100.00"));
+        request.setPayments(List.of());
+
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(BigDecimal.class), any()))
+                .thenReturn(new BigDecimal("100.00"));
+        ReflectionTestUtils.setField(service, "jdbcTemplate", jdbc);
+
+        var response = service.checkout(request, "admin", "CASHIER");
+
+        assertEquals("0.00", response.grandTotal().toPlainString());
+        assertTrue(response.payments().isEmpty());
+        verify(shiftService, never()).recordCashSale(any(), any(), anyString(), anyString(), any());
+        verify(inventoryService).sellStockByAdmin(
+                eq(1L), eq(20L), eq(1), eq("POS:key-1:20"), eq(7L),
+                startsWith("POS sale "), eq("POS_SALE"), eq(123L)
+        );
+    }
+
+    @Test
+    void rejectsEmptyPaymentListWhenWalletDoesNotCoverTheBill() {
+        PosCheckoutRequest request = validRequest();
+        request.setPayments(List.of());
+
+        IllegalArgumentException failure = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.checkout(request, "admin", "CASHIER")
+        );
+
+        assertTrue(failure.getMessage().contains("At least one payment"));
+        verify(saleRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(inventoryService);
     }
 
     @Test
