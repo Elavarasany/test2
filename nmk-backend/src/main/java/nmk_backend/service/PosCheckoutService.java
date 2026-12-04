@@ -195,10 +195,8 @@ public class PosCheckoutService {
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new IllegalArgumentException("At least one sale item is required");
         }
-        if (request.getPayments() == null || request.getPayments().isEmpty()) {
-            throw new IllegalArgumentException("At least one payment is required");
-        }
-        if (request.getPayments().stream().anyMatch(java.util.Objects::isNull)) {
+        if (request.getPayments() != null
+                && request.getPayments().stream().anyMatch(java.util.Objects::isNull)) {
             throw new IllegalArgumentException("Payment rows cannot be null");
         }
         if (request.getItems().size() > 100) {
@@ -680,7 +678,13 @@ public class PosCheckoutService {
         BigDecimal paymentTotal = ZERO;
         Set<String> seenPaymentMethods = new HashSet<>();
 
-        for (PosPaymentRequest paymentRequest : request.getPayments()) {
+        List<PosPaymentRequest> paymentRequests = request.getPayments() == null
+                ? List.of() : request.getPayments();
+        if (paymentRequests.isEmpty() && grandTotal.compareTo(ZERO) > 0) {
+            throw new IllegalArgumentException("At least one payment is required unless the wallet covers the full bill.");
+        }
+
+        for (PosPaymentRequest paymentRequest : paymentRequests) {
             if (paymentRequest == null || paymentRequest.getPaymentMethod() == null) {
                 throw new IllegalArgumentException("Every payment needs a payment method");
             }
@@ -728,6 +732,12 @@ public class PosCheckoutService {
             }
             if (reference != null && reference.length() > 150) {
                 throw new IllegalArgumentException("Payment reference cannot exceed 150 characters");
+            }
+
+            // A fully wallet-funded bill has no cash/card/UPI tender. Accept a zero
+            // placeholder from older clients, but never persist a zero payment row.
+            if (amount.compareTo(ZERO) == 0 && grandTotal.compareTo(ZERO) == 0) {
+                continue;
             }
 
             PosPayment payment = new PosPayment();
@@ -808,7 +818,7 @@ public class PosCheckoutService {
                     ))
                     .toList();
 
-            var payments = request.getPayments().stream()
+            var payments = (request.getPayments() == null ? List.<PosPaymentRequest>of() : request.getPayments()).stream()
                     .map(payment -> new CheckoutFingerprintPayment(
                             payment.getPaymentMethod() == null
                                     ? null
