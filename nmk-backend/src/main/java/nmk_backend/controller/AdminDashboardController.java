@@ -38,7 +38,8 @@ public class AdminDashboardController {
     @GetMapping("/summary")
     public ResponseEntity<?> getSummary(
             @RequestParam(required = false) String startDate,
-            @RequestParam(required = false) String endDate
+            @RequestParam(required = false) String endDate,
+            @RequestParam(defaultValue = "5") int lowStockThreshold
     ) {
         LocalDate start;
         LocalDate end;
@@ -48,6 +49,12 @@ public class AdminDashboardController {
         } catch (RuntimeException invalid) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "Dates must use YYYY-MM-DD format."
+            ));
+        }
+
+        if (lowStockThreshold < 1 || lowStockThreshold > 500) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Low-stock threshold must be between 1 and 500."
             ));
         }
 
@@ -99,14 +106,14 @@ public class AdminDashboardController {
                 JOIN inventory_locations il ON il.id = ib.location_id AND il.active = TRUE
                 JOIN product_variants pv ON pv.id = ib.variant_id
                 JOIN products p ON p.id = pv.product_id AND p.active = TRUE AND p.archived_at IS NULL
-                WHERE ib.reorder_level > 0
-                  AND pv.active = TRUE
-                  AND (ib.on_hand_quantity - ib.reserved_quantity) <= ib.reorder_level
-                """, new MapSqlParameterSource(), Number.class);
+                WHERE pv.active = TRUE
+                  AND (ib.on_hand_quantity - ib.reserved_quantity) <= :lowStockThreshold
+                """, new MapSqlParameterSource("lowStockThreshold", lowStockThreshold), Number.class);
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("totalProducts", number(totalProducts));
         response.put("lowStock", number(lowStockProducts));
+        response.put("lowStockThreshold", lowStockThreshold);
         response.put("totalOrders", number(orderStats.get("totalOrders")));
         response.put("paidOrders", number(orderStats.get("paidOrders")));
         response.put("revenue", decimal(orderStats.get("revenue")));
