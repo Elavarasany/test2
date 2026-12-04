@@ -17,6 +17,8 @@ The POS now has an additive supplier-accounting ledger:
 
 Manual schema migration: 022-create-supplier-ap-and-landed-cost-ledger.sql. It is additive and has not been applied to any client database.
 
+Direct-GRN quantity schema: apply `026-create-direct-goods-receipts.sql`, then `028-correct-direct-grn-quantity-model.sql`, and run `038-reconcile-direct-grn-quantity-constraints.sql` after the normal or partial-repair path. The 038 script reconciles legacy 026 quantity semantics and reapplies the corrected zero-received/missing-quantity constraint; it is covered by MySQL 8.4 migration CI. These scripts are manual deployment operations: take a backup, inspect the target schema/data, and do not assume CI means a client database has been migrated.
+
 ## 2. Implemented landed-cost allocation
 
 A supplier bill with type LANDED_COST must link to a purchase order with accepted goods receipts. The service allocates the bill amount across received receipt lines in proportion to each line's goods value (accepted quantity × purchase-order unit cost). Allocation rounding is deterministic: non-final lines are rounded down to paise and the remaining amount is assigned to the final receipt line in stable receipt-item ID order.
