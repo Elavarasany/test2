@@ -42,6 +42,68 @@ class CustomerOrderVariantMySqlIntegrationTest {
     private InventoryBalanceRepository balanceRepository;
 
     @Test
+    void customerCheckoutRejectsProductHiddenFromWebsiteWithoutReservingStock() {
+        InventoryLocation location = new InventoryLocation();
+        location.setCode("MYSQL-ORDER-TEST");
+        location.setName("MySQL Order Integration Test");
+        location.setActive(true);
+        entityManager.persist(location);
+        entityManager.flush();
+
+        Product product = new Product();
+        product.setName("Hidden Website Frame");
+        product.setCategory("Sunglasses");
+        product.setPrice(new BigDecimal("999.00"));
+        product.setStockQuantity(0);
+        product.setActive(true);
+        product.setWebsiteVisible(false);
+        entityManager.persist(product);
+        entityManager.flush();
+
+        ProductVariant variant = new ProductVariant();
+        variant.setProduct(product);
+        variant.setSku("MYSQL-HIDDEN-WEBSITE-001");
+        variant.setVariantName("Black");
+        variant.setAttributes(Map.of("color", "Black"));
+        variant.setActive(true);
+        entityManager.persist(variant);
+        entityManager.flush();
+
+        inventoryService.receiveStock(
+                location.getId(), variant.getId(), 5,
+                "TEST-RECEIPT-HIDDEN-WEBSITE-001", null,
+                "Integration test stock receipt"
+        );
+
+        OrderItemRequest itemRequest = new OrderItemRequest();
+        itemRequest.setProductId(product.getId());
+        itemRequest.setVariantId(variant.getId());
+        itemRequest.setQuantity(1);
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setCustomerName("Integration Test Customer");
+        request.setEmail("checkout-test@example.com");
+        request.setPhone("9000000000");
+        request.setAddress("Test Address");
+        request.setCity("Avalurpet");
+        request.setState("Tamil Nadu");
+        request.setPincode("604201");
+        request.setItems(List.of(itemRequest));
+
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> orderService.createPendingOrder(request)
+        );
+        assertTrue(error.getMessage().contains("unavailable on the website"));
+
+        InventoryBalance balance = balanceRepository
+                .findByLocationIdAndVariantId(location.getId(), variant.getId())
+                .orElseThrow();
+        assertEquals(5, balance.getAvailableQuantity());
+        assertEquals(0, balance.getReservedQuantity());
+    }
+
+    @Test
     void customerCheckoutReservesStockForSelectedVariant() {
 
         // Create an isolated checkout inventory location.
