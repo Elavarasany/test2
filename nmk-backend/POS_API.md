@@ -94,6 +94,8 @@ Every new checkout must reference the authenticated cashier's OPEN shift at the 
 
 The server calculates prices from product and variant records, validates discounts, wallet balances and payment allocations, locks inventory in a stable order, writes sale/item/payment snapshots, deducts stock and appends stock movements in one transaction. Failed stock deduction rolls back the sale, wallet changes, payments and cash-drawer entries.
 
+For products categorized as `Eyeglasses`, the backend requires an explicit `Frame Only`, `Single Vision`, `Progressive`, or `Bifocal` selection. Non-frame-only items require a manual or verified uploaded prescription; manual details must include the required eye powers and optional CYL/Axis and ADD fields. The cashier confirmation checkbox is sent and retained with the prescription snapshot. For `Contact Lenses`, the backend requires at least one eye with SPH, paired optional CYL/Axis values, a positive box count (maximum six per eye), and a sale quantity equal to the prescribed box total. These rules are enforced by the API, not just the browser.
+
 The checkout service rejects any non-zero sale discount submitted by a CASHIER. ADMIN and MANAGER can apply a discount up to the original subtotal; the backend remains authoritative even if a browser client is modified.
 
 ## 5. POS sales history
