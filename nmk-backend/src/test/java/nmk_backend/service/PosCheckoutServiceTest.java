@@ -562,6 +562,56 @@ class PosCheckoutServiceTest {
     }
 
     @Test
+    void rejectsManualEyeglassPrescriptionMissingSphere() {
+        product.setCategory("Eyeglasses");
+        PosCheckoutRequest request = validRequest();
+        PosSaleItemRequest item = request.getItems().get(0);
+        item.setPrescriptionType("Single Vision");
+        item.setLensKind("eyeglasses");
+        item.setPrescription(Map.of(
+                "mode", "manual",
+                "sameForBothEyes", true,
+                "hasCylinder", false,
+                "needsAddition", false,
+                "confirmedByCashier", true,
+                "right", Map.of(),
+                "left", Map.of()
+        ));
+
+        IllegalArgumentException failure = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.checkout(request, "admin", "CASHIER")
+        );
+
+        assertTrue(failure.getMessage().contains("SPH"));
+        verify(saleRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(inventoryService);
+    }
+
+    @Test
+    void acceptsConfirmedManualEyeglassPrescription() {
+        product.setCategory("Eyeglasses");
+        PosCheckoutRequest request = validRequest();
+        PosSaleItemRequest item = request.getItems().get(0);
+        item.setPrescriptionType("Single Vision");
+        item.setLensKind("eyeglasses");
+        item.setPrescription(Map.of(
+                "mode", "manual",
+                "sameForBothEyes", true,
+                "hasCylinder", false,
+                "needsAddition", false,
+                "confirmedByCashier", true,
+                "right", Map.of("sph", "-1.00"),
+                "left", Map.of("sph", "-1.00")
+        ));
+
+        var response = service.checkout(request, "admin", "CASHIER");
+
+        assertEquals("100.00", response.grandTotal().toPlainString());
+        verify(saleRepository).saveAndFlush(any(PosSale.class));
+    }
+
+    @Test
     void acceptsFrameOnlyEyeglassSaleWithoutPrescription() {
         product.setCategory("Eyeglasses");
         PosCheckoutRequest request = validRequest();
