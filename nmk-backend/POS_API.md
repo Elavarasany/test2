@@ -81,11 +81,18 @@ Example cash sale:
 }
 ```
 
-Supported payment methods are `CASH`, `UPI`, and `CARD`. For split tender, send multiple payment rows, one per method, and ensure their amounts add up exactly to the grand total. Cash rows require `tenderedAmount`; non-cash rows must omit it.
+Supported payment methods are `CASH`, `UPI`, and `CARD`. A checkout can contain at most one row per method and at most three rows. Cash rows require `tenderedAmount`; non-cash rows must omit it. Cash change is `tenderedAmount - amount`; only the allocated cash payment amount is added to the drawer.
 
-Every new checkout must reference the authenticated cashier's OPEN shift at the same location. The client must generate a fresh idempotency key for each new checkout and reuse that same key when retrying the same checkout after a network timeout. Do not reuse a key for a different sale.
+Payment allocations may be less than the net grand total. The unpaid difference is stored as `balance_due` and requires a valid customer mobile number. Payment allocations cannot exceed the grand total. UPI/card transaction references are operator-entered references after payment at the shop terminal or QR; this POS endpoint does not initiate or independently verify provider settlement.
 
-The server calculates prices from product and variant records, validates discounts and payment totals, locks inventory in a stable order, writes sale/item/payment snapshots, deducts stock and appends stock movements in one transaction. Failed stock deduction rolls back the sale and payments.
+Optional wallet fields:
+- `walletRedeemAmount`: wallet value to redeem. A valid customer phone and sufficient locked wallet balance are required.
+- `walletCreditPercent`: percentage of the item subtotal to credit to the customer's wallet. It must be between 0 and 100, requires a valid customer phone, and rewards are credited only when the bill is fully paid.
+- The server calculates `grand_total = subtotal - discount_amount - wallet_amount_redeemed`. Wallet rewards are recorded separately and are not a payment tender.
+
+Every new checkout must reference the authenticated cashier's OPEN shift at the same location. The client must generate a fresh idempotency key for each new checkout and reuse that same key and identical payload when retrying the same checkout after a network timeout or uncertain response. Do not reuse a key for a different sale.
+
+The server calculates prices from product and variant records, validates discounts, wallet balances and payment allocations, locks inventory in a stable order, writes sale/item/payment snapshots, deducts stock and appends stock movements in one transaction. Failed stock deduction rolls back the sale, wallet changes, payments and cash-drawer entries.
 
 The checkout service rejects any non-zero sale discount submitted by a CASHIER. ADMIN and MANAGER can apply a discount up to the original subtotal; the backend remains authoritative even if a browser client is modified.
 
