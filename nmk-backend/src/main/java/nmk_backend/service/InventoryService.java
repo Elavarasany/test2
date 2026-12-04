@@ -196,6 +196,12 @@ public class InventoryService {
         }
         ProductVariant variant = variantRepository.findById(variantId)
                 .orElseThrow(() -> new InventoryNotFoundException("Product variant was not found"));
+        Product parent = variant.getProduct();
+        if (parent == null || !parent.isActive() || parent.getArchivedAt() != null || !variant.isActive()) {
+            throw new InvalidInventoryOperationException(
+                    "Reorder levels can only be changed for active, non-archived product variants"
+            );
+        }
 
         InventoryBalance balance = balanceRepository
                 .findByLocationAndVariantForUpdate(locationId, variantId)
@@ -243,6 +249,10 @@ public class InventoryService {
             throw new InvalidInventoryOperationException("Inventory location is inactive");
         }
         return balanceRepository.findByLocationId(locationId).stream()
+                .filter(balance -> balance.getVariant().isActive())
+                .filter(balance -> balance.getVariant().getProduct() != null)
+                .filter(balance -> balance.getVariant().getProduct().isActive())
+                .filter(balance -> balance.getVariant().getProduct().getArchivedAt() == null)
                 .filter(balance -> balance.getReorderLevel() != null && balance.getReorderLevel() > 0)
                 .filter(balance -> balance.getAvailableQuantity() <= balance.getReorderLevel())
                 .sorted(java.util.Comparator.comparing(
