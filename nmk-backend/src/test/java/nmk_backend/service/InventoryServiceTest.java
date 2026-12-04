@@ -1000,4 +1000,33 @@ class InventoryServiceTest {
         verify(movementRepository, never()).saveAndFlush(any());
     }
 
+
+    @Test
+    void archivingProductPreservesOnHandAndReservedBalances() {
+        when(locationRepository.findAll()).thenReturn(List.of(location));
+        when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
+        when(productRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(product));
+        when(variantRepository.findByProductId(3L)).thenReturn(List.of(variant));
+        when(variantRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(variant));
+        when(balanceRepository.findByVariantId(2L)).thenReturn(List.of(balance));
+        when(balanceRepository.findByLocationAndVariantForUpdate(1L, 2L))
+                .thenReturn(Optional.of(balance));
+
+        var result = inventoryService.removeProductFromInventory(
+                3L, "ARCHIVE-PRODUCT-001", 99L, "Discontinued product"
+        );
+
+        assertFalse(product.isActive());
+        assertNotNull(product.getArchivedAt());
+        assertEquals(10, product.getArchivedStockQuantity());
+        assertEquals(10, balance.getOnHandQuantity());
+        assertEquals(2, balance.getReservedQuantity());
+        assertEquals(10, result.get("archivedOnHandQuantity"));
+        assertEquals(2, result.get("preservedReservedQuantity"));
+        assertEquals(0, result.get("stockMovementsCreated"));
+        verify(productRepository).saveAndFlush(product);
+        verify(balanceRepository, never()).saveAndFlush(any());
+        verify(movementRepository, never()).saveAndFlush(any());
+    }
+
 }
