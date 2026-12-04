@@ -37,7 +37,7 @@ DEALLOCATE PREPARE grn_stmt;
 -- corrected model: expected = old received, actual received = accepted + damaged.
 SET @ddl = IF(
     @legacy_quantity_model = 1,
-    'UPDATE direct_goods_receipt_items SET expected_quantity = received_quantity, received_quantity = accepted_quantity + damaged_quantity, missing_quantity = received_quantity - (accepted_quantity + damaged_quantity)',
+    'UPDATE direct_goods_receipt_items SET expected_quantity = received_quantity, received_quantity = accepted_quantity + damaged_quantity, missing_quantity = expected_quantity - (accepted_quantity + damaged_quantity)',
     'UPDATE direct_goods_receipt_items SET expected_quantity = received_quantity + missing_quantity WHERE expected_quantity = 0'
 );
 PREPARE grn_stmt FROM @ddl;
