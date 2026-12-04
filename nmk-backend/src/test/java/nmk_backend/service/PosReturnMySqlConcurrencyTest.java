@@ -129,6 +129,7 @@ class PosReturnMySqlConcurrencyTest {
         checkout.setLocationId(fixture.locationId());
         checkout.setShiftId(fixture.shiftId());
         checkout.setIdempotencyKey("MYSQL-PARTIAL-RETURN-SALE-" + UUID.randomUUID());
+        checkout.setCustomerPhone("9876543210");
         checkout.setDiscountAmount(new BigDecimal("0.00"));
         PosSaleItemRequest item = new PosSaleItemRequest();
         item.setProductId(fixture.productId());
