@@ -105,6 +105,12 @@ public class ProductService {
     public Product updateProduct(Long id, Product updatedProduct) {
 
         Product existingProduct = getProductById(id);
+        if (existingProduct.getArchivedAt() != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Archived products are read-only. Restore the product before editing it."
+            );
+        }
 
         if (updatedProduct.getVersion() == null ||
                 !Objects.equals(updatedProduct.getVersion(), existingProduct.getVersion())) {
