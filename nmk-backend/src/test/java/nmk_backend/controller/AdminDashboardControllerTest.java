@@ -20,7 +20,7 @@ class AdminDashboardControllerTest {
 
     @Test
     void rejectsMalformedDateWithoutQueryingDatabase() {
-        var response = controller.getSummary("04-12-2026", null);
+        var response = controller.getSummary("04-12-2026", null, 5);
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         verifyNoInteractions(jdbc);
@@ -28,7 +28,16 @@ class AdminDashboardControllerTest {
 
     @Test
     void rejectsReversedDateRangeWithoutQueryingDatabase() {
-        var response = controller.getSummary("2026-12-05", "2026-12-04");
+        var response = controller.getSummary("2026-12-05", "2026-12-04", 5);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        verifyNoInteractions(jdbc);
+    }
+
+
+    @Test
+    void rejectsOutOfRangeLowStockThresholdWithoutQueryingDatabase() {
+        var response = controller.getSummary(null, null, 0);
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         verifyNoInteractions(jdbc);
@@ -44,7 +53,7 @@ class AdminDashboardControllerTest {
                 .thenReturn(84L)
                 .thenReturn(7L);
 
-        var response = controller.getSummary("2026-12-01", "2026-12-04");
+        var response = controller.getSummary("2026-12-01", "2026-12-04", 5);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         Map<?, ?> body = assertInstanceOf(Map.class, response.getBody());
