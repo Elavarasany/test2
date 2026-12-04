@@ -283,6 +283,7 @@ public class OrderService {
             );
 
             if (isEyeglasses) {
+                validateEyeglassPrescription(itemRequest);
 
                 if (prescription == null || prescription.isBlank()) {
                     throw new IllegalArgumentException(
@@ -401,13 +402,18 @@ public class OrderService {
 
                 unitPrice = unitPrice.add(lensPrice);
 
+            } else if ("Contact Lenses".equalsIgnoreCase(product.getCategory())) {
+                validateContactLensPrescription(itemRequest);
             } else if (
                     prescription != null
                             || lens != null
                             || photochromic
+                            || (itemRequest.getLensKind() != null && !itemRequest.getLensKind().isBlank())
+                            || (itemRequest.getPrescription() != null && !itemRequest.getPrescription().isEmpty())
+                            || (itemRequest.getPrescriptionFileName() != null && !itemRequest.getPrescriptionFileName().isBlank())
             ) {
                 throw new IllegalArgumentException(
-                        "Lens customization is only available for Eyeglasses."
+                        "Lens customization is only available for Eyeglasses and Contact Lenses."
                 );
             }
 
@@ -513,6 +519,149 @@ public class OrderService {
         }
 
         return savedOrder;
+    }
+
+    private void validateEyeglassPrescription(OrderItemRequest itemRequest) {
+        String powerType = itemRequest.getPrescriptionType();
+        Map<String, Object> rx = itemRequest.getPrescription();
+
+        if ("Frame Only".equals(powerType)) {
+            if ((itemRequest.getLensType() != null && !itemRequest.getLensType().isBlank())
+                    || Boolean.TRUE.equals(itemRequest.getPhotochromic())
+                    || (rx != null && !rx.isEmpty())
+                    || (itemRequest.getPrescriptionFileName() != null
+                        && !itemRequest.getPrescriptionFileName().isBlank())) {
+                throw new IllegalArgumentException(
+                        "Frame Only orders cannot include lens or prescription details."
+                );
+            }
+            return;
+        }
+
+        if (rx == null || rx.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "A prescription is required for powered eyeglasses."
+            );
+        }
+        if (!Boolean.TRUE.equals(rx.get("consent"))) {
+            throw new IllegalArgumentException(
+                    "Please confirm that the prescription details are correct."
+            );
+        }
+
+        String mode = text(rx.get("mode"));
+        if ("image".equalsIgnoreCase(mode)) {
+            return; // toPrescriptionJson verifies the private uploaded asset.
+        }
+        if (!"manual".equalsIgnoreCase(mode)) {
+            throw new IllegalArgumentException("Choose a valid prescription input method.");
+        }
+
+        boolean hasCylinder = Boolean.TRUE.equals(rx.get("hasCylinder"));
+        boolean needsAddition = "Progressive".equals(powerType) || "Bifocal".equals(powerType);
+        validateManualPrescriptionEye(rx.get("right"), "right", hasCylinder, needsAddition);
+        validateManualPrescriptionEye(rx.get("left"), "left", hasCylinder, needsAddition);
+    }
+
+    private void validateManualPrescriptionEye(
+            Object raw,
+            String eye,
+            boolean hasCylinder,
+            boolean needsAddition
+    ) {
+        if (!(raw instanceof Map<?, ?> row)) {
+            throw new IllegalArgumentException("Enter the prescription for the " + eye + " eye.");
+        }
+        if (!isQuarterStepValue(row.get("sph"), new BigDecimal("-20.00"), new BigDecimal("20.00"))) {
+            throw new IllegalArgumentException("Enter a valid SPH power for the " + eye + " eye.");
+        }
+        if (hasCylinder) {
+            if (!isQuarterStepValue(row.get("cyl"), new BigDecimal("-6.00"), BigDecimal.ZERO)) {
+                throw new IllegalArgumentException("Enter a valid CYL power for the " + eye + " eye.");
+            }
+            validateAxis(row.get("axis"), eye);
+        }
+        if (needsAddition
+                && !isQuarterStepValue(row.get("add"), new BigDecimal("0.75"), new BigDecimal("3.50"))) {
+            throw new IllegalArgumentException("Enter a valid ADD power for the " + eye + " eye.");
+        }
+    }
+
+    private void validateContactLensPrescription(OrderItemRequest itemRequest) {
+        if (!"contact".equalsIgnoreCase(itemRequest.getLensKind())
+                || itemRequest.getPrescriptionType() != null
+                || itemRequest.getLensType() != null
+                || Boolean.TRUE.equals(itemRequest.getPhotochromic())
+                || (itemRequest.getPrescriptionFileName() != null
+                    && !itemRequest.getPrescriptionFileName().isBlank())) {
+            throw new IllegalArgumentException("Contact lenses require contact-lens power details only.");
+        }
+
+        Map<String, Object> rx = itemRequest.getPrescription();
+        if (rx == null || rx.isEmpty()) {
+            throw new IllegalArgumentException("Enter the contact-lens power and box quantity.");
+        }
+
+        int totalBoxes = 0;
+        for (String eye : List.of("right", "left")) {
+            Object raw = rx.get(eye);
+            if (raw == null) continue;
+            if (!(raw instanceof Map<?, ?> row)) {
+                throw new IllegalArgumentException("Contact-lens details for the " + eye + " eye are invalid.");
+            }
+            if (!isQuarterStepValue(row.get("sph"), new BigDecimal("-20.00"), new BigDecimal("20.00"))) {
+                throw new IllegalArgumentException("Select a valid spherical power for the " + eye + " eye.");
+            }
+
+            String cylinder = row.get("cyl") == null ? "" : String.valueOf(row.get("cyl")).trim();
+            String axis = row.get("axis") == null ? "" : String.valueOf(row.get("axis")).trim();
+            if (cylinder.isEmpty() != axis.isEmpty()) {
+                throw new IllegalArgumentException("Select both CYL and Axis, or leave both empty, for the " + eye + " eye.");
+            }
+            if (!cylinder.isEmpty()) {
+                if (!isQuarterStepValue(cylinder, new BigDecimal("-6.00"), BigDecimal.ZERO)) {
+                    throw new IllegalArgumentException("Select a valid CYL power for the " + eye + " eye.");
+                }
+                validateAxis(axis, eye);
+            }
+
+            try {
+                int boxes = new BigDecimal(String.valueOf(row.get("boxes"))).intValueExact();
+                if (boxes < 1) throw new ArithmeticException("Boxes must be positive");
+                totalBoxes = Math.addExact(totalBoxes, boxes);
+            } catch (RuntimeException invalidBoxes) {
+                throw new IllegalArgumentException("Select a valid number of boxes for the " + eye + " eye.");
+            }
+        }
+
+        if (totalBoxes < 1 || totalBoxes != itemRequest.getQuantity()) {
+            throw new IllegalArgumentException(
+                    "Cart quantity must match the total contact-lens boxes selected for both eyes."
+            );
+        }
+    }
+
+    private boolean isQuarterStepValue(Object raw, BigDecimal minimum, BigDecimal maximum) {
+        if (raw == null) return false;
+        try {
+            BigDecimal value = new BigDecimal(String.valueOf(raw).trim());
+            return value.compareTo(minimum) >= 0
+                    && value.compareTo(maximum) <= 0
+                    && value.multiply(BigDecimal.valueOf(4)).stripTrailingZeros().scale() <= 0;
+        } catch (NumberFormatException invalidNumber) {
+            return false;
+        }
+    }
+
+    private void validateAxis(Object raw, String eye) {
+        String axis = raw == null ? "" : String.valueOf(raw).trim();
+        if (!axis.matches("[0-9]{1,3}")) {
+            throw new IllegalArgumentException("Enter an axis between 0 and 180 for the " + eye + " eye.");
+        }
+        int value = Integer.parseInt(axis);
+        if (value < 0 || value > 180) {
+            throw new IllegalArgumentException("Enter an axis between 0 and 180 for the " + eye + " eye.");
+        }
     }
 
     private void validateCartItem(OrderItemRequest itemRequest) {
