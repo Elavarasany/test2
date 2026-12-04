@@ -187,12 +187,15 @@ jobs:
           INSERT INTO direct_goods_receipts(receipt_number,supplier_id,location_id,status,reason,idempotency_key,created_by_username)
           VALUES ('GRN-LEGACY-1',1,1,'DRAFT','Legacy row','legacy-key','ci');
           INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost)
-          VALUES (1,1,3,2,1,2,10.00);
+          VALUES (1,1,5,2,1,2,10.00);
           SQL
 
           repair_sql="nmk-backend/src/main/resources/db/manual/038-reconcile-direct-grn-quantity-constraints.sql"
           mysql -h 127.0.0.1 -uroot -proot nmk_grn_repair_ci < "$repair_sql"
           mysql -h 127.0.0.1 -uroot -proot nmk_grn_repair_ci < "$repair_sql"
+
+          converted_row_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_grn_repair_ci -e "SELECT COUNT(*) FROM direct_goods_receipt_items WHERE expected_quantity=5 AND received_quantity=3 AND accepted_quantity=2 AND damaged_quantity=1 AND missing_quantity=2")
+          test "$converted_row_count" = "1"
 
           mysql -h 127.0.0.1 -uroot -proot nmk_grn_repair_ci <<'SQL'
           INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,expected_quantity,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost)
