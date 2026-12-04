@@ -26,6 +26,9 @@ public interface PosReturnRepository extends JpaRepository<PosReturn, Long> {
     @Query("select coalesce(sum(r.refundTotal), 0) from PosReturn r where r.sale.id = :saleId and r.status = 'COMPLETED'")
     BigDecimal sumRefundTotalBySaleId(@Param("saleId") Long saleId);
 
+    @Query("select coalesce(sum(p.amount), 0) from PosRefundPayment p where p.returnRecord.sale.id = :saleId and p.returnRecord.status = 'COMPLETED'")
+    BigDecimal sumRecordedRefundPaymentsBySaleId(@Param("saleId") Long saleId);
+
     @Query("""
         select r from PosReturn r
         where r.sale.locationId = :locationId
