@@ -778,6 +778,12 @@ public class InventoryService {
                     ));
         }
 
+        if (("RELEASE".equals(movementType) || "CONSUMPTION".equals(movementType))
+                && "ORDER".equalsIgnoreCase(referenceType == null ? "" : referenceType)
+                && referenceId != null) {
+            validateOrderReservationOwnership(locationId, variantId, quantity, referenceId);
+        }
+
         /*
          * New receipts and reservations must use active records.
          *
@@ -901,6 +907,57 @@ public class InventoryService {
         movementRepository.saveAndFlush(movement);
 
         return balance;
+    }
+
+    /**
+     * A location's reserved total is shared by many online orders. A release or
+     * payment conversion must therefore prove that the referenced order owns
+     * enough outstanding reservation for this exact location/variant.
+     */
+    private void validateOrderReservationOwnership(
+            Long locationId,
+            Long variantId,
+            int quantity,
+            Long orderId
+    ) {
+        List<StockMovement> orderMovements =
+                movementRepository.findByReferenceTypeAndReferenceIdAndLocationIdAndVariantIdOrderByIdAsc(
+                        "ORDER", orderId, locationId, variantId
+                );
+
+        int outstandingReservation = 0;
+        try {
+            for (StockMovement movement : orderMovements) {
+                int delta = movement.getReservedDelta() == null ? 0 : movement.getReservedDelta();
+                String type = movement.getMovementType();
+                if ("RESERVATION".equals(type)) {
+                    if (delta <= 0) {
+                        throw new InventoryConflictException(
+                                "Order reservation history is invalid; manual reconciliation is required"
+                        );
+                    }
+                    outstandingReservation = Math.addExact(outstandingReservation, delta);
+                } else if ("RELEASE".equals(type) || "CONSUMPTION".equals(type)) {
+                    if (delta >= 0) {
+                        throw new InventoryConflictException(
+                                "Order reservation history is invalid; manual reconciliation is required"
+                        );
+                    }
+                    outstandingReservation = Math.addExact(outstandingReservation, delta);
+                }
+            }
+        } catch (ArithmeticException exception) {
+            throw new InventoryConflictException(
+                    "Order reservation history exceeds supported quantities"
+            );
+        }
+
+        if (outstandingReservation < quantity) {
+            throw new InventoryConflictException(
+                    "The order does not own enough outstanding reserved stock for this variant. "
+                            + "Payment or cancellation requires manual reconciliation."
+            );
+        }
     }
 
     private void validateAdminActor(Long actorAdminId) {
