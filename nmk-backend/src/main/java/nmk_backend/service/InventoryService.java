@@ -237,6 +237,11 @@ public class InventoryService {
         if (locationId == null || locationId <= 0) {
             throw new InvalidInventoryOperationException("A valid inventory location is required");
         }
+        InventoryLocation location = locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+        if (!location.isActive()) {
+            throw new InvalidInventoryOperationException("Inventory location is inactive");
+        }
         return balanceRepository.findByLocationId(locationId).stream()
                 .filter(balance -> balance.getReorderLevel() != null && balance.getReorderLevel() > 0)
                 .filter(balance -> balance.getAvailableQuantity() <= balance.getReorderLevel())
