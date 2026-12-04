@@ -17,52 +17,87 @@ public class DirectSupplierReturnController {
 
     public DirectSupplierReturnController(DirectSupplierReturnService returns,
             AdminActionAuthorizationService authorization, AdminLocationAccessService locations) {
-        this.returns = returns; this.authorization = authorization; this.locations = locations;
+        this.returns = returns;
+        this.authorization = authorization;
+        this.locations = locations;
     }
 
     @PostMapping
     public ResponseEntity<?> create(@RequestBody Map<String,Object> request,
-            @RequestHeader(value="X-Admin-Action-Authorization", required=false) String token,
+            @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String token,
             Authentication authentication) {
+        final long receiptId;
+        final Long locationId;
         try {
             Object raw = request.get("directGoodsReceiptId");
             if (raw == null) throw new IllegalArgumentException("A direct GRN is required");
-            long receiptId = Long.parseLong(String.valueOf(raw));
-            Long locationId = returns.getReceiptLocation(receiptId);
-            locations.assertCanAccess(authentication.getName(), role(authentication), locationId);
+            receiptId = Long.parseLong(String.valueOf(raw));
+            locationId = returns.getReceiptLocation(receiptId);
+        } catch (IllegalArgumentException invalid) {
+            return badRequest(message(invalid));
+        }
+        ResponseEntity<?> denied = locationDenied(authentication, locationId);
+        if (denied != null) return denied;
+        try {
             authorization.consumeAuthorization(authentication.getName(), token, "SUPPLIER_RETURN");
-            Map<String,Object> result = returns.create(request, authentication.getName());
-            return ResponseEntity.status(HttpStatus.CREATED).body(result);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", message(e)));
+        } catch (IllegalArgumentException unauthorized) {
+            return forbidden(message(unauthorized));
+        }
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(returns.create(request, authentication.getName()));
+        } catch (IllegalArgumentException invalid) {
+            return badRequest(message(invalid));
         }
     }
 
     @GetMapping
     public ResponseEntity<?> list(@RequestParam Long locationId, Authentication authentication) {
+        ResponseEntity<?> denied = locationDenied(authentication, locationId);
+        if (denied != null) return denied;
         try {
-            locations.assertCanAccess(authentication.getName(), role(authentication), locationId);
             return ResponseEntity.ok(returns.list(locationId));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", message(e)));
+        } catch (IllegalArgumentException invalid) {
+            return badRequest(message(invalid));
         }
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<?> detail(@PathVariable Long id, Authentication authentication) {
+        final Map<String,Object> result;
         try {
-            Map<String,Object> result = returns.detail(id);
-            locations.assertCanAccess(authentication.getName(), role(authentication),
-                    ((Number)result.get("locationId")).longValue());
-            return ResponseEntity.ok(result);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", message(e)));
+            result = returns.detail(id);
+        } catch (IllegalArgumentException missing) {
+            return badRequest(message(missing));
+        }
+        ResponseEntity<?> denied = locationDenied(authentication,
+                ((Number) result.get("locationId")).longValue());
+        return denied == null ? ResponseEntity.ok(result) : denied;
+    }
+
+    private ResponseEntity<?> locationDenied(Authentication auth, Long locationId) {
+        try {
+            locations.assertCanAccess(auth.getName(), role(auth), locationId);
+            return null;
+        } catch (IllegalArgumentException denied) {
+            return forbidden(message(denied));
         }
     }
 
     private String role(Authentication auth) {
         return auth.getAuthorities().stream().map(a -> a.getAuthority())
-                .filter(a -> a.startsWith("ROLE_")).map(a -> a.substring(5)).findFirst().orElse("CASHIER");
+                .filter(a -> a.startsWith("ROLE_")).map(a -> a.substring(5))
+                .findFirst().orElse("CASHIER");
     }
-    private String message(Exception e) { return e.getMessage() == null ? "Invalid supplier return" : e.getMessage(); }
+
+    private ResponseEntity<?> badRequest(String message) {
+        return ResponseEntity.badRequest().body(Map.of("message", message));
+    }
+
+    private ResponseEntity<?> forbidden(String message) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", message));
+    }
+
+    private String message(Exception error) {
+        return error.getMessage() == null ? "Invalid supplier return" : error.getMessage();
+    }
 }
