@@ -127,6 +127,12 @@ public class ProductVariantService {
                         HttpStatus.NOT_FOUND, "Product not found"
                 ));
 
+        if (product.getArchivedAt() != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Cannot manage variants for an archived product. Restore it first."
+            );
+        }
         if (!product.isActive()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
