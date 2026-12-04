@@ -94,6 +94,36 @@ class AppointmentControllerTest {
         verifyNoInteractions(repository);
     }
 
+
+    @Test
+    void rejectsSkippingAppointmentLifecycleStates() {
+        Appointment appointment = validAppointment();
+        appointment.setId(7L);
+        appointment.setStatus("PENDING");
+        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);
+        when(repository.findByIdForUpdate(7L)).thenReturn(java.util.Optional.of(appointment));
+
+        var response = controller.updateStatus(7L, new nmk_backend.dto.AppointmentStatusRequest("COMPLETED"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void allowsConfirmedAppointmentToBeCompleted() {
+        Appointment appointment = validAppointment();
+        appointment.setId(8L);
+        appointment.setStatus("CONFIRMED");
+        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);
+        when(repository.findByIdForUpdate(8L)).thenReturn(java.util.Optional.of(appointment));
+        when(repository.save(appointment)).thenReturn(appointment);
+
+        var response = controller.updateStatus(8L, new nmk_backend.dto.AppointmentStatusRequest("COMPLETED"));
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("COMPLETED", ((AppointmentResponse) response.getBody()).status());
+    }
+
     private Appointment validAppointment() {
         Appointment appointment = new Appointment();
         appointment.setCustomerName("Test Customer");
