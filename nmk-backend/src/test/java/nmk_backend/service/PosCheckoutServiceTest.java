@@ -498,6 +498,84 @@ class PosCheckoutServiceTest {
         verify(saleRepository).saveAndFlush(any(PosSale.class));
     }
 
+    @Test
+    void rejectsEyeglassCheckoutWithoutPrescriptionType() {
+        product.setCategory("Eyeglasses");
+        PosCheckoutRequest request = validRequest();
+
+        IllegalArgumentException failure = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.checkout(request, "admin", "CASHIER")
+        );
+
+        assertTrue(failure.getMessage().contains("Frame Only"));
+        verify(saleRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(inventoryService);
+    }
+
+    @Test
+    void rejectsEyeglassManualPrescriptionWithoutCashierConfirmation() {
+        product.setCategory("Eyeglasses");
+        PosCheckoutRequest request = validRequest();
+        PosSaleItemRequest item = request.getItems().get(0);
+        item.setPrescriptionType("Single Vision");
+        item.setLensKind("eyeglasses");
+        item.setPrescription(Map.of(
+                "mode", "manual",
+                "sameForBothEyes", true,
+                "hasCylinder", false,
+                "needsAddition", false,
+                "right", Map.of("sph", "-1.00"),
+                "left", Map.of("sph", "-1.00")
+        ));
+
+        IllegalArgumentException failure = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.checkout(request, "admin", "CASHIER")
+        );
+
+        assertTrue(failure.getMessage().contains("Confirm"));
+        verify(saleRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(inventoryService);
+    }
+
+    @Test
+    void rejectsContactLensQuantityThatDoesNotMatchPrescriptionBoxes() {
+        product.setCategory("Contact Lenses");
+        PosCheckoutRequest request = validRequest();
+        PosSaleItemRequest item = request.getItems().get(0);
+        item.setLensKind("contact");
+        item.setPrescriptionType("Contact Lens");
+        item.setPrescription(Map.of(
+                "mode", "contact",
+                "right", Map.of("sph", "-1.00", "cyl", "", "axis", "", "boxes", 2),
+                "left", (Object) null
+        ));
+
+        IllegalArgumentException failure = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.checkout(request, "admin", "CASHIER")
+        );
+
+        assertTrue(failure.getMessage().contains("quantity"));
+        verify(saleRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(inventoryService);
+    }
+
+    @Test
+    void acceptsFrameOnlyEyeglassSaleWithoutPrescription() {
+        product.setCategory("Eyeglasses");
+        PosCheckoutRequest request = validRequest();
+        PosSaleItemRequest item = request.getItems().get(0);
+        item.setPrescriptionType("Frame Only");
+        item.setLensKind("eyeglasses");
+
+        var response = service.checkout(request, "admin", "CASHIER");
+
+        assertEquals("100.00", response.grandTotal().toPlainString());
+        verify(saleRepository).saveAndFlush(any(PosSale.class));
+    }
+
     private PosCheckoutRequest validRequest() {
         PosCheckoutRequest request = new PosCheckoutRequest();
         request.setLocationId(1L);
