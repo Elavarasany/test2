@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -26,14 +28,18 @@ class AppointmentControllerTest {
     private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
     private final AdminActionAuthorizationService authorizationService =
             mock(AdminActionAuthorizationService.class);
+    private final Clock clock = Clock.fixed(
+            Instant.parse("2026-12-04T04:30:00Z"),
+            ZoneId.of("Asia/Kolkata")
+    );
     private final AppointmentController controller =
-            new AppointmentController(repository, authorizationService, jdbcTemplate, "Asia/Kolkata");
+            new AppointmentController(repository, authorizationService, jdbcTemplate, "Asia/Kolkata", clock);
 
     @Test
     void rejectsAppointmentDateBeforeShopLocalToday() {
         Appointment appointment = validAppointment();
         appointment.setAppointmentDate(
-                LocalDate.now(ZoneId.of("Asia/Kolkata")).minusDays(1));
+                LocalDate.now(clock).minusDays(1));
 
         var response = controller.bookAppointment(appointment);
 
@@ -55,7 +61,7 @@ class AppointmentControllerTest {
     @Test
     void acceptsAppointmentOnShopLocalToday() {
         Appointment appointment = validAppointment();
-        appointment.setAppointmentDate(LocalDate.now(ZoneId.of("Asia/Kolkata")));
+        appointment.setAppointmentDate(LocalDate.now(clock));
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);
         when(repository.existsByAppointmentDateAndAppointmentTimeAndStatusIn(any(), any(), anyList())).thenReturn(false);
         when(repository.save(any(Appointment.class)))
@@ -139,8 +145,8 @@ class AppointmentControllerTest {
         Appointment appointment = new Appointment();
         appointment.setCustomerName("Test Customer");
         appointment.setPhone("9876543210");
-        appointment.setAppointmentDate(LocalDate.now(ZoneId.of("Asia/Kolkata")));
-        appointment.setAppointmentTime(LocalTime.of(9, 0));
+        appointment.setAppointmentDate(LocalDate.now(clock));
+        appointment.setAppointmentTime(LocalTime.of(12, 0));
         return appointment;
     }
 }
