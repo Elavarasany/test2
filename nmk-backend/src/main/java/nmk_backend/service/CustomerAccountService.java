@@ -92,7 +92,6 @@ public class CustomerAccountService {
             customer.put("id", key);
             customer.put("customerKey", key);
             customer.put("customerId", buildCustomerId(key));
-            customer.put("customerId", buildCustomerId(key));
             customer.put("customerName", rs.getString("customerName"));
             customer.put("email", rs.getString("email"));
             customer.put("phone", rs.getString("phone"));
