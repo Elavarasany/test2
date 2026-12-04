@@ -789,31 +789,32 @@ public class InventoryService {
             );
         }
 
-        boolean requiresActiveRecords =
+        boolean requiresActiveLocation =
                 "RECEIPT".equals(movementType)
                         || "RESERVATION".equals(movementType)
                         || "SALE".equals(movementType)
                         || "ADJUSTMENT".equals(movementType);
+        boolean requiresActiveProduct =
+                "RECEIPT".equals(movementType)
+                        || "RESERVATION".equals(movementType)
+                        || "SALE".equals(movementType)
+                        || ("ADJUSTMENT".equals(movementType) && quantityDelta > 0);
 
-        if (requiresActiveRecords) {
-            if (!location.isActive()) {
-                throw new InvalidInventoryOperationException(
-                        "Inventory location is inactive"
-                );
-            }
+        if (requiresActiveLocation && !location.isActive()) {
+            throw new InvalidInventoryOperationException("Inventory location is inactive");
+        }
 
+        if (requiresActiveProduct) {
             if (!product.isActive() || product.getArchivedAt() != null) {
                 throw new InvalidInventoryOperationException(
                         product.getArchivedAt() != null
-                                ? "Parent product is archived and cannot receive, reserve, sell or restock inventory"
+                                ? "Parent product is archived and cannot receive, reserve, sell or add stock"
                                 : "Parent product is inactive"
                 );
             }
 
             if (!variant.isActive()) {
-                throw new InvalidInventoryOperationException(
-                        "Product variant is inactive"
-                );
+                throw new InvalidInventoryOperationException("Product variant is inactive");
             }
         }
 
