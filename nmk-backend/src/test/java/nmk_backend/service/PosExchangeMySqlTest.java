@@ -151,6 +151,55 @@ class PosExchangeMySqlTest {
  }
 
  @Test
+ void partialPaymentExchangeUsesOnlyCollectedValueAsCreditAndRefundOnMySql() {
+  Fixture f=fixture();
+  inventoryService.receiveStock(f.locationId(),f.variantId(),1,
+   "MYSQL-EX-PARTIAL-PAID-OPEN-"+UUID.randomUUID(),null,"Partial-paid exchange original stock");
+
+  PosCheckoutRequest originalRequest=new PosCheckoutRequest();
+  originalRequest.setLocationId(f.locationId()); originalRequest.setShiftId(f.shiftId());
+  originalRequest.setIdempotencyKey("MYSQL-EX-PARTIAL-PAID-SALE-"+UUID.randomUUID());
+  originalRequest.setDiscountAmount(new BigDecimal("0.00"));
+  PosSaleItemRequest originalItem=new PosSaleItemRequest();
+  originalItem.setProductId(f.productId()); originalItem.setVariantId(f.variantId()); originalItem.setQuantity(1);
+  originalRequest.setItems(List.of(originalItem));
+  PosPaymentRequest partialPayment=new PosPaymentRequest();
+  partialPayment.setPaymentMethod("CASH"); partialPayment.setAmount(new BigDecimal("40.00"));
+  partialPayment.setTenderedAmount(new BigDecimal("40.00"));
+  originalRequest.setPayments(List.of(partialPayment));
+  PosSaleResponse original=checkoutService.checkout(originalRequest,f.username());
+  Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
+
+  ProductVariant replacementVariant=createReplacementVariant(
+   "PARTIAL-PAID-"+UUID.randomUUID(),new BigDecimal("30.00"));
+  inventoryService.receiveStock(f.locationId(),replacementVariant.getId(),1,
+   "MYSQL-EX-PARTIAL-PAID-NEW-"+UUID.randomUUID(),null,"Replacement stock for partial-paid exchange");
+  PosSaleItemRequest replacement=new PosSaleItemRequest();
+  replacement.setProductId(replacementVariant.getProduct().getId());
+  replacement.setVariantId(replacementVariant.getId()); replacement.setQuantity(1);
+  PosExchangeRequest request=new PosExchangeRequest(f.shiftId(),"Partially paid original sale exchange",
+   "MYSQL-EX-PARTIAL-PAID-KEY-"+UUID.randomUUID(),
+   List.of(new PosReturnItemRequest(originalLine,1,"RESTOCK",null)),List.of(replacement),
+   new BigDecimal("0.00"),List.of(),
+   List.of(new PosRefundPaymentRequest("CASH",new BigDecimal("10.00"),null)));
+
+  PosExchangeResponse result=exchangeService.exchange(original.id(),request,f.username(),"CASHIER");
+
+  assertEquals(new BigDecimal("100.00"),result.returnedValue(),
+   "Gross returned value remains visible for sales reversal reporting");
+  assertEquals(new BigDecimal("30.00"),result.creditApplied(),
+   "Exchange credit cannot exceed the amount actually collected");
+  assertEquals(new BigDecimal("10.00"),result.actualRefund(),
+   "Only the remaining collected amount may be refunded");
+  assertEquals(new BigDecimal("0.00"),result.amountCollected());
+  assertEquals(new BigDecimal("60.00"),sales.findById(original.id()).orElseThrow().getBalanceDue(),
+   "The original unpaid balance remains unchanged until separately adjusted");
+  PosReturn returnRecord=returns.findBySaleIdOrderByCreatedAtDesc(original.id()).get(0);
+  assertEquals(new BigDecimal("100.00"),returnRecord.getRefundTotal());
+  assertEquals(new BigDecimal("10.00"),returns.sumRecordedRefundPaymentsBySaleId(original.id()));
+ }
+
+ @Test
  void higherValueReplacementCollectsOnlyTheDifferenceOnMySql() {
   Fixture f=fixture();
   inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-HIGH-OPEN-"+UUID.randomUUID(),null,"Higher exchange original stock");
