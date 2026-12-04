@@ -58,12 +58,12 @@ public class AdminProductController {
         return ResponseEntity.ok(productService.getArchivedProducts(pageable));
     }
 
-    // Restore an archived product. Existing stock is not recreated.
+    // Restore an archived product. Existing inventory balances were preserved.
     @PostMapping("/{id}/restore")
     public ResponseEntity<Map<String, String>> restoreProduct(@PathVariable Long id) {
         productService.restoreProduct(id);
         return ResponseEntity.ok(Map.of(
-                "message", "Product restored. Add inventory stock separately before selling."
+                "message", "Product restored. Existing inventory balances were retained; verify available stock before selling."
         ));
     }
 
