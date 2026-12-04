@@ -125,7 +125,11 @@ public class AdminOrderController {
     @Transactional(readOnly = true)
     public ResponseEntity<?> getAllOrders(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
     ) {
         if (page < 0 || size < 1 || size > 100) {
             return ResponseEntity.badRequest().body(Map.of(
@@ -133,10 +137,36 @@ public class AdminOrderController {
             ));
         }
 
-        Page<Long> idPage = orderRepository.findAllOrderIds(PageRequest.of(
-                page, size,
-                Sort.by(Sort.Order.desc("orderDate"), Sort.Order.desc("id"))
-        ));
+        String normalizedSearch = search == null || search.isBlank() ? null : search.trim();
+        if (normalizedSearch != null && normalizedSearch.length() > 100) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Search must be 100 characters or fewer"));
+        }
+
+        String normalizedStatus = status == null || status.isBlank()
+                || "ALL".equalsIgnoreCase(status.trim())
+                ? null : status.trim().toUpperCase(java.util.Locale.ROOT);
+        if (normalizedStatus != null && !ALLOWED_STATUSES.contains(normalizedStatus)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Invalid order status filter"));
+        }
+
+        java.time.LocalDate start;
+        java.time.LocalDate end;
+        try {
+            start = startDate == null || startDate.isBlank() ? null : java.time.LocalDate.parse(startDate.trim());
+            end = endDate == null || endDate.isBlank() ? null : java.time.LocalDate.parse(endDate.trim());
+        } catch (java.time.format.DateTimeParseException invalidDate) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Dates must use YYYY-MM-DD format"));
+        }
+        if (start != null && end != null && end.isBefore(start)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "End date must be on or after the start date"));
+        }
+
+        java.time.LocalDateTime startAt = start == null ? null : start.atStartOfDay();
+        java.time.LocalDateTime endExclusive = end == null ? null : end.plusDays(1).atStartOfDay();
+        Page<Long> idPage = orderRepository.findFilteredOrderIds(
+                normalizedSearch, normalizedStatus, startAt, endExclusive,
+                PageRequest.of(page, size)
+        );
         return ResponseEntity.ok(toOrderResponsePage(idPage));
     }
 
@@ -375,6 +405,7 @@ public class AdminOrderController {
 
     // Update order status with payment and transition validation
     @PutMapping("/{id}/status")
+    @Transactional
     public ResponseEntity<?> updateOrderStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateOrderStatusRequest request) {
@@ -391,7 +422,7 @@ public class AdminOrderController {
                     .body(Map.of("message", "Invalid order status"));
         }
 
-        return orderRepository.findById(id)
+        return orderRepository.findByIdForUpdate(id)
                 .map(order -> {
 
                     String currentStatus = order.getOrderStatus();
@@ -540,6 +571,7 @@ public class AdminOrderController {
 
     // Update courier and tracking information
     @PutMapping("/{id}/delivery")
+    @Transactional
     public ResponseEntity<?> updateDeliveryDetails(
             @PathVariable Long id,
             @Valid @RequestBody UpdateDeliveryDetailsRequest request) {
@@ -556,7 +588,7 @@ public class AdminOrderController {
                     ));
         }
 
-        return orderRepository.findById(id)
+        return orderRepository.findByIdForUpdate(id)
                 .map(order -> {
 
                     if (!"PAID".equalsIgnoreCase(order.getPaymentStatus())) {
