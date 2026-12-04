@@ -723,6 +723,14 @@ class PosAuthorizationIntegrationTest {
 
 
     @Test
+    void invalidCustomerDirectoryPeriodReturnsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/admin/pos/customers?page=0&size=50&period=INVALID")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Period must be ALL, WEEK, MONTH, 6MONTHS or YEAR."));
+    }
+
+    @Test
     void cashierCanReachCustomerWalletLookupValidation() throws Exception {
         String cashierToken = tokenForRole("CASHIER");
         mockMvc.perform(get("/api/admin/pos/customers/wallet?phone=123")
