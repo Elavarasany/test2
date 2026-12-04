@@ -44,7 +44,7 @@ class AppointmentControllerTest {
     @Test
     void rejectsAppointmentTimeThatHasAlreadyPassedToday() {
         Appointment appointment = validAppointment();
-        appointment.setAppointmentTime(LocalTime.now(ZoneId.of("Asia/Kolkata")).minusMinutes(2));
+        appointment.setAppointmentTime(LocalTime.MIDNIGHT);
 
         var response = controller.bookAppointment(appointment);
 
