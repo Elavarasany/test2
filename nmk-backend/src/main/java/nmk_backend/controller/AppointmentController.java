@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -110,6 +111,12 @@ public class AppointmentController {
         }
 
         LocalTime time = appointment.getAppointmentTime();
+        if (appointment.getAppointmentDate().equals(LocalDate.now(businessZone))
+                && !time.isAfter(LocalTime.now(businessZone))) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Appointment time has already passed. Please choose a future slot."
+            ));
+        }
 
         Set<LocalTime> allowedSlots = Set.of(
                 LocalTime.of(9, 0),
