@@ -123,6 +123,12 @@ public class PosController {
                     "message", "Page must be non-negative and size must be between 1 and 100."
             ));
         }
+        String normalizedPeriod = period == null ? "ALL" : period.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("ALL", "WEEK", "MONTH", "6MONTHS", "YEAR").contains(normalizedPeriod)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Period must be ALL, WEEK, MONTH, 6MONTHS or YEAR."
+            ));
+        }
         if (customerAccountService == null) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "Customer directory is unavailable."
@@ -131,12 +137,12 @@ public class PosController {
         String role = authenticatedRole(authentication);
         var pageable = PageRequest.of(page, size);
         if ("ADMIN".equalsIgnoreCase(role)) {
-            return ResponseEntity.ok(customerAccountService.getCustomers(pageable, null, period));
+            return ResponseEntity.ok(customerAccountService.getCustomers(pageable, null, normalizedPeriod));
         }
         List<Long> allowedLocations = locationAccessService.getAccessibleLocationIds(
                 authentication.getName(), role
         );
-        return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations, period));
+        return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations, normalizedPeriod));
     }
 
     @GetMapping("/customers/wallet")
