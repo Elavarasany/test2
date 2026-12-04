@@ -17,14 +17,29 @@ public final class PosExchangeSettlement {
     }
 
     public static Result calculate(BigDecimal returnedValue, BigDecimal replacementValue) {
+        return calculate(returnedValue, replacementValue, returnedValue);
+    }
+
+    /**
+     * Limits exchange credit and refunds to the amount actually collected from
+     * the original sale and not already refunded. Gross returned value remains
+     * available for sales-reversal reporting.
+     */
+    public static Result calculate(
+            BigDecimal returnedValue,
+            BigDecimal replacementValue,
+            BigDecimal refundablePaidAmount
+    ) {
         BigDecimal returned = normalize(returnedValue, "Returned value");
         BigDecimal replacement = normalize(replacementValue, "Replacement value");
+        BigDecimal refundable = normalize(refundablePaidAmount, "Refundable paid amount");
+        BigDecimal eligibleCredit = returned.min(refundable);
 
-        BigDecimal creditApplied = returned.min(replacement);
-        BigDecimal actualRefund = returned.subtract(creditApplied).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal creditApplied = eligibleCredit.min(replacement);
+        BigDecimal actualRefund = eligibleCredit.subtract(creditApplied).setScale(2, RoundingMode.UNNECESSARY);
         BigDecimal amountCollected = replacement.subtract(creditApplied).setScale(2, RoundingMode.UNNECESSARY);
 
-        return new Result(returned, replacement, creditApplied, actualRefund, amountCollected);
+        return new Result(returned, eligibleCredit, replacement, creditApplied, actualRefund, amountCollected);
     }
 
     private static BigDecimal normalize(BigDecimal value, String label) {
@@ -41,14 +56,16 @@ public final class PosExchangeSettlement {
 
     public record Result(
             BigDecimal returnedValue,
+            BigDecimal refundableReturnedValue,
             BigDecimal replacementValue,
             BigDecimal creditApplied,
             BigDecimal actualRefund,
             BigDecimal amountCollected
     ) {
         public Result {
-            if (returnedValue.compareTo(creditApplied.add(actualRefund)) != 0
-                    || replacementValue.compareTo(creditApplied.add(amountCollected)) != 0) {
+            if (refundableReturnedValue.compareTo(creditApplied.add(actualRefund)) != 0
+                    || replacementValue.compareTo(creditApplied.add(amountCollected)) != 0
+                    || refundableReturnedValue.compareTo(returnedValue) > 0) {
                 throw new IllegalArgumentException("Exchange settlement does not balance");
             }
         }
