@@ -92,9 +92,15 @@ public class RazorpayDisputeReconciliationService {
             if (eventAt.isBefore(dispute.getLastProviderEventAt())) {
                 return;
             }
-            if (eventAt.isEqual(dispute.getLastProviderEventAt())
-                    && priority(nextStatus) < priority(dispute.getStatus())) {
-                return;
+            if (eventAt.isEqual(dispute.getLastProviderEventAt())) {
+                boolean conflictingTerminalOutcome =
+                        Set.of("WON", "LOST").contains(nextStatus)
+                                && Set.of("WON", "LOST").contains(dispute.getStatus())
+                                && !nextStatus.equals(dispute.getStatus());
+                if (conflictingTerminalOutcome
+                        || priority(nextStatus) < priority(dispute.getStatus())) {
+                    return;
+                }
             }
             if (providerEventId.equals(dispute.getLastProviderEventId())) {
                 return;
