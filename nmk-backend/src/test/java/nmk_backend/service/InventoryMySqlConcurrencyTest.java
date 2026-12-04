@@ -2,6 +2,7 @@ package nmk_backend.service;
 
 import nmk_backend.entity.*;
 import nmk_backend.exception.InsufficientStockException;
+import nmk_backend.exception.InventoryConflictException;
 import nmk_backend.repository.*;
 
 import org.junit.jupiter.api.Test;
@@ -267,6 +268,68 @@ class InventoryMySqlConcurrencyTest {
         } catch (InsufficientStockException exception) {
             return false;
         }
+    }
+
+    @Test
+    void orderCannotConsumeOrReleaseAnotherOrdersReservedStock() {
+        InventoryIds ids = createInventory(5);
+        long ownerOrderId = 81001L;
+        long unrelatedOrderId = 81002L;
+
+        inventoryService.reserveStock(
+                ids.locationId(), ids.variantId(), 2,
+                "ORDER-OWNER-RESERVE-" + UUID.randomUUID(), null,
+                "Reservation owned by first order", "ORDER", ownerOrderId
+        );
+
+        assertThrows(InventoryConflictException.class, () ->
+                inventoryService.consumeReservation(
+                        ids.locationId(), ids.variantId(), 2,
+                        "ORDER-OTHER-CONSUME-" + UUID.randomUUID(), null,
+                        "Incorrect order payment conversion", "ORDER", unrelatedOrderId
+                )
+        );
+        assertThrows(InventoryConflictException.class, () ->
+                inventoryService.releaseReservation(
+                        ids.locationId(), ids.variantId(), 2,
+                        "ORDER-OTHER-RELEASE-" + UUID.randomUUID(), null,
+                        "Incorrect order cancellation", "ORDER", unrelatedOrderId
+                )
+        );
+
+        // The actual owner can partially consume and release only its own remaining units.
+        inventoryService.consumeReservation(
+                ids.locationId(), ids.variantId(), 1,
+                "ORDER-OWNER-CONSUME-" + UUID.randomUUID(), null,
+                "Owner payment conversion", "ORDER", ownerOrderId
+        );
+        inventoryService.releaseReservation(
+                ids.locationId(), ids.variantId(), 1,
+                "ORDER-OWNER-RELEASE-" + UUID.randomUUID(), null,
+                "Owner cancellation of remaining unit", "ORDER", ownerOrderId
+        );
+
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.execute(status -> {
+            InventoryBalance balance = balanceRepository
+                    .findByLocationIdAndVariantId(ids.locationId(), ids.variantId())
+                    .orElseThrow();
+            assertEquals(4, balance.getOnHandQuantity());
+            assertEquals(0, balance.getReservedQuantity());
+            assertEquals(4, balance.getAvailableQuantity());
+
+            List<StockMovement> movements = movementRepository
+                    .findByLocationIdAndVariantIdOrderByCreatedAtDesc(ids.locationId(), ids.variantId());
+            assertEquals(3, movements.size(),
+                    "Rejected cross-order attempts must not create stock movements");
+            assertEquals(1, movements.stream()
+                    .filter(m -> "CONSUMPTION".equals(m.getMovementType())).count());
+            assertEquals(1, movements.stream()
+                    .filter(m -> "RELEASE".equals(m.getMovementType())).count());
+            assertTrue(movements.stream().allMatch(m ->
+                    Long.valueOf(ownerOrderId).equals(m.getReferenceId())));
+            return null;
+        });
     }
 
     @Test
