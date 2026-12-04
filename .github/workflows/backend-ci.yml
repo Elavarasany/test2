@@ -258,3 +258,33 @@ jobs:
           mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "INSERT INTO pos_sales(subtotal, discount_amount, grand_total, wallet_amount_redeemed) VALUES (100.00, 10.00, 65.00, 25.00)"
           row_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM pos_sales WHERE grand_total = subtotal - discount_amount - wallet_amount_redeemed")
           test "$row_count" = "1"
+
+      - name: Validate customer website schema prerequisites
+        run: |
+          set -e
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
+          CREATE TABLE products (
+            id BIGINT NOT NULL PRIMARY KEY
+          ) ENGINE=InnoDB;
+          SQL
+
+          website_visibility="nmk-backend/src/main/resources/db/manual/040-ensure-product-website-visibility.sql"
+          appointment_lock="nmk-backend/src/main/resources/db/manual/039-protect-appointment-slot-bookings.sql"
+          rate_limit="nmk-backend/src/main/resources/db/manual/018-create-api-rate-limit-buckets.sql"
+
+          # These scripts must be safe to re-run on a partially migrated database.
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "$website_visibility"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "$website_visibility"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "$appointment_lock"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "$appointment_lock"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "$rate_limit"
+
+          website_column_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='nmk_migration_ci' AND table_name='products' AND column_name='website_visible'")
+          website_default=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT column_default FROM information_schema.columns WHERE table_schema='nmk_migration_ci' AND table_name='products' AND column_name='website_visible'")
+          appointment_lock_rows=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM appointment_booking_lock WHERE id=1")
+          rate_limit_table_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='nmk_migration_ci' AND table_name='api_rate_limit_buckets'")
+
+          test "$website_column_count" = "1"
+          test "$website_default" = "1"
+          test "$appointment_lock_rows" = "1"
+          test "$rate_limit_table_count" = "1"
