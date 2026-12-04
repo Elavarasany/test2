@@ -200,3 +200,14 @@ The upload endpoint has a dedicated rate limit and a 6 MB multipart transport ce
 - Admin → Payment Disputes displays dispute amount, amount deducted, reason, phase, response deadline and local order match. Older/out-of-order webhook events cannot downgrade a newer recorded status.
 - The app does not submit evidence, accept/contest a dispute, cancel an order, change payment status or adjust stock. Respond to evidence deadlines and make dispute decisions in the Razorpay Dashboard.
 - Newly received webhook payloads are stored after removing customer email, phone, VPA, card/bank metadata, notes and dispute evidence references. This is not retroactive: historical webhook rows may still contain fields received before this sanitization change and need a separately approved retention/redaction plan.
+
+
+## POS wallet redemption integrity
+
+The original POS sales-table constraint from manual migration 005 predates customer wallet redemption. The wallet schema (V32) adds `wallet_amount_redeemed`, and checkout calculates `grand_total = subtotal - discount_amount - wallet_amount_redeemed`. A database retaining the original `chk_pos_sales_amounts` expression will reject a sale that redeems wallet credit.
+
+- Confirm V32 is applied and `pos_sales.wallet_amount_redeemed` exists before proceeding.
+- Apply manual migration `037-align-pos-sale-wallet-redemption-total-check.sql` after V32. It replaces the original check constraint so redeemed wallet value is included in the net sale total and cannot exceed the discounted subtotal.
+- The matching Flyway migration is `V34__align_pos_sale_wallet_redemption_total_check.sql`; Flyway remains disabled in the current deployment configuration, so do not assume it runs automatically.
+- Rehearse on a disposable MySQL 8.4 clone, verify a wallet-funded sale commits with the expected grand total, verify a redemption above the discounted subtotal is rejected, and record the script checksum and execution evidence.
+- Do not run this migration against the client database without explicit approval, a verified backup and a reviewed schema precondition.
