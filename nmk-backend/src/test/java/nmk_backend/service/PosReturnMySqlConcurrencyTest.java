@@ -168,8 +168,7 @@ class PosReturnMySqlConcurrencyTest {
         PosReturn persisted = returnRepository.findBySaleIdOrderByCreatedAtDesc(sale.id()).get(0);
         assertEquals(new BigDecimal("100.00"), persisted.getRefundTotal(),
                 "Gross returned value remains recorded for sales reversal reporting");
-        assertEquals(new BigDecimal("40.00"), persisted.getRefundPayments().stream()
-                .map(PosRefundPayment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add),
+        assertEquals(new BigDecimal("40.00"), returnRepository.sumRecordedRefundPaymentsBySaleId(sale.id()),
                 "Actual payout must be limited to the amount collected");
         assertEquals(new BigDecimal("60.00"), saleRepository.findById(sale.id()).orElseThrow().getBalanceDue(),
                 "A return must not silently clear or reduce the original unpaid balance");
