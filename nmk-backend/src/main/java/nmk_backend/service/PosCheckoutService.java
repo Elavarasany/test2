@@ -486,8 +486,8 @@ public class PosCheckoutService {
                         "Contact lens sales require a complete contact-lens prescription."
                 );
             }
-            Map<?, ?> right = prescription.get("right") instanceof Map<?, ?> value ? value : null;
-            Map<?, ?> left = prescription.get("left") instanceof Map<?, ?> value ? value : null;
+            Map<?, ?> right = prescription.get("right") instanceof Map<?, ?> rightValue ? rightValue : null;
+            Map<?, ?> left = prescription.get("left") instanceof Map<?, ?> leftValue ? leftValue : null;
             if (right == null && left == null) {
                 throw new IllegalArgumentException("Select at least one eye for the contact lens prescription.");
             }
@@ -546,15 +546,15 @@ public class PosCheckoutService {
 
     private int validateContactEye(Map<?, ?> eye, String label) {
         if (eye == null) return 0;
-        if (trimToNull(String.valueOf(eye.get("sph"))) == null) {
+        if (prescriptionText(eye.get("sph")) == null) {
             throw new IllegalArgumentException("Select SPH for the " + label + " contact lens eye.");
         }
         int boxes = positiveInteger(eye.get("boxes"), "Contact lens boxes for the " + label + " eye");
         if (boxes > 6) {
             throw new IllegalArgumentException("Contact lens boxes per eye cannot exceed six.");
         }
-        String cylinder = trimToNull(String.valueOf(eye.get("cyl")));
-        String axis = trimToNull(String.valueOf(eye.get("axis")));
+        String cylinder = prescriptionText(eye.get("cyl"));
+        String axis = prescriptionText(eye.get("axis"));
         if ((cylinder == null) != (axis == null)) {
             throw new IllegalArgumentException("Select both CYL and Axis, or leave both empty, for the " + label + " eye.");
         }
@@ -575,9 +575,13 @@ public class PosCheckoutService {
             }
             validateAxis(eye.get("axis"), label);
         }
-        if (needsAddition && trimToNull(String.valueOf(eye.get("add"))) == null) {
+        if (needsAddition && prescriptionText(eye.get("add")) == null) {
             throw new IllegalArgumentException("Select ADD for the " + label + " eye.");
         }
+    }
+
+    private String prescriptionText(Object value) {
+        return value == null ? null : trimToNull(String.valueOf(value));
     }
 
     private void validateAxis(Object rawAxis, String label) {
@@ -630,7 +634,7 @@ public class PosCheckoutService {
                 throw new IllegalArgumentException("The uploaded prescription could not be verified.");
             }
             for (String key : Set.of("mode", "publicId", "resourceType", "format", "version",
-                    "signature", "assetProof")) {
+                    "signature", "assetProof", "confirmedByCashier")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
             String fileName = trimToNull(itemRequest.getPrescriptionFileName());
