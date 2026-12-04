@@ -96,7 +96,8 @@ class OrderMySqlConcurrencyTest {
         inRange.setTotalAmount(new BigDecimal("100.00"));
         inRange.setPaymentStatus("PAID");
         inRange.setOrderStatus("CONFIRMED");
-        inRange.setOrderDate(java.time.LocalDateTime.of(2026, 12, 4, 10, 30));
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                inRange, "orderDate", java.time.LocalDateTime.of(2026, 12, 4, 10, 30));
         orderRepository.saveAndFlush(inRange);
 
         Order outsideRange = new Order();
@@ -105,7 +106,8 @@ class OrderMySqlConcurrencyTest {
         outsideRange.setTotalAmount(new BigDecimal("200.00"));
         outsideRange.setPaymentStatus("PAID");
         outsideRange.setOrderStatus("DELIVERED");
-        outsideRange.setOrderDate(java.time.LocalDateTime.of(2026, 12, 5, 0, 0));
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                outsideRange, "orderDate", java.time.LocalDateTime.of(2026, 12, 5, 0, 0));
         orderRepository.saveAndFlush(outsideRange);
 
         var byNameAndStatus = orderRepository.findFilteredOrderIds(
