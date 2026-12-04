@@ -47,6 +47,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             p.version = p.version + 1
         WHERE p.id = :productId
           AND p.active = true
+          AND p.archivedAt IS NULL
           AND p.stockQuantity >= :quantity
     """)
     int reserveStock(
