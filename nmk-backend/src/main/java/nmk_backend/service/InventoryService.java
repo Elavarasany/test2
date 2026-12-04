@@ -810,9 +810,11 @@ public class InventoryService {
                 );
             }
 
-            if (!product.isActive()) {
+            if (!product.isActive() || product.getArchivedAt() != null) {
                 throw new InvalidInventoryOperationException(
-                        "Parent product is inactive"
+                        product.getArchivedAt() != null
+                                ? "Parent product is archived and cannot receive, reserve, sell or restock inventory"
+                                : "Parent product is inactive"
                 );
             }
 
