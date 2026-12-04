@@ -199,8 +199,8 @@ public class InventoryController {
             return ResponseEntity.badRequest().body(Map.of("message", "A valid product ID is required"));
         }
 
-        // Removal affects all locations, so verify access to every location
-        // currently holding a balance for this product.
+        // Archiving affects the product across all locations, so verify access to every
+        // location currently holding an on-hand or reserved balance.
         for (Long locationId : inventoryService.getProductInventoryLocationIds(productId)) {
             ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
             if (denied != null) return denied;
