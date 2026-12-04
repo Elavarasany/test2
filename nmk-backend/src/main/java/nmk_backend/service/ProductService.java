@@ -64,8 +64,7 @@ public class ProductService {
 
         if (!product.isActive() || product.getArchivedAt() != null) {
             product.setActive(true);
-            // The stock-removal audit remains in stock movements; clear the current
-            // archive marker so a later POS deactivation is not misclassified.
+            // Clear the archive marker only. Archiving preserved the inventory balances.
             product.setArchivedAt(null);
             product.setArchiveReason(null);
             product.setArchivedStockQuantity(0);
