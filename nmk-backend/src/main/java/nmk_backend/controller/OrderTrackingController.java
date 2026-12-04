@@ -4,6 +4,7 @@ package nmk_backend.controller;
 import nmk_backend.dto.OrderTrackingResponse;
 import nmk_backend.repository.OrderRepository;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -59,14 +60,16 @@ public class OrderTrackingController {
                                     items
                             );
 
-                    return ResponseEntity.ok(response);
+                    return ResponseEntity.ok()
+                            .cacheControl(CacheControl.noStore())
+                            .body(response);
                 })
                 .orElseGet(this::notFound);
     }
 
     private ResponseEntity<?> notFound() {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(
-                Map.of("message", "Order not found. Check your tracking link and try again.")
-        );
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("message", "Order not found. Check your tracking link and try again."));
     }
 }
