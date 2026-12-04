@@ -33,6 +33,7 @@ class PosReturnMySqlConcurrencyTest {
     @Autowired private PosSaleItemRepository saleItemRepository;
     @Autowired private PosReturnRepository returnRepository;
     @Autowired private PosReturnItemRepository returnItemRepository;
+    @Autowired private PosSaleRepository saleRepository;
 
     private record Fixture(Long locationId, Long variantId, Long productId, Long shiftId, String username) {}
     private record Outcome(boolean successful, Throwable failure) {}
@@ -114,6 +115,70 @@ class PosReturnMySqlConcurrencyTest {
         }
     }
 
+
+    @Test
+    void partialPaymentReturnRefundsOnlyCollectedAmountAndLeavesBalanceDueUnchangedOnMySql() {
+        Fixture fixture = createFixture();
+        inventoryService.receiveStock(
+                fixture.locationId(), fixture.variantId(), 1,
+                "MYSQL-PARTIAL-RETURN-OPEN-" + UUID.randomUUID(), null,
+                "Opening stock for partial-payment return test"
+        );
+
+        PosCheckoutRequest checkout = new PosCheckoutRequest();
+        checkout.setLocationId(fixture.locationId());
+        checkout.setShiftId(fixture.shiftId());
+        checkout.setIdempotencyKey("MYSQL-PARTIAL-RETURN-SALE-" + UUID.randomUUID());
+        checkout.setDiscountAmount(new BigDecimal("0.00"));
+        PosSaleItemRequest item = new PosSaleItemRequest();
+        item.setProductId(fixture.productId());
+        item.setVariantId(fixture.variantId());
+        item.setQuantity(1);
+        checkout.setItems(List.of(item));
+        PosPaymentRequest payment = new PosPaymentRequest();
+        payment.setPaymentMethod("CASH");
+        payment.setAmount(new BigDecimal("40.00"));
+        payment.setTenderedAmount(new BigDecimal("40.00"));
+        checkout.setPayments(List.of(payment));
+
+        PosSaleResponse sale = checkoutService.checkout(checkout, fixture.username());
+        Long saleItemId = saleItemRepository.findBySaleId(sale.id()).get(0).getId();
+
+        PosReturnRequest excessiveRefund = new PosReturnRequest(
+                fixture.shiftId(), "Reject refund above collected amount",
+                "MYSQL-PARTIAL-RETURN-EXCESS-" + UUID.randomUUID(),
+                List.of(new PosReturnItemRequest(saleItemId, 1, "RESTOCK", null)),
+                List.of(new PosRefundPaymentRequest("CASH", new BigDecimal("100.00"), null))
+        );
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
+                () -> returnService.processReturn(sale.id(), excessiveRefund, fixture.username()));
+        assertTrue(rejected.getMessage().contains("actually collected"));
+        assertTrue(returnRepository.findBySaleIdOrderByCreatedAtDesc(sale.id()).isEmpty(),
+                "An over-refund request must not persist a return");
+        assertEquals(new BigDecimal("60.00"), saleRepository.findById(sale.id()).orElseThrow().getBalanceDue());
+
+        PosReturnRequest validRefund = new PosReturnRequest(
+                fixture.shiftId(), "Refund only collected amount",
+                "MYSQL-PARTIAL-RETURN-VALID-" + UUID.randomUUID(),
+                List.of(new PosReturnItemRequest(saleItemId, 1, "RESTOCK", null)),
+                List.of(new PosRefundPaymentRequest("CASH", new BigDecimal("40.00"), null))
+        );
+        returnService.processReturn(sale.id(), validRefund, fixture.username());
+
+        PosReturn persisted = returnRepository.findBySaleIdOrderByCreatedAtDesc(sale.id()).get(0);
+        assertEquals(new BigDecimal("100.00"), persisted.getRefundTotal(),
+                "Gross returned value remains recorded for sales reversal reporting");
+        assertEquals(new BigDecimal("40.00"), persisted.getRefundPayments().stream()
+                .map(PosRefundPayment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add),
+                "Actual payout must be limited to the amount collected");
+        assertEquals(new BigDecimal("60.00"), saleRepository.findById(sale.id()).orElseThrow().getBalanceDue(),
+                "A return must not silently clear or reduce the original unpaid balance");
+
+        InventoryBalance balance = balanceRepository
+                .findByLocationIdAndVariantId(fixture.locationId(), fixture.variantId()).orElseThrow();
+        assertEquals(1, balance.getOnHandQuantity(),
+                "Resaleable returned stock is restocked independently of the refund amount");
+    }
 
     @Test
     void shiftCloseAndCashRefundSerializeOnMySql() throws Exception {
