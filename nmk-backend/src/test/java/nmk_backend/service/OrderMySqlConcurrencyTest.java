@@ -111,7 +111,7 @@ class OrderMySqlConcurrencyTest {
         orderRepository.saveAndFlush(outsideRange);
 
         var byNameAndStatus = orderRepository.findFilteredOrderIds(
-                unique, "CONFIRMED",
+                unique, null, "CONFIRMED",
                 java.time.LocalDateTime.of(2026, 12, 4, 0, 0),
                 java.time.LocalDateTime.of(2026, 12, 5, 0, 0),
                 org.springframework.data.domain.PageRequest.of(0, 10)
@@ -120,7 +120,7 @@ class OrderMySqlConcurrencyTest {
         assertEquals(1, byNameAndStatus.getTotalElements());
 
         var byFormattedPhone = orderRepository.findFilteredOrderIds(
-                "98765-43210", null, null, null,
+                "98765-43210", null, null, null, null,
                 org.springframework.data.domain.PageRequest.of(0, 10)
         );
         assertTrue(byFormattedPhone.getContent().contains(inRange.getId()));
