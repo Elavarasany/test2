@@ -193,3 +193,26 @@ jobs:
           mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT request_fingerprint FROM direct_goods_receipts LIMIT 0"
           mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT request_fingerprint FROM direct_supplier_returns LIMIT 0"
           mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT direct_goods_receipt_item_id FROM supplier_bill_landed_cost_allocations LIMIT 0"
+
+      - name: Validate POS wallet redemption total constraint
+        run: |
+          set -e
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
+          CREATE TABLE pos_sales (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            subtotal DECIMAL(12,2) NOT NULL,
+            discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+            grand_total DECIMAL(12,2) NOT NULL,
+            wallet_amount_redeemed DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+            CONSTRAINT chk_pos_sales_amounts CHECK (
+              subtotal >= 0 AND discount_amount >= 0
+              AND discount_amount <= subtotal AND grand_total >= 0
+              AND grand_total = subtotal - discount_amount
+            )
+          ) ENGINE=InnoDB;
+          SQL
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/037-align-pos-sale-wallet-redemption-total-check.sql"
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "INSERT INTO pos_sales(subtotal, discount_amount, grand_total, wallet_amount_redeemed) VALUES (100.00, 10.00, 65.00, 25.00)"
+          row_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM pos_sales WHERE grand_total = subtotal - discount_amount - wallet_amount_redeemed")
+          test "$row_count" = "1"
