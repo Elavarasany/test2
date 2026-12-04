@@ -32,18 +32,8 @@ PREPARE grn_stmt FROM @ddl;
 EXECUTE grn_stmt;
 DEALLOCATE PREPARE grn_stmt;
 
--- In the original 026 model, received_quantity represented the expected/delivered
--- total and the old CHECK included missing_quantity in its sum. Convert it to the
--- corrected model: expected = old received, actual received = accepted + damaged.
-SET @ddl = IF(
-    @legacy_quantity_model = 1,
-    'UPDATE direct_goods_receipt_items SET expected_quantity = received_quantity, received_quantity = accepted_quantity + damaged_quantity, missing_quantity = expected_quantity - (accepted_quantity + damaged_quantity)',
-    'UPDATE direct_goods_receipt_items SET expected_quantity = received_quantity + missing_quantity WHERE expected_quantity = 0'
-);
-PREPARE grn_stmt FROM @ddl;
-EXECUTE grn_stmt;
-DEALLOCATE PREPARE grn_stmt;
-
+-- Remove the old quantity CHECK before converting rows; otherwise the old equation
+-- rejects the corrected values while the UPDATE is executing.
 SET @has_quantity_check = (
     SELECT COUNT(*) FROM information_schema.table_constraints
     WHERE constraint_schema = DATABASE()
@@ -55,6 +45,18 @@ SET @ddl = IF(
     @has_quantity_check > 0,
     'ALTER TABLE direct_goods_receipt_items DROP CHECK chk_direct_grn_quantities',
     'SELECT 1'
+);
+PREPARE grn_stmt FROM @ddl;
+EXECUTE grn_stmt;
+DEALLOCATE PREPARE grn_stmt;
+
+-- In the original 026 model, received_quantity represented the expected/delivered
+-- total and the old CHECK included missing_quantity in its sum. Convert it to the
+-- corrected model: expected = old received, actual received = accepted + damaged.
+SET @ddl = IF(
+    @legacy_quantity_model = 1,
+    'UPDATE direct_goods_receipt_items SET expected_quantity = received_quantity, received_quantity = accepted_quantity + damaged_quantity, missing_quantity = expected_quantity - (accepted_quantity + damaged_quantity)',
+    'UPDATE direct_goods_receipt_items SET expected_quantity = received_quantity + missing_quantity WHERE expected_quantity = 0'
 );
 PREPARE grn_stmt FROM @ddl;
 EXECUTE grn_stmt;
