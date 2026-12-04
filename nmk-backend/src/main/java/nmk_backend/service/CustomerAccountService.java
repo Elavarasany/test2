@@ -16,6 +16,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HexFormat;
 
 @Service
 public class CustomerAccountService {
@@ -306,16 +307,15 @@ public class CustomerAccountService {
 
 
     /**
-     * Stable, non-reversible customer identifier derived from the normalized
-     * last 10 digits used to merge the same mobile across POS and online sales.
+     * Stable pseudonymous display identifier derived from the normalized phone key.
+     * This is not an anonymization or authorization boundary; access is controlled
+     * by the authenticated POS role and assigned inventory locations.
      */
     private String buildCustomerId(String customerKey) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
-            int code = new java.math.BigInteger(1, digest)
-                    .mod(java.math.BigInteger.valueOf(10_000)).intValue();
-            return "NMK-" + String.format(java.util.Locale.ROOT, "%04d", code);
+            return "NMK-" + HexFormat.of().formatHex(digest, 0, 8).toUpperCase(java.util.Locale.ROOT);
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 is not available", ex);
         }
