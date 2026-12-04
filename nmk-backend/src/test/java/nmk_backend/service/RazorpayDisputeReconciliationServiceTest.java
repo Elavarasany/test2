@@ -93,6 +93,40 @@ class RazorpayDisputeReconciliationServiceTest {
         assertEquals("evt_new", existing.getLastProviderEventId());
     }
 
+
+    @Test
+    void ignoresConflictingTerminalOutcomeWhenProviderTimestampsAreEqual() {
+        long eventTimestamp = 1700000100L;
+        LocalDateTime eventTime = LocalDateTime.ofInstant(
+                java.time.Instant.ofEpochSecond(eventTimestamp),
+                ZoneId.of("Asia/Kolkata"));
+        RazorpayDispute existing = new RazorpayDispute();
+        existing.setProviderDisputeId("disp_123");
+        existing.setProviderPaymentId("pay_123");
+        existing.setAmountPaise(10000L);
+        existing.setAmountDeductedPaise(10000L);
+        existing.setCurrency("INR");
+        existing.setStatus("WON");
+        existing.setLastProviderEventAt(eventTime);
+        existing.setLastProviderEventId("evt_won");
+
+        when(orderRepository.findByRazorpayPaymentIdForUpdate("pay_123"))
+                .thenReturn(Optional.of(paidOrder()));
+        when(disputeRepository.findByProviderDisputeIdForUpdate("disp_123"))
+                .thenReturn(Optional.of(existing));
+
+        service().reconcile(
+                "evt_lost", "payment.dispute.lost", "disp_123", "pay_123",
+                10000L, "INR", 10000L, "goods_or_services_not_received",
+                "Goods not received", null, "lost", "chargeback",
+                1700000000L, eventTimestamp);
+
+        verify(disputeRepository, never()).saveAndFlush(any());
+        assertEquals("WON", existing.getStatus());
+        assertEquals("evt_won", existing.getLastProviderEventId());
+    }
+
+
     @Test
     void marksDisputeAboveLocalOrderTotalAsMismatch() {
         Order order = paidOrder();
