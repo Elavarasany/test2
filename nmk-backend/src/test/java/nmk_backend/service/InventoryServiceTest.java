@@ -356,6 +356,7 @@ class InventoryServiceTest {
         noAlert.setReservedQuantity(0);
         noAlert.setReorderLevel(0);
 
+        when(locationRepository.findById(1L)).thenReturn(Optional.of(location));
         when(balanceRepository.findByLocationId(1L)).thenReturn(List.of(above, noAlert, low));
 
         var alerts = inventoryService.getLowStockBalances(1L);
