@@ -778,10 +778,10 @@ public class InventoryService {
         }
 
         /*
-         * New receipts and reservations must use active records.
-         *
-         * Releases and consumptions are allowed for inactive records:
-         * deactivation must not strand stock already reserved by an order.
+         * New receipts, reservations and sales require active records.
+         * Releases, reservation consumption and customer-return restocks remain
+         * possible for inactive/archived products so historical transactions can
+         * finish. Those products stay out of every active sales catalogue.
          */
         if (location.isStockCountLocked() && !"COUNT_VARIANCE".equals(movementType)) {
             throw new InventoryConflictException(
@@ -793,8 +793,7 @@ public class InventoryService {
                 "RECEIPT".equals(movementType)
                         || "RESERVATION".equals(movementType)
                         || "SALE".equals(movementType)
-                        || "ADJUSTMENT".equals(movementType)
-                        || "CUSTOMER_RETURN_RESTOCK".equals(movementType);
+                        || "ADJUSTMENT".equals(movementType);
 
         if (requiresActiveRecords) {
             if (!location.isActive()) {
