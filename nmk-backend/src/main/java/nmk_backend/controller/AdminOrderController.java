@@ -138,6 +138,16 @@ public class AdminOrderController {
         }
 
         String normalizedSearch = search == null || search.isBlank() ? null : search.trim();
+        Long exactOrderId = null;
+        if (normalizedSearch != null && normalizedSearch.startsWith("#")) {
+            try {
+                exactOrderId = Long.parseLong(normalizedSearch.substring(1).trim());
+                if (exactOrderId <= 0) throw new NumberFormatException("non-positive order ID");
+                normalizedSearch = null;
+            } catch (NumberFormatException invalidOrderId) {
+                return ResponseEntity.badRequest().body(Map.of("message", "Enter a valid order number after #"));
+            }
+        }
         if (normalizedSearch != null && normalizedSearch.length() > 100) {
             return ResponseEntity.badRequest().body(Map.of("message", "Search must be 100 characters or fewer"));
         }
@@ -164,7 +174,7 @@ public class AdminOrderController {
         java.time.LocalDateTime startAt = start == null ? null : start.atStartOfDay();
         java.time.LocalDateTime endExclusive = end == null ? null : end.plusDays(1).atStartOfDay();
         Page<Long> idPage = orderRepository.findFilteredOrderIds(
-                normalizedSearch, normalizedStatus, startAt, endExclusive,
+                normalizedSearch, exactOrderId, normalizedStatus, startAt, endExclusive,
                 PageRequest.of(page, size)
         );
         return ResponseEntity.ok(toOrderResponsePage(idPage));
