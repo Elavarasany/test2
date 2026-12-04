@@ -43,7 +43,6 @@ public class PosCheckoutRequest {
     @Valid
     private List<@NotNull @Valid PosSaleItemRequest> items;
 
-    @NotEmpty
     @Size(max = 3)
     @Valid
     private List<@NotNull @Valid PosPaymentRequest> payments;
