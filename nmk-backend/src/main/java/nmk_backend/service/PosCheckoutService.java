@@ -330,6 +330,8 @@ public class PosCheckoutService {
                 );
             }
 
+            validateRequiredPrescription(product, itemRequest);
+
             BigDecimal framePrice = variant.getSellingPriceOverride() != null
                     ? variant.getSellingPriceOverride()
                     : product.getPrice();
@@ -470,6 +472,138 @@ public class PosCheckoutService {
         return PosSaleResponse.from(sale);
     }
 
+    private void validateRequiredPrescription(Product product, PosSaleItemRequest item) {
+        String category = product.getCategory() == null
+                ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
+        Map<String, Object> prescription = item.getPrescription();
+
+        if (category.contains("contact lens")) {
+            if (!"contact".equalsIgnoreCase(trimToNull(item.getLensKind()))
+                    || prescription == null
+                    || !"contact".equalsIgnoreCase(String.valueOf(prescription.get("mode")))
+                    || !"Contact Lens".equalsIgnoreCase(trimToNull(item.getPrescriptionType()))) {
+                throw new IllegalArgumentException(
+                        "Contact lens sales require a complete contact-lens prescription."
+                );
+            }
+            Map<?, ?> right = prescription.get("right") instanceof Map<?, ?> value ? value : null;
+            Map<?, ?> left = prescription.get("left") instanceof Map<?, ?> value ? value : null;
+            if (right == null && left == null) {
+                throw new IllegalArgumentException("Select at least one eye for the contact lens prescription.");
+            }
+            int totalBoxes = 0;
+            totalBoxes += validateContactEye(right, "right");
+            totalBoxes += validateContactEye(left, "left");
+            if (totalBoxes != item.getQuantity()) {
+                throw new IllegalArgumentException(
+                        "Contact lens sale quantity must equal the total number of prescribed boxes."
+                );
+            }
+            return;
+        }
+
+        if (!category.contains("eyeglass")) {
+            return;
+        }
+
+        String type = trimToNull(item.getPrescriptionType());
+        if (type == null) {
+            throw new IllegalArgumentException("Select Frame Only or a prescription type for this eyeglass item.");
+        }
+        if ("Frame Only".equalsIgnoreCase(type)) {
+            if (prescription != null && !prescription.isEmpty()) {
+                throw new IllegalArgumentException("Frame Only items cannot include prescription power details.");
+            }
+            return;
+        }
+        if (!Set.of("Single Vision", "Progressive", "Bifocal").contains(type)) {
+            throw new IllegalArgumentException("Select a supported eyeglass prescription type.");
+        }
+        if (prescription == null || prescription.isEmpty()) {
+            throw new IllegalArgumentException("Eyeglass sales require saved manual or uploaded prescription details.");
+        }
+        if (!Boolean.TRUE.equals(prescription.get("confirmedByCashier"))) {
+            throw new IllegalArgumentException("Confirm the eyeglass prescription details before completing checkout.");
+        }
+
+        String mode = String.valueOf(prescription.getOrDefault("mode", "manual"))
+                .trim().toLowerCase(Locale.ROOT);
+        if ("image".equals(mode)) {
+            return; // The signed upload is verified separately before it is stored.
+        }
+        if (!"manual".equals(mode)) {
+            throw new IllegalArgumentException("Eyeglass prescription mode must be manual or image.");
+        }
+
+        boolean sameForBothEyes = Boolean.TRUE.equals(prescription.get("sameForBothEyes"));
+        boolean hasCylinder = Boolean.TRUE.equals(prescription.get("hasCylinder"));
+        boolean needsAddition = Boolean.TRUE.equals(prescription.get("needsAddition"));
+        validateManualEye(prescription.get("right"), "right", hasCylinder, needsAddition);
+        if (!sameForBothEyes) {
+            validateManualEye(prescription.get("left"), "left", hasCylinder, needsAddition);
+        }
+    }
+
+    private int validateContactEye(Map<?, ?> eye, String label) {
+        if (eye == null) return 0;
+        if (trimToNull(String.valueOf(eye.get("sph"))) == null) {
+            throw new IllegalArgumentException("Select SPH for the " + label + " contact lens eye.");
+        }
+        int boxes = positiveInteger(eye.get("boxes"), "Contact lens boxes for the " + label + " eye");
+        if (boxes > 6) {
+            throw new IllegalArgumentException("Contact lens boxes per eye cannot exceed six.");
+        }
+        String cylinder = trimToNull(String.valueOf(eye.get("cyl")));
+        String axis = trimToNull(String.valueOf(eye.get("axis")));
+        if ((cylinder == null) != (axis == null)) {
+            throw new IllegalArgumentException("Select both CYL and Axis, or leave both empty, for the " + label + " eye.");
+        }
+        if (axis != null) validateAxis(axis, label);
+        return boxes;
+    }
+
+    private void validateManualEye(
+            Object rawEye, String label, boolean hasCylinder, boolean needsAddition
+    ) {
+        if (!(rawEye instanceof Map<?, ?> eye)
+                || trimToNull(String.valueOf(eye.get("sph"))) == null) {
+            throw new IllegalArgumentException("Select SPH for the " + label + " eye.");
+        }
+        if (hasCylinder) {
+            if (trimToNull(String.valueOf(eye.get("cyl"))) == null) {
+                throw new IllegalArgumentException("Select CYL for the " + label + " eye.");
+            }
+            validateAxis(eye.get("axis"), label);
+        }
+        if (needsAddition && trimToNull(String.valueOf(eye.get("add"))) == null) {
+            throw new IllegalArgumentException("Select ADD for the " + label + " eye.");
+        }
+    }
+
+    private void validateAxis(Object rawAxis, String label) {
+        int axis;
+        try {
+            String value = String.valueOf(rawAxis);
+            if (!value.matches("\\d+")) throw new NumberFormatException();
+            axis = Integer.parseInt(value);
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("Enter a whole-number Axis from 0 to 180 for the " + label + " eye.");
+        }
+        if (axis < 0 || axis > 180) {
+            throw new IllegalArgumentException("Axis must be between 0 and 180 for the " + label + " eye.");
+        }
+    }
+
+    private int positiveInteger(Object rawValue, String field) {
+        try {
+            int value = new BigDecimal(String.valueOf(rawValue)).intValueExact();
+            if (value <= 0) throw new ArithmeticException();
+            return value;
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException(field + " must be a positive whole number.");
+        }
+    }
+
     private String serializePosPrescription(PosSaleItemRequest itemRequest) {
         Map<String, Object> prescription = itemRequest.getPrescription();
         List<Map<String, Object>> coatings = itemRequest.getCoatings();
@@ -516,7 +650,7 @@ public class PosCheckoutService {
             if ("contact".equalsIgnoreCase(itemRequest.getLensKind())) {
                 throw new IllegalArgumentException("Contact lens powers must use the contact prescription format.");
             }
-            for (String key : Set.of("mode", "sameForBothEyes", "hasCylinder", "needsAddition", "right", "left")) {
+            for (String key : Set.of("mode", "sameForBothEyes", "hasCylinder", "needsAddition", "confirmedByCashier", "right", "left")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
         } else if (!"none".equals(mode)) {
