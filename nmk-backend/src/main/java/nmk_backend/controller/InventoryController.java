@@ -182,7 +182,7 @@ public class InventoryController {
     }
 
 
-    @PostMapping("/products/{productId}/remove")
+    @PostMapping({"/products/{productId}/remove", "/products/{productId}/archive"})
     public ResponseEntity<?> removeProductFromInventory(
             @PathVariable Long productId,
             @Valid @RequestBody ProductRemovalRequest request,
