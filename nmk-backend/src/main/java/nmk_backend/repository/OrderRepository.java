@@ -94,6 +94,40 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     """)
     List<Order> findAllWithItems();
 
+    @Query(value = """
+        SELECT o.id
+        FROM customer_orders o
+        WHERE (:searchTerm IS NULL
+               OR CAST(o.id AS CHAR) LIKE CONCAT('%', :searchTerm, '%')
+               OR LOWER(COALESCE(o.customer_name, '')) LIKE CONCAT('%', LOWER(:searchTerm), '%')
+               OR LOWER(COALESCE(o.email, '')) LIKE CONCAT('%', LOWER(:searchTerm), '%')
+               OR COALESCE(o.phone, '') LIKE CONCAT('%', :searchTerm, '%'))
+          AND (:status IS NULL OR UPPER(COALESCE(o.order_status, 'PENDING')) = :status)
+          AND (:startDate IS NULL OR o.order_date >= :startDate)
+          AND (:endDate IS NULL OR o.order_date < :endDate)
+        ORDER BY o.order_date DESC, o.id DESC
+        """,
+        countQuery = """
+        SELECT COUNT(o.id)
+        FROM customer_orders o
+        WHERE (:searchTerm IS NULL
+               OR CAST(o.id AS CHAR) LIKE CONCAT('%', :searchTerm, '%')
+               OR LOWER(COALESCE(o.customer_name, '')) LIKE CONCAT('%', LOWER(:searchTerm), '%')
+               OR LOWER(COALESCE(o.email, '')) LIKE CONCAT('%', LOWER(:searchTerm), '%')
+               OR COALESCE(o.phone, '') LIKE CONCAT('%', :searchTerm, '%'))
+          AND (:status IS NULL OR UPPER(COALESCE(o.order_status, 'PENDING')) = :status)
+          AND (:startDate IS NULL OR o.order_date >= :startDate)
+          AND (:endDate IS NULL OR o.order_date < :endDate)
+        """,
+        nativeQuery = true)
+    Page<Long> findFilteredOrderIds(
+            @Param("searchTerm") String searchTerm,
+            @Param("status") String status,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate,
+            Pageable pageable
+    );
+
     @Query("SELECT o.id FROM Order o")
     Page<Long> findAllOrderIds(Pageable pageable);
 
