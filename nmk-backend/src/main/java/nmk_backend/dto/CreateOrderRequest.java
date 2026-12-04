@@ -3,26 +3,36 @@ package nmk_backend.dto;
 import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public class CreateOrderRequest {
 
+    @NotBlank
     @Size(max = 255)
     private String customerName;
     @Email
     @Size(max = 255)
     private String email;
-    @Size(max = 255)
+    @NotBlank
+    @Pattern(regexp = "[0-9]{10}", message = "Phone number must contain exactly 10 digits")
     private String phone;
+    @NotBlank
     @Size(max = 1000)
     private String address;
+    @NotBlank
     @Size(max = 255)
     private String city;
+    @NotBlank
     @Size(max = 255)
     private String state;
-    @Size(max = 255)
+    @NotBlank
+    @Pattern(regexp = "[0-9]{6}", message = "PIN code must contain exactly 6 digits")
     private String pincode;
 
+    @NotEmpty
     @Size(max = 100)
     @Valid
     private List<@jakarta.validation.constraints.NotNull @Valid OrderItemRequest> items;
