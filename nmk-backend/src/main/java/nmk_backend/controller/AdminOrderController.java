@@ -379,9 +379,10 @@ public class AdminOrderController {
                     "CLEAR_ORDERS"
             );
 
-            if (orderRefundRepository.count() > 0) {
+            if (orderRefundRepository.count() > 0
+                    || orderRepository.countOrdersWithFinancialOrReservationState() > 0) {
                 return ResponseEntity.status(409).body(Map.of(
-                        "message", "Orders with provider refund records cannot be cleared; financial refund history must be retained."
+                        "message", "Orders with payment-provider records, captured payments, refunds, or active stock reservations cannot be cleared. Preserve them for financial and inventory reconciliation."
                 ));
             }
 
