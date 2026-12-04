@@ -202,7 +202,7 @@ public class PosCheckoutService {
         if (request.getItems().size() > 100) {
             throw new IllegalArgumentException("A checkout cannot contain more than 100 item lines");
         }
-        if (request.getPayments().size() > 3) {
+        if (request.getPayments() != null && request.getPayments().size() > 3) {
             throw new IllegalArgumentException("A checkout can contain at most three payment methods");
         }
         if (request.getItems().stream().anyMatch(item ->
