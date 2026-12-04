@@ -70,6 +70,15 @@ class PosCheckoutRequestValidationTest {
     }
 
     @Test
+    void allowsEmptyPaymentListForWalletFundedCheckout() {
+        PosCheckoutRequest request = validRequest();
+        request.setPayments(List.of());
+
+        assertTrue(validator.validate(request).isEmpty(),
+                "The service calculates the final total and allows no tender only when wallet redemption covers it");
+    }
+
+    @Test
     void acceptsCheckoutAtExistingServiceLimits() {
         PosCheckoutRequest request = validRequest();
 
