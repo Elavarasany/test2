@@ -250,11 +250,18 @@ public class PosReturnService {
         }
 
         refundTotal = refundTotal.setScale(2, RoundingMode.HALF_UP);
-        if (refundTotal.compareTo(ZERO) <= 0 && !refundRequests.isEmpty()) {
-            throw new IllegalArgumentException("A zero-value return must not include refund payments");
+        refundTotal = refundTotal.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal previouslyPaidOut = Optional.ofNullable(
+                returnRepository.sumRecordedRefundPaymentsBySaleId(sale.getId())
+        ).orElse(ZERO);
+        BigDecimal refundablePaidAmount = PosReturnPricing.refundablePaidAmount(sale, previouslyPaidOut);
+        BigDecimal refundDue = refundTotal.min(refundablePaidAmount).setScale(2, RoundingMode.HALF_UP);
+
+        if (refundDue.compareTo(ZERO) <= 0 && !refundRequests.isEmpty()) {
+            throw new IllegalArgumentException("No collected amount remains available for a refund on this sale");
         }
-        if (refundTotal.compareTo(ZERO) > 0 && refundRequests.isEmpty()) {
-            throw new IllegalArgumentException("At least one refund payment is required");
+        if (refundDue.compareTo(ZERO) > 0 && refundRequests.isEmpty()) {
+            throw new IllegalArgumentException("Refund payment allocation is required for the amount actually collected");
         }
 
         BigDecimal refundPaymentTotal = ZERO;
@@ -284,8 +291,11 @@ public class PosReturnService {
             paymentIndex++;
         }
 
-        if (refundPaymentTotal.setScale(2, RoundingMode.HALF_UP).compareTo(refundTotal) != 0) {
-            throw new IllegalArgumentException("Refund payment allocations must equal the calculated refund total exactly");
+        if (refundPaymentTotal.setScale(2, RoundingMode.HALF_UP).compareTo(refundDue) != 0) {
+            throw new IllegalArgumentException(
+                    "Refund payment allocations must equal the refundable amount actually collected ("
+                            + refundDue.toPlainString() + ")"
+            );
         }
 
         BigDecimal previousSaleRefunds = Optional.ofNullable(
