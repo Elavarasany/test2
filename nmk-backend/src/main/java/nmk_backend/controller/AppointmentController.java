@@ -20,8 +20,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
 
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -36,6 +36,7 @@ public class AppointmentController {
 
     private final AppointmentRepository appointmentRepository;
     private final ZoneId businessZone;
+    private final Clock clock;
     private final JdbcTemplate jdbcTemplate;
 
     public AppointmentController(
@@ -44,10 +45,22 @@ public class AppointmentController {
             JdbcTemplate jdbcTemplate,
             @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone
     ) {
+        this(appointmentRepository, authorizationService, jdbcTemplate,
+                businessTimeZone, Clock.system(ZoneId.of(businessTimeZone)));
+    }
+
+    AppointmentController(
+            AppointmentRepository appointmentRepository,
+            AdminActionAuthorizationService authorizationService,
+            JdbcTemplate jdbcTemplate,
+            String businessTimeZone,
+            Clock clock
+    ) {
         this.appointmentRepository = appointmentRepository;
         this.authorizationService = authorizationService;
         this.jdbcTemplate = jdbcTemplate;
         this.businessZone = ZoneId.of(businessTimeZone);
+        this.clock = clock.withZone(this.businessZone);
     }
     @DeleteMapping("/clear")
     @Transactional
@@ -105,14 +118,14 @@ public class AppointmentController {
                     .body(Map.of("message", "Please provide all required details."));
         }
 
-        if (appointment.getAppointmentDate().isBefore(LocalDate.now(businessZone))) {
+        if (appointment.getAppointmentDate().isBefore(LocalDate.now(clock))) {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "Appointment date cannot be in the past."));
         }
 
         LocalTime time = appointment.getAppointmentTime();
-        if (appointment.getAppointmentDate().equals(LocalDate.now(businessZone))
-                && !time.isAfter(LocalTime.now(businessZone))) {
+        if (appointment.getAppointmentDate().equals(LocalDate.now(clock))
+                && !time.isAfter(LocalTime.now(clock))) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "Appointment time has already passed. Please choose a future slot."
             ));
