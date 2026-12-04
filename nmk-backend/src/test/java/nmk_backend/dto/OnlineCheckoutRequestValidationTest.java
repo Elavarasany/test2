@@ -89,6 +89,30 @@ class OnlineCheckoutRequestValidationTest {
     }
 
     @Test
+    void rejectsMissingOrMalformedRequiredDeliveryDetails() {
+        CreateOrderRequest request = validRequest();
+        request.setCustomerName("   ");
+        request.setPhone("+91 9876543210");
+        request.setAddress(" ");
+        request.setCity("");
+        request.setState(" ");
+        request.setPincode("60420");
+        request.setItems(List.of());
+
+        Set<String> invalidFields = validator.validate(request).stream()
+                .map(v -> v.getPropertyPath().toString())
+                .collect(Collectors.toSet());
+
+        assertTrue(invalidFields.contains("customerName"));
+        assertTrue(invalidFields.contains("phone"));
+        assertTrue(invalidFields.contains("address"));
+        assertTrue(invalidFields.contains("city"));
+        assertTrue(invalidFields.contains("state"));
+        assertTrue(invalidFields.contains("pincode"));
+        assertTrue(invalidFields.contains("items"));
+    }
+
+    @Test
     void acceptsRequestsAtConfiguredFieldLimits() {
         CreateOrderRequest request = validRequest();
         request.setCustomerName("N".repeat(255));
