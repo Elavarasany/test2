@@ -81,6 +81,25 @@ class StockCountServiceTest {
     }
 
     @Test
+    void startingCountIsRejectedWhileOnlineReservationsExist() {
+        InventoryBalance balance = new InventoryBalance();
+        balance.setLocation(location);
+        balance.setVariant(variant);
+        balance.setOnHandQuantity(10);
+        balance.setReservedQuantity(2);
+        when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
+        when(sessionRepository.findFirstByLocationIdAndStatusInOrderByStartedAtDesc(eq(1L), anyList()))
+                .thenReturn(Optional.empty());
+        when(balanceRepository.findByLocationId(1L)).thenReturn(List.of(balance));
+
+        assertThrows(nmk_backend.exception.InventoryConflictException.class,
+                () -> service.start(new StockCountStartRequest(1L, "Quarterly physical count"), "manager.one"));
+        assertFalse(location.isStockCountLocked());
+        verify(sessionRepository, never()).saveAndFlush(any(StockCountSession.class));
+        verifyNoInteractions(variantRepository, lineRepository);
+    }
+
+    @Test
     void startingCountFreezesLocationAndCapturesExpectedStock() {
         InventoryBalance balance = new InventoryBalance();
         balance.setLocation(location);
