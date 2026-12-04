@@ -113,6 +113,7 @@ public class SecurityConfig {
                                 "/api/admin/pos/customers",
                                 "/api/admin/pos/customers/history",
                                 "/api/admin/pos/customers/online-history",
+                                "/api/admin/pos/customers/wallet",
                                 "/api/admin/pos/sales/*/items/*/prescription")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.PUT, "/api/admin/pos/customers/whatsapp-consent")
