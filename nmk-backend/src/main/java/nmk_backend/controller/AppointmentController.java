@@ -3,6 +3,8 @@ package nmk_backend.controller;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.EmptyResultDataAccessException;
 import java.util.Map;
 
 import nmk_backend.entity.Appointment;
@@ -33,14 +35,17 @@ public class AppointmentController {
 
     private final AppointmentRepository appointmentRepository;
     private final ZoneId businessZone;
+    private final JdbcTemplate jdbcTemplate;
 
     public AppointmentController(
             AppointmentRepository appointmentRepository,
             AdminActionAuthorizationService authorizationService,
+            JdbcTemplate jdbcTemplate,
             @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone
     ) {
         this.appointmentRepository = appointmentRepository;
         this.authorizationService = authorizationService;
+        this.jdbcTemplate = jdbcTemplate;
         this.businessZone = ZoneId.of(businessTimeZone);
     }
     @DeleteMapping("/clear")
@@ -65,6 +70,7 @@ public class AppointmentController {
                     "CLEAR_APPOINTMENTS"
             );
 
+            lockAppointmentBookings();
             long deletedCount = appointmentRepository.count();
 
             appointmentRepository.deleteAll();
@@ -83,6 +89,7 @@ public class AppointmentController {
 
     // Customer: Book an appointment
     @PostMapping
+    @Transactional
     public ResponseEntity<?> bookAppointment(
             @Valid @RequestBody Appointment appointment) {
 
@@ -118,6 +125,17 @@ public class AppointmentController {
                     ));
         }
 
+        // Serialize all appointment writes for this single-store calendar. The database
+        // row lock closes the check-then-insert race between simultaneous customers.
+        lockAppointmentBookings();
+        if (appointmentRepository.existsByAppointmentDateAndAppointmentTimeAndStatusIn(
+                appointment.getAppointmentDate(), appointment.getAppointmentTime(),
+                List.of("PENDING", "CONFIRMED"))) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "message", "That appointment slot was just booked. Please choose another time."
+            ));
+        }
+
         appointment.setId(null);
         appointment.setStatus("PENDING");
         appointment.setCreatedAt(null);
@@ -150,20 +168,49 @@ public class AppointmentController {
 
     // Admin: Update appointment status
     @PutMapping("/{id}/status")
+    @Transactional
     public ResponseEntity<?> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody AppointmentStatusRequest request) {
 
-        Appointment appointment = appointmentRepository.findById(id)
+        lockAppointmentBookings();
+        Appointment appointment = appointmentRepository.findByIdForUpdate(id)
                 .orElse(null);
 
         if (appointment == null) {
             return ResponseEntity.notFound().build();
         }
 
+        String current = appointment.getStatus() == null ? "PENDING" : appointment.getStatus();
         String status = request.status();
+        boolean allowed = switch (current) {
+            case "PENDING" -> Set.of("CONFIRMED", "CANCELLED").contains(status);
+            case "CONFIRMED" -> Set.of("COMPLETED", "CANCELLED").contains(status);
+            default -> false;
+        };
+        if (current.equals(status)) {
+            return ResponseEntity.ok(AppointmentResponse.from(appointment));
+        }
+        if (!allowed) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Invalid appointment transition from " + current + " to " + status + "."
+            ));
+        }
         appointment.setStatus(status);
 
         return ResponseEntity.ok(AppointmentResponse.from(appointmentRepository.save(appointment)));
+    }
+    private void lockAppointmentBookings() {
+        try {
+            jdbcTemplate.queryForObject(
+                    "SELECT id FROM appointment_booking_lock WHERE id = 1 FOR UPDATE",
+                    Long.class
+            );
+        } catch (EmptyResultDataAccessException missingLockRow) {
+            throw new IllegalStateException(
+                    "Appointment booking lock is missing. Apply manual migration 039 before enabling bookings.",
+                    missingLockRow
+            );
+        }
     }
 }
