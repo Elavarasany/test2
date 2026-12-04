@@ -1029,4 +1029,24 @@ class InventoryServiceTest {
         verify(movementRepository, never()).saveAndFlush(any());
     }
 
+
+    @Test
+    void archivedProductCanHaveAnExplicitNegativeStockAdjustment() {
+        product.setActive(false);
+        product.setArchivedAt(java.time.LocalDateTime.now());
+        stubLocation();
+        stubActiveProductAndVariant();
+        stubNewMovement();
+        stubExistingBalance();
+
+        InventoryBalance result = inventoryService.adjustStockByAdmin(
+                1L, 2L, -2, "ARCHIVED-WRITEOFF-001", 99L, "Damaged archived stock"
+        );
+
+        assertEquals(8, result.getOnHandQuantity());
+        assertEquals(2, result.getReservedQuantity());
+        assertEquals(6, result.getAvailableQuantity());
+        verify(movementRepository).saveAndFlush(any());
+    }
+
 }
