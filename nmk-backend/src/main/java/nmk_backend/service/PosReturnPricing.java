@@ -53,6 +53,20 @@ public final class PosReturnPricing {
                 .max(ZERO).setScale(2, RoundingMode.HALF_UP);
     }
 
+    /**
+     * Returns only the unrefunded amount actually collected against the original sale.
+     * The sale's unpaid balance is deliberately not reduced by a return.
+     */
+    public static BigDecimal refundablePaidAmount(PosSale sale, BigDecimal previouslyRefunded) {
+        Objects.requireNonNull(sale, "Original sale is required");
+        Objects.requireNonNull(previouslyRefunded, "Previously refunded amount is required");
+        BigDecimal collected = sale.getPayments().stream()
+                .map(payment -> payment.getAmount() == null ? ZERO : payment.getAmount())
+                .reduce(ZERO, BigDecimal::add);
+        return collected.subtract(previouslyRefunded)
+                .max(ZERO).setScale(2, RoundingMode.HALF_UP);
+    }
+
     /** Uses the same remainder-on-final-quantity rule as ordinary returns. */
     public static BigDecimal refundForQuantity(
             BigDecimal netLineValue, int soldQuantity, int remainingQuantity,
