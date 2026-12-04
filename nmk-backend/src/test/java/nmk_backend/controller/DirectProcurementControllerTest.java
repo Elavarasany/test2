@@ -25,8 +25,8 @@ class DirectProcurementControllerTest {
         authentication = mock(Authentication.class);
         locations = mock(AdminLocationAccessService.class);
         when(authentication.getName()).thenReturn("manager.one");
-        when(authentication.getAuthorities()).thenReturn(
-                List.of(new SimpleGrantedAuthority("ROLE_MANAGER")));
+        doReturn(List.of(new SimpleGrantedAuthority("ROLE_MANAGER")))
+                .when(authentication).getAuthorities();
     }
 
     @Test
