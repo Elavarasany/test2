@@ -1,6 +1,9 @@
 package nmk_backend.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -23,6 +26,7 @@ import java.util.*;
 
 @Service
 public class WhatsAppBillService {
+    private static final Logger log = LoggerFactory.getLogger(WhatsAppBillService.class);
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
@@ -38,6 +42,23 @@ public class WhatsAppBillService {
     public WhatsAppBillService(JdbcTemplate jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+    }
+
+    /**
+     * Logs only whether required WhatsApp settings are present.
+     * Never logs access tokens, app secrets, or phone-number identifiers.
+     */
+    @PostConstruct
+    public void verifyWhatsAppConfiguration() {
+        log.info(
+                "WhatsApp configuration: enabled={}, phoneNumberConfigured={}, " +
+                        "accessTokenConfigured={}, templateConfigured={}, apiVersion={}",
+                enabled,
+                !isBlank(phoneNumberId),
+                !isBlank(accessToken),
+                !isBlank(templateName),
+                apiVersion
+        );
     }
 
     @Transactional
