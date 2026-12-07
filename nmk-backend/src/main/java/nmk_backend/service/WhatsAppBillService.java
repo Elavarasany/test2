@@ -2,14 +2,9 @@ package nmk_backend.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.lowagie.text.Document;
-import com.lowagie.text.Font;
-import com.lowagie.text.PageSize;
-import com.lowagie.text.Paragraph;
-import com.lowagie.text.Phrase;
-import com.lowagie.text.pdf.PdfPCell;
-import com.lowagie.text.pdf.PdfPTable;
-import com.lowagie.text.pdf.PdfWriter;
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -140,8 +135,9 @@ public class WhatsAppBillService {
     private void sendOne(Long outboxId) {
         try {
             Map<String,Object> data = jdbc.query("""
-                SELECT o.sale_id, o.recipient_phone, s.invoice_number, s.customer_name, s.subtotal,
-                       s.discount_amount, s.grand_total, s.balance_due, s.created_at
+                SELECT o.sale_id, o.recipient_phone, s.invoice_number, s.customer_name, s.customer_phone,
+                       s.cashier_username, s.location_id, s.subtotal, s.discount_amount, s.grand_total,
+                       s.balance_due, s.wallet_amount_earned, s.wallet_amount_redeemed, s.created_at
                 FROM whatsapp_bill_outbox o JOIN pos_sales s ON s.id=o.sale_id
                 WHERE o.id=?
                 """, rs -> {
@@ -149,14 +145,17 @@ public class WhatsAppBillService {
                     Map<String,Object> m = new LinkedHashMap<>();
                     m.put("saleId", rs.getLong("sale_id")); m.put("phone", rs.getString("recipient_phone"));
                     m.put("invoice", rs.getString("invoice_number")); m.put("customer", rs.getString("customer_name"));
+                    m.put("customerPhone", rs.getString("customer_phone")); m.put("cashier", rs.getString("cashier_username"));
+                    m.put("locationId", rs.getLong("location_id"));
                     m.put("subtotal", rs.getBigDecimal("subtotal")); m.put("discount", rs.getBigDecimal("discount_amount"));
                     m.put("total", rs.getBigDecimal("grand_total")); m.put("balance", rs.getBigDecimal("balance_due"));
+                    m.put("walletEarned", rs.getBigDecimal("wallet_amount_earned"));
+                    m.put("walletRedeemed", rs.getBigDecimal("wallet_amount_redeemed"));
                     m.put("created", rs.getTimestamp("created_at")); return m;
                 }, outboxId);
-            byte[] pdf = buildInvoice(data);
-            String mediaId = uploadPdf(pdf, String.valueOf(data.get("invoice")) + ".pdf");
-            String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId,
-                    String.valueOf(data.get("invoice")) + ".pdf");
+            byte[] invoiceImage = buildInvoiceImage(data);
+            String mediaId = uploadImage(invoiceImage, String.valueOf(data.get("invoice")) + ".png");
+            String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId);
             jdbc.update("""
                 UPDATE whatsapp_bill_outbox
                 SET status='SENT', provider_message_id=?, sent_at=NOW(), last_error=NULL, updated_at=NOW()
@@ -176,71 +175,185 @@ public class WhatsAppBillService {
         }
     }
 
-    private byte[] buildInvoice(Map<String,Object> sale) throws Exception {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Document doc = new Document(PageSize.A4, 36, 36, 36, 36);
-        PdfWriter.getInstance(doc, out);
-        doc.open();
-        Font heading = new Font(Font.HELVETICA, 18, Font.BOLD);
-        Font normal = new Font(Font.HELVETICA, 10, Font.NORMAL);
-        doc.add(new Paragraph("NMK OPTICALS", heading));
-        doc.add(new Paragraph("INVOICE: " + sale.get("invoice"), normal));
-        doc.add(new Paragraph("Customer: " + Objects.toString(sale.get("customer"), "Walk-in"), normal));
-        doc.add(new Paragraph("Date: " + sale.get("created"), normal));
-        doc.add(new Paragraph(" ", normal));
-        PdfPTable items = new PdfPTable(new float[]{5,1,2,2});
-        items.setWidthPercentage(100);
-        for (String h : List.of("Product", "Qty", "Unit price", "Amount")) {
-            PdfPCell c = new PdfPCell(new Phrase(h, new Font(Font.HELVETICA,10,Font.BOLD)));
-            c.setPadding(6); items.addCell(c);
+    /**
+     * Renders the complete POS invoice as a high-resolution PNG for the
+     * approved WhatsApp IMAGE-header template. All monetary values are read
+     * from the persisted sale snapshot; this method never recalculates totals.
+     */
+    private byte[] buildInvoiceImage(Map<String,Object> sale) throws Exception {
+        List<String> lines = new ArrayList<>();
+        lines.add("NMK OPTICALS");
+        lines.add("TAX INVOICE / RETAIL INVOICE");
+        lines.add("Invoice: " + Objects.toString(sale.get("invoice"), "-"));
+        lines.add("Date: " + Objects.toString(sale.get("created"), "-"));
+        lines.add("Customer: " + Objects.toString(sale.get("customer"), "Walk-in"));
+        lines.add("Mobile: " + Objects.toString(sale.get("customerPhone"), "-"));
+        lines.add("Cashier: " + Objects.toString(sale.get("cashier"), "-"));
+
+        Map<String,Object> location = jdbc.query("""
+            SELECT code, name, address_snapshot FROM inventory_locations WHERE id=?
+            """, rs -> {
+                if (!rs.next()) return Map.of();
+                Map<String,Object> row = new LinkedHashMap<>();
+                row.put("code", rs.getString("code"));
+                row.put("name", rs.getString("name"));
+                row.put("address", rs.getString("address_snapshot"));
+                return row;
+            }, sale.get("locationId"));
+        lines.add("Store: " + Objects.toString(location.get("name"), "NMK Opticals")
+                + " (" + Objects.toString(location.get("code"), "-") + ")");
+        if (location.get("address") != null && !String.valueOf(location.get("address")).isBlank()) {
+            lines.add("Address: " + location.get("address"));
         }
-        List<Map<String,Object>> rows = jdbc.query("""
-            SELECT product_name, variant_name, quantity, unit_price, line_total
+        lines.add("");
+        lines.add("ITEMIZED PURCHASE");
+        lines.add("------------------------------------------------------------");
+
+        List<Map<String,Object>> items = jdbc.query("""
+            SELECT product_name, variant_name, sku, quantity, unit_price, line_total,
+                   prescription_type, lens_type, photochromic, prescription_json
             FROM pos_sale_items WHERE sale_id=? ORDER BY id
-            """, (rs, row) -> {
-                Map<String,Object> m = new LinkedHashMap<>();
-                m.put("product", rs.getString("product_name"));
-                m.put("variant", rs.getString("variant_name"));
-                m.put("qty", rs.getInt("quantity")); m.put("unit", rs.getBigDecimal("unit_price"));
-                m.put("line", rs.getBigDecimal("line_total")); return m;
+            """, (rs, rowNum) -> {
+                Map<String,Object> item = new LinkedHashMap<>();
+                item.put("product", rs.getString("product_name"));
+                item.put("variant", rs.getString("variant_name"));
+                item.put("sku", rs.getString("sku"));
+                item.put("quantity", rs.getInt("quantity"));
+                item.put("unitPrice", rs.getBigDecimal("unit_price"));
+                item.put("lineTotal", rs.getBigDecimal("line_total"));
+                item.put("prescriptionType", rs.getString("prescription_type"));
+                item.put("lensType", rs.getString("lens_type"));
+                item.put("photochromic", rs.getObject("photochromic"));
+                item.put("prescriptionJson", rs.getString("prescription_json"));
+                return item;
             }, sale.get("saleId"));
-        for (Map<String,Object> row : rows) {
-            items.addCell(Objects.toString(row.get("product"), "") + " " + Objects.toString(row.get("variant"), ""));
-            items.addCell(String.valueOf(row.get("qty")));
-            items.addCell(String.valueOf(row.get("unit")));
-            items.addCell(String.valueOf(row.get("line")));
+
+        int index = 1;
+        for (Map<String,Object> item : items) {
+            lines.add(index++ + ". " + Objects.toString(item.get("product"), "Product"));
+            if (item.get("variant") != null) lines.add("   Variant: " + item.get("variant"));
+            if (item.get("sku") != null) lines.add("   SKU: " + item.get("sku"));
+            lines.add("   Qty: " + item.get("quantity") + " x " + moneyText(item.get("unitPrice"))
+                    + " = " + moneyText(item.get("lineTotal")));
+            if (item.get("prescriptionType") != null) lines.add("   Power type: " + item.get("prescriptionType"));
+            if (item.get("lensType") != null) lines.add("   Lens type: " + item.get("lensType"));
+            if (Boolean.TRUE.equals(item.get("photochromic"))) lines.add("   Photochromic: Yes");
+            String prescriptionJson = Objects.toString(item.get("prescriptionJson"), "");
+            if (!prescriptionJson.isBlank()) {
+                try {
+                    JsonNode prescription = mapper.readTree(prescriptionJson);
+                    String printable = prescription.toString();
+                    if (printable.length() > 1400) printable = printable.substring(0, 1400) + "...";
+                    lines.add("   Prescription / lens options: " + printable);
+                } catch (Exception ignored) {
+                    lines.add("   Prescription details: recorded");
+                }
+            }
+            lines.add("");
         }
-        doc.add(items);
-        doc.add(new Paragraph(" ", normal));
-        doc.add(new Paragraph("Subtotal: " + sale.get("subtotal"), normal));
-        doc.add(new Paragraph("Discount: " + sale.get("discount"), normal));
-        doc.add(new Paragraph("Grand total: " + sale.get("total"), new Font(Font.HELVETICA,12,Font.BOLD)));
-        doc.add(new Paragraph("Balance due: " + sale.get("balance"), normal));
-        doc.add(new Paragraph("Thank you for choosing NMK Opticals.", normal));
-        doc.close();
+
+        lines.add("------------------------------------------------------------");
+        lines.add("Subtotal: " + moneyText(sale.get("subtotal")));
+        lines.add("Discount: -" + moneyText(sale.get("discount")));
+        lines.add("Wallet redeemed: -" + moneyText(sale.get("walletRedeemed")));
+        lines.add("GRAND TOTAL: " + moneyText(sale.get("total")));
+        lines.add("");
+        lines.add("PAYMENT BREAKDOWN");
+        List<Map<String,Object>> payments = jdbc.query("""
+            SELECT payment_method, amount, transaction_reference, tendered_amount, change_amount
+            FROM pos_payments WHERE sale_id=? ORDER BY id
+            """, (rs, rowNum) -> {
+                Map<String,Object> payment = new LinkedHashMap<>();
+                payment.put("method", rs.getString("payment_method"));
+                payment.put("amount", rs.getBigDecimal("amount"));
+                payment.put("reference", rs.getString("transaction_reference"));
+                payment.put("tendered", rs.getBigDecimal("tendered_amount"));
+                payment.put("change", rs.getBigDecimal("change_amount"));
+                return payment;
+            }, sale.get("saleId"));
+        if (payments.isEmpty()) lines.add("Paid using wallet / no external payment");
+        for (Map<String,Object> payment : payments) {
+            lines.add(Objects.toString(payment.get("method"), "PAYMENT") + ": " + moneyText(payment.get("amount")));
+            if (payment.get("reference") != null) lines.add("   Reference: " + payment.get("reference"));
+            if (payment.get("tendered") != null) lines.add("   Cash tendered: " + moneyText(payment.get("tendered"))
+                    + " | Change: " + moneyText(payment.get("change")));
+        }
+        lines.add("Amount paid: " + moneyText(payments.stream()
+                .map(p -> (java.math.BigDecimal) p.get("amount"))
+                .filter(Objects::nonNull).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)));
+        lines.add("Balance due: " + moneyText(sale.get("balance")));
+        lines.add("Wallet earned: " + moneyText(sale.get("walletEarned")));
+        lines.add("");
+        lines.add("Thank you for choosing NMK Opticals.");
+        lines.add("Please contact the store if you have any questions.");
+
+        final int width = 1200;
+        final int left = 72;
+        final int top = 72;
+        final int lineHeight = 38;
+        final int maxChars = 76;
+        List<String> wrapped = new ArrayList<>();
+        for (String line : lines) {
+            if (line.isEmpty()) { wrapped.add(""); continue; }
+            String remaining = line;
+            while (remaining.length() > maxChars) {
+                int split = remaining.lastIndexOf(' ', maxChars);
+                if (split < 1) split = maxChars;
+                wrapped.add(remaining.substring(0, split));
+                remaining = remaining.substring(split).stripLeading();
+            }
+            wrapped.add(remaining);
+        }
+        int height = Math.max(900, top * 2 + wrapped.size() * lineHeight);
+        if (height > 12000) throw new IllegalStateException("Invoice contains too much detail to fit a WhatsApp image.");
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setColor(Color.WHITE); g.fillRect(0, 0, width, height);
+            int y = top;
+            for (int i = 0; i < wrapped.size(); i++) {
+                String line = wrapped.get(i);
+                boolean heading = i == 0 || line.equals("ITEMIZED PURCHASE")
+                        || line.equals("PAYMENT BREAKDOWN") || line.startsWith("GRAND TOTAL:");
+                g.setFont(new java.awt.Font("SansSerif", heading ? java.awt.Font.BOLD : java.awt.Font.PLAIN,
+                        i == 0 ? 42 : heading ? 28 : 23));
+                g.setColor(heading ? new Color(3, 6, 19) : new Color(45, 49, 58));
+                g.drawString(line, left, y);
+                y += lineHeight;
+            }
+            g.setColor(new Color(3, 6, 19));
+            g.fillRect(left, 24, width - left * 2, 8);
+        } finally {
+            g.dispose();
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (!ImageIO.write(image, "png", out)) throw new IllegalStateException("PNG invoice image could not be generated.");
         return out.toByteArray();
     }
 
-    private String uploadPdf(byte[] pdf, String filename) throws Exception {
+    private String uploadImage(byte[] image, String filename) throws Exception {
         String boundary = "----NMKWhatsApp" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         writePart(body, boundary, "messaging_product", "whatsapp");
-        writePart(body, boundary, "type", "application/pdf");
-        body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\nContent-Type: application/pdf\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        body.write(pdf); body.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        writePart(body, boundary, "type", "image/png");
+        body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\\"file\\"; filename=\\""
+                + filename + "\\"\r\nContent-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.write(image);
+        body.write("\r\n".getBytes(StandardCharsets.UTF_8));
         body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://graph.facebook.com/" + apiVersion + "/" + phoneNumberId + "/media"))
                 .header("Authorization", "Bearer " + accessToken)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .timeout(java.time.Duration.ofSeconds(30))
+                .timeout(java.time.Duration.ofSeconds(45))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
-        JsonNode response = execute(req);
-        return requiredText(response, "id");
+        return requiredText(execute(req), "id");
     }
 
-    private String sendInvoiceTemplate(String to, String mediaId, String filename) throws Exception {
-        Map<String,Object> document = Map.of("id", mediaId, "filename", filename);
-        Map<String,Object> headerParameter = Map.of("type", "document", "document", document);
+    private String sendInvoiceTemplate(String to, String mediaId) throws Exception {
+        Map<String,Object> image = Map.of("id", mediaId);
+        Map<String,Object> headerParameter = Map.of("type", "image", "image", image);
         Map<String,Object> header = Map.of("type", "header", "parameters", List.of(headerParameter));
         Map<String,Object> template = Map.of("name", templateName, "language", Map.of("code", templateLanguage),
                 "components", List.of(header));
@@ -254,6 +367,12 @@ public class WhatsAppBillService {
         JsonNode messages = response.path("messages");
         if (!messages.isArray() || messages.isEmpty()) throw new IllegalStateException("Meta did not return a WhatsApp message ID");
         return requiredText(messages.get(0), "id");
+    }
+
+    private String moneyText(Object value) {
+        if (value == null) return "INR 0.00";
+        if (value instanceof java.math.BigDecimal amount) return "INR " + amount.setScale(2, java.math.RoundingMode.HALF_UP);
+        return "INR " + value;
     }
 
     private JsonNode execute(HttpRequest req) throws Exception {
