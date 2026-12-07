@@ -55,6 +55,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             Pageable pageable
     );
 
+    @EntityGraph(attributePaths = "items")
+    Optional<Order> findByCheckoutIdempotencyKey(String checkoutIdempotencyKey);
+
     Optional<Order> findByRazorpayOrderId(String razorpayOrderId);
 
     Optional<Order> findByRazorpayPaymentId(String razorpayPaymentId);
