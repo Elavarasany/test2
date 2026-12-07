@@ -79,7 +79,7 @@ public class WhatsAppBillService {
         Boolean consent = jdbc.query(
                 "SELECT opted_in FROM whatsapp_customer_consents WHERE customer_key = ?",
                 rs -> rs.next() ? rs.getBoolean(1) : null, key);
-        String status = Boolean.TRUE.equals(consent) ? "PENDING" : "SKIPPED_CONSENT";
+        String status = Boolean.TRUE.equals(consent) ? "AWAITING_IMAGE" : "SKIPPED_CONSENT";
         String reason = Boolean.TRUE.equals(consent) ? null : "Customer WhatsApp opt-in is not recorded";
         jdbc.update("""
             INSERT INTO whatsapp_bill_outbox
@@ -87,6 +87,26 @@ public class WhatsAppBillService {
             VALUES (?, ?, ?, ?, 0, NOW(), NOW(), NOW())
             ON DUPLICATE KEY UPDATE sale_id = sale_id
             """, saleId, phone, status, reason);
+    }
+
+    /** Stores the exact browser-rendered POS receipt before the outbox becomes dispatchable. */
+    @Transactional
+    public boolean attachInvoiceImage(Long saleId, byte[] image, String contentType) {
+        if (saleId == null || saleId <= 0) throw new IllegalArgumentException("A valid sale ID is required.");
+        if (image == null || image.length == 0 || image.length > 5 * 1024 * 1024) {
+            throw new IllegalArgumentException("Invoice image must be between 1 byte and 5 MB.");
+        }
+        if (!"image/png".equalsIgnoreCase(contentType)) {
+            throw new IllegalArgumentException("Only PNG invoice images are accepted.");
+        }
+        int changed = jdbc.update("""
+            UPDATE whatsapp_bill_outbox
+            SET invoice_image=?, invoice_image_content_type='image/png',
+                status=IF(status='AWAITING_IMAGE','PENDING',status),
+                last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
+            WHERE sale_id=? AND status IN ('AWAITING_IMAGE','PENDING')
+            """, image, saleId);
+        return changed == 1;
     }
 
     @Transactional
@@ -159,7 +179,7 @@ public class WhatsAppBillService {
     private void sendOne(Long outboxId) {
         try {
             Map<String,Object> data = jdbc.query("""
-                SELECT o.sale_id, o.recipient_phone, s.invoice_number, s.customer_name, s.customer_phone,
+                SELECT o.sale_id, o.recipient_phone, o.invoice_image, s.invoice_number, s.customer_name, s.customer_phone,
                        s.cashier_username, s.location_id, s.subtotal, s.discount_amount, s.grand_total,
                        s.balance_due, s.wallet_amount_earned, s.wallet_amount_redeemed, s.created_at
                 FROM whatsapp_bill_outbox o JOIN pos_sales s ON s.id=o.sale_id
@@ -168,6 +188,7 @@ public class WhatsAppBillService {
                     if (!rs.next()) throw new IllegalStateException("Invoice sale was not found");
                     Map<String,Object> m = new LinkedHashMap<>();
                     m.put("saleId", rs.getLong("sale_id")); m.put("phone", rs.getString("recipient_phone"));
+                    m.put("invoiceImage", rs.getBytes("invoice_image"));
                     m.put("invoice", rs.getString("invoice_number")); m.put("customer", rs.getString("customer_name"));
                     m.put("customerPhone", rs.getString("customer_phone")); m.put("cashier", rs.getString("cashier_username"));
                     m.put("locationId", rs.getLong("location_id"));
@@ -177,7 +198,8 @@ public class WhatsAppBillService {
                     m.put("walletRedeemed", rs.getBigDecimal("wallet_amount_redeemed"));
                     m.put("created", rs.getTimestamp("created_at")); return m;
                 }, outboxId);
-            byte[] invoiceImage = buildInvoiceImage(data);
+            byte[] invoiceImage = data.get("invoiceImage") instanceof byte[] exactReceipt && exactReceipt.length > 0
+                    ? exactReceipt : buildInvoiceImage(data);
             String mediaId = uploadImage(invoiceImage, String.valueOf(data.get("invoice")) + ".png");
             String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId);
             jdbc.update("""
