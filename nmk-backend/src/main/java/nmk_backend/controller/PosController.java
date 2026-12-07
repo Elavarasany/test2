@@ -18,6 +18,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -297,6 +299,28 @@ public class PosController {
             ));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @PostMapping(value = "/sales/{saleId}/whatsapp-invoice-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> attachWhatsAppInvoiceImage(
+            @PathVariable Long saleId,
+            @RequestPart("file") MultipartFile file
+    ) {
+        if (saleId == null || saleId <= 0 || file == null || file.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "A valid sale ID and invoice image are required."));
+        }
+        if (whatsAppBillService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
+        }
+        try {
+            boolean queued = whatsAppBillService.attachInvoiceImage(saleId, file.getBytes(), file.getContentType());
+            return ResponseEntity.accepted().body(Map.of("saleId", saleId, "queued", queued,
+                    "status", queued ? "PENDING" : "NOT_QUEUED"));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        } catch (java.io.IOException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Invoice image could not be read."));
         }
     }
 
