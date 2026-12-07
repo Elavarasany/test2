@@ -20,6 +20,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -99,6 +105,18 @@ public class OrderService {
                 || request.getItems().isEmpty()) {
             throw new IllegalArgumentException("Cart is empty");
         }
+        if (request.getCheckoutIdempotencyKey() == null
+                || request.getCheckoutIdempotencyKey().isBlank()
+                || request.getCheckoutIdempotencyKey().trim().length() > 100) {
+            throw new IllegalArgumentException("A valid checkout idempotency key is required.");
+        }
+
+        String checkoutKey = request.getCheckoutIdempotencyKey().trim();
+        String checkoutFingerprint = checkoutRequestFingerprint(request);
+        Order existingCheckout = findExistingCheckout(checkoutKey, checkoutFingerprint);
+        if (existingCheckout != null) {
+            return existingCheckout;
+        }
 
         if (checkoutLocationCode == null
                 || checkoutLocationCode.isBlank()) {
@@ -123,6 +141,13 @@ public class OrderService {
             throw new IllegalStateException(
                     "Checkout inventory location is inactive."
             );
+        }
+
+        // The location lock serializes concurrent requests using the same checkout key.
+        // Recheck after acquiring it so only one request can reserve the cart.
+        existingCheckout = findExistingCheckout(checkoutKey, checkoutFingerprint);
+        if (existingCheckout != null) {
+            return existingCheckout;
         }
 
         /*
@@ -220,6 +245,8 @@ public class OrderService {
         order.setState(request.getState());
         order.setPincode(request.getPincode());
         order.setPaymentStatus("PENDING");
+        order.setCheckoutIdempotencyKey(checkoutKey);
+        order.setCheckoutRequestFingerprint(checkoutFingerprint);
         order.setReservationType(VARIANT_INVENTORY);
         order.setInventoryLocationId(location.getId());
 
@@ -519,6 +546,33 @@ public class OrderService {
         }
 
         return savedOrder;
+    }
+
+    private Order findExistingCheckout(String checkoutKey, String fingerprint) {
+        return orderRepository.findByCheckoutIdempotencyKey(checkoutKey)
+                .map(existing -> {
+                    if (existing.getCheckoutRequestFingerprint() == null
+                            || !MessageDigest.isEqual(
+                                    existing.getCheckoutRequestFingerprint().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                                    fingerprint.getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
+                        throw new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "This checkout key belongs to a different cart or customer. Do not start another payment until the previous checkout is resolved."
+                        );
+                    }
+                    return existing;
+                })
+                .orElse(null);
+    }
+
+    static String checkoutRequestFingerprint(CreateOrderRequest request) {
+        try {
+            byte[] payload = PRESCRIPTION_WRITER.writeValueAsBytes(request);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(payload);
+            return HexFormat.of().formatHex(digest);
+        } catch (JsonProcessingException | NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("Unable to fingerprint checkout request.", exception);
+        }
     }
 
     private void validateEyeglassPrescription(OrderItemRequest itemRequest) {
