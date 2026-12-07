@@ -298,6 +298,57 @@ class InventoryMySqlConcurrencyTest {
     }
 
     @Test
+    void concurrentSameOnlineCheckoutKeyCreatesOneOrderAndOneReservation() throws Exception {
+        InventoryIds ids = createInventory(5);
+        String key = "ONLINE-IDEMPOTENCY-" + UUID.randomUUID();
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setCheckoutIdempotencyKey(key);
+        request.setCustomerName("Idempotent Customer");
+        request.setPhone("9876543210");
+        request.setAddress("1 Test Road");
+        request.setCity("Chennai");
+        request.setState("Tamil Nadu");
+        request.setPincode("600001");
+
+        OrderItemRequest item = new OrderItemRequest();
+        item.setProductId(ids.productId());
+        item.setVariantId(ids.variantId());
+        item.setQuantity(1);
+        request.setItems(List.of(item));
+
+        List<Order> results = runConcurrently(
+                () -> orderService.createPendingOrder(request),
+                () -> orderService.createPendingOrder(request)
+        );
+
+        assertEquals(results.get(0).getId(), results.get(1).getId(),
+                "Both identical requests must return the same order");
+
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.execute(status -> {
+            Order saved = orderRepository.findByCheckoutIdempotencyKey(key).orElseThrow();
+            assertEquals(results.get(0).getId(), saved.getId());
+
+            InventoryBalance balance = balanceRepository
+                    .findByLocationIdAndVariantId(ids.locationId(), ids.variantId())
+                    .orElseThrow();
+            assertEquals(5, balance.getOnHandQuantity());
+            assertEquals(1, balance.getReservedQuantity());
+            assertEquals(4, balance.getAvailableQuantity());
+
+            long reservationMovements = movementRepository
+                    .findByLocationIdAndVariantIdOrderByCreatedAtDesc(ids.locationId(), ids.variantId())
+                    .stream()
+                    .filter(movement -> "RESERVATION".equals(movement.getMovementType()))
+                    .count();
+            assertEquals(1, reservationMovements,
+                    "A repeated checkout key must not reserve the same quantity twice");
+            return null;
+        });
+    }
+
+    @Test
     void actualOnlineCheckoutAndPosCheckoutCannotSellTheSameLastUnit() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         String cashierUsername = "shared-stock-" + suffix;
