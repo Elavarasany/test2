@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -21,10 +22,12 @@ public class PosCheckoutRequest {
     @Positive
     private Long shiftId;
 
+    @NotBlank
     @Size(max = 150)
     private String customerName;
 
-    @Size(max = 30)
+    @NotBlank
+    @Pattern(regexp = "^[6-9][0-9]{9}$", message = "Customer phone must be a valid 10-digit Indian mobile number")
     private String customerPhone;
 
     @NotNull
