@@ -97,6 +97,26 @@ class OrderControllerTest {
     }
 
     @Test
+    void cancelledCheckoutWithReleasedStockCanBeReplacedByANewCheckoutKey() throws Exception {
+        when(orderService.createPendingOrder(request)).thenReturn(pendingOrder);
+        when(pendingOrder.getTotalAmount()).thenReturn(new BigDecimal("250.00"));
+        when(pendingOrder.getId()).thenReturn(33L);
+        when(pendingOrder.getOrderStatus()).thenReturn("CANCELLED");
+        when(pendingOrder.getPaymentStatus()).thenReturn("FAILED");
+        when(pendingOrder.isStockReserved()).thenReturn(false);
+
+        ResponseEntity<?> response = orderController.createCheckout(request);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertInstanceOf(java.util.Map.class, response.getBody());
+        assertEquals("CHECKOUT_CLOSED",
+                ((java.util.Map<?, ?>) response.getBody()).get("code"));
+        verify(orderService, never()).markPaymentCreationInProgress(anyLong());
+        verify(razorpayService, never()).createOrder(anyInt());
+        verify(orderService, never()).releaseReservation(anyLong());
+    }
+
+    @Test
     void retryWithPaymentCreationInProgressDoesNotCreateAnotherProviderOrder() throws Exception {
         when(orderService.createPendingOrder(request)).thenReturn(pendingOrder);
         when(pendingOrder.getTotalAmount()).thenReturn(new BigDecimal("250.00"));
