@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -85,6 +86,33 @@ class OrderMySqlConcurrencyTest {
                         || "pay_second".equals(saved.getRazorpayPaymentId())
         );
         assertFalse(saved.isStockReserved());
+    }
+
+    @Test
+    void checkoutIdempotencyKeyIsPersistedAndUniqueInMySql() {
+        String key = "checkout-" + UUID.randomUUID();
+        String fingerprint = "a".repeat(64);
+
+        Order first = new Order();
+        first.setTotalAmount(new BigDecimal("125.00"));
+        first.setPaymentStatus("PENDING");
+        first.setOrderStatus("PENDING");
+        first.setCheckoutIdempotencyKey(key);
+        first.setCheckoutRequestFingerprint(fingerprint);
+        orderRepository.saveAndFlush(first);
+
+        Order saved = orderRepository.findByCheckoutIdempotencyKey(key).orElseThrow();
+        assertEquals(fingerprint, saved.getCheckoutRequestFingerprint());
+
+        Order duplicate = new Order();
+        duplicate.setTotalAmount(new BigDecimal("125.00"));
+        duplicate.setPaymentStatus("PENDING");
+        duplicate.setOrderStatus("PENDING");
+        duplicate.setCheckoutIdempotencyKey(key);
+        duplicate.setCheckoutRequestFingerprint(fingerprint);
+
+        assertThrows(DataIntegrityViolationException.class,
+                () -> orderRepository.saveAndFlush(duplicate));
     }
 
     @Test
