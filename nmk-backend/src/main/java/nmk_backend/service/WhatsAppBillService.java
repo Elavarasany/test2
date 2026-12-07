@@ -185,7 +185,7 @@ public class WhatsAppBillService {
     private byte[] buildInvoiceImage(Map<String,Object> sale) throws Exception {
         List<String> lines = new ArrayList<>();
         lines.add("NMK OPTICALS");
-        lines.add("TAX INVOICE / RETAIL INVOICE");
+        lines.add("SALES INVOICE");
         lines.add("Invoice: " + Objects.toString(sale.get("invoice"), "-"));
         lines.add("Date: " + Objects.toString(sale.get("created"), "-"));
         lines.add("Customer: " + Objects.toString(sale.get("customer"), "Walk-in"));
@@ -285,9 +285,14 @@ public class WhatsAppBillService {
             if (payment.get("tendered") != null) lines.add("   Cash tendered: " + moneyText(payment.get("tendered"))
                     + " | Change: " + moneyText(payment.get("change")));
         }
-        lines.add("Amount paid: " + moneyText(payments.stream()
+        java.math.BigDecimal externalPaid = payments.stream()
                 .map(p -> (java.math.BigDecimal) p.get("amount"))
-                .filter(Objects::nonNull).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)));
+                .filter(Objects::nonNull).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        java.math.BigDecimal walletPaid = sale.get("walletRedeemed") instanceof java.math.BigDecimal amount
+                ? amount : java.math.BigDecimal.ZERO;
+        lines.add("External payments: " + moneyText(externalPaid));
+        lines.add("Paid from wallet: " + moneyText(walletPaid));
+        lines.add("Total settled: " + moneyText(externalPaid.add(walletPaid)));
         lines.add("Balance due: " + moneyText(sale.get("balance")));
         lines.add("Wallet earned: " + moneyText(sale.get("walletEarned")));
         lines.add("");
