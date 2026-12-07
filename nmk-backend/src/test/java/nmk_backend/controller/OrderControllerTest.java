@@ -47,9 +47,9 @@ class OrderControllerTest {
     @BeforeEach
     void setUp() {
         request = new CreateOrderRequest();
-        when(pendingOrder.getPaymentCreationStatus()).thenReturn("NOT_STARTED");
-        when(pendingOrder.getOrderStatus()).thenReturn("PENDING");
-        when(pendingOrder.getPaymentStatus()).thenReturn("PENDING");
+        lenient().when(pendingOrder.getPaymentCreationStatus()).thenReturn("NOT_STARTED");
+        lenient().when(pendingOrder.getOrderStatus()).thenReturn("PENDING");
+        lenient().when(pendingOrder.getPaymentStatus()).thenReturn("PENDING");
     }
 
     @Test
@@ -120,7 +120,6 @@ class OrderControllerTest {
     void retryWithPaymentCreationInProgressDoesNotCreateAnotherProviderOrder() throws Exception {
         when(orderService.createPendingOrder(request)).thenReturn(pendingOrder);
         when(pendingOrder.getTotalAmount()).thenReturn(new BigDecimal("250.00"));
-        when(pendingOrder.getId()).thenReturn(32L);
         when(pendingOrder.getPaymentCreationStatus()).thenReturn("IN_PROGRESS");
 
         ResponseEntity<?> response = orderController.createCheckout(request);
