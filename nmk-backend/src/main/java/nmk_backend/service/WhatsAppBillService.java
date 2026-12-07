@@ -242,9 +242,14 @@ public class WhatsAppBillService {
             if (!prescriptionJson.isBlank()) {
                 try {
                     JsonNode prescription = mapper.readTree(prescriptionJson);
-                    String printable = prescription.toString();
+                    JsonNode safeDetails = mapper.createObjectNode();
+                    for (String key : List.of("mode", "imageName", "right", "left", "sameForBothEyes",
+                            "hasCylinder", "needsAddition", "coatings")) {
+                        if (prescription.has(key)) ((com.fasterxml.jackson.databind.node.ObjectNode) safeDetails).set(key, prescription.get(key));
+                    }
+                    String printable = safeDetails.toString();
                     if (printable.length() > 1400) printable = printable.substring(0, 1400) + "...";
-                    lines.add("   Prescription / lens options: " + printable);
+                    if (!printable.equals("{}")) lines.add("   Prescription / coatings: " + printable);
                 } catch (Exception ignored) {
                     lines.add("   Prescription details: recorded");
                 }
@@ -330,7 +335,11 @@ public class WhatsAppBillService {
         }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         if (!ImageIO.write(image, "png", out)) throw new IllegalStateException("PNG invoice image could not be generated.");
-        return out.toByteArray();
+        byte[] bytes = out.toByteArray();
+        if (bytes.length > 5 * 1024 * 1024) {
+            throw new IllegalStateException("The full invoice image exceeds WhatsApp's 5 MB image limit.");
+        }
+        return bytes;
     }
 
     private String uploadImage(byte[] image, String filename) throws Exception {
