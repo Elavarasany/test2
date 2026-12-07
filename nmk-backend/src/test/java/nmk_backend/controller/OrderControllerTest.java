@@ -47,6 +47,9 @@ class OrderControllerTest {
     @BeforeEach
     void setUp() {
         request = new CreateOrderRequest();
+        when(pendingOrder.getPaymentCreationStatus()).thenReturn("NOT_STARTED");
+        when(pendingOrder.getOrderStatus()).thenReturn("PENDING");
+        when(pendingOrder.getPaymentStatus()).thenReturn("PENDING");
     }
 
     @Test
@@ -68,6 +71,44 @@ class OrderControllerTest {
         verifyNoInteractions(orderRepository);
 
         verify(razorpayService, never()).createOrder(anyInt());
+    }
+
+    @Test
+    void retryWithCreatedCheckoutReusesExistingRazorpayOrder() throws Exception {
+        when(orderService.createPendingOrder(request)).thenReturn(pendingOrder);
+        when(pendingOrder.getTotalAmount()).thenReturn(new BigDecimal("250.00"));
+        when(pendingOrder.getId()).thenReturn(31L);
+        when(pendingOrder.getPaymentCreationStatus()).thenReturn("CREATED");
+        when(pendingOrder.getRazorpayOrderId()).thenReturn("order_existing_123");
+        when(razorpayService.getKeyId()).thenReturn("rzp_test_key");
+
+        ResponseEntity<?> response = orderController.createCheckout(request);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        CreateCheckoutResponse body = (CreateCheckoutResponse) response.getBody();
+        assertNotNull(body);
+        assertEquals(31L, body.getDatabaseOrderId());
+        assertEquals("order_existing_123", body.getRazorpayOrderId());
+        assertEquals(25000, body.getAmount());
+        verify(orderService, never()).markPaymentCreationInProgress(anyLong());
+        verify(razorpayService, never()).createOrder(anyInt());
+        verify(orderRepository, never()).saveAndFlush(any());
+        verify(orderService, never()).releaseReservation(anyLong());
+    }
+
+    @Test
+    void retryWithPaymentCreationInProgressDoesNotCreateAnotherProviderOrder() throws Exception {
+        when(orderService.createPendingOrder(request)).thenReturn(pendingOrder);
+        when(pendingOrder.getTotalAmount()).thenReturn(new BigDecimal("250.00"));
+        when(pendingOrder.getId()).thenReturn(32L);
+        when(pendingOrder.getPaymentCreationStatus()).thenReturn("IN_PROGRESS");
+
+        ResponseEntity<?> response = orderController.createCheckout(request);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        verify(orderService, never()).markPaymentCreationInProgress(anyLong());
+        verify(razorpayService, never()).createOrder(anyInt());
+        verify(orderService, never()).releaseReservation(anyLong());
     }
 
     @Test
