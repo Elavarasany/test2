@@ -413,15 +413,39 @@ public class WhatsAppBillService {
         return "INR " + value;
     }
 
+
     private JsonNode execute(HttpRequest req) throws Exception {
-        HttpResponse<String> response = http.send(req, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response =
+                http.send(req, HttpResponse.BodyHandlers.ofString());
+
         JsonNode json = mapper.readTree(response.body());
+
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            String message = json.path("error").path("message").asText("Meta WhatsApp API request failed");
-            throw new IllegalStateException("Meta API " + response.statusCode() + ": " + message);
+            JsonNode error = json.path("error");
+
+            String message = error.path("message")
+                    .asText("Meta WhatsApp API request failed");
+
+            String code = error.path("code").asText("unknown");
+            String subcode = error.path("error_subcode").asText("unknown");
+            String type = error.path("type").asText("unknown");
+            String traceId = error.path("fbtrace_id").asText("unknown");
+            String details = error.path("error_data").path("details").asText("");
+
+            throw new IllegalStateException(
+                    "Meta API " + response.statusCode()
+                            + ": " + message
+                            + " | code=" + code
+                            + " | subcode=" + subcode
+                            + " | type=" + type
+                            + " | details=" + details
+                            + " | fbtrace_id=" + traceId
+            );
         }
+
         return json;
     }
+
 
     private static void writePart(ByteArrayOutputStream out, String boundary, String name, String value) throws Exception {
         out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n").getBytes(StandardCharsets.UTF_8));
