@@ -112,7 +112,7 @@ public class WhatsAppBillService {
                 rs -> rs.next() ? rs.getString(1) : null, saleId);
         // React StrictMode or a manual retry may submit the same receipt twice.
         // Treat an already attached/in-flight/sent image as successful, without resending.
-        return Set.of("PENDING", "SENDING", "SENT", "DELIVERED", "READ", "FAILED")
+        return currentStatus != null && Set.of("PENDING", "SENDING", "SENT", "DELIVERED", "READ", "FAILED")
                 .contains(currentStatus);
     }
 
