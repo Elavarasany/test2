@@ -100,7 +100,6 @@ class OrderControllerTest {
     void cancelledCheckoutWithReleasedStockCanBeReplacedByANewCheckoutKey() throws Exception {
         when(orderService.createPendingOrder(request)).thenReturn(pendingOrder);
         when(pendingOrder.getTotalAmount()).thenReturn(new BigDecimal("250.00"));
-        when(pendingOrder.getId()).thenReturn(33L);
         when(pendingOrder.getOrderStatus()).thenReturn("CANCELLED");
         when(pendingOrder.getPaymentStatus()).thenReturn("FAILED");
         when(pendingOrder.isStockReserved()).thenReturn(false);
