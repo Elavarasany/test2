@@ -107,8 +107,15 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v5
-      - name: Install MySQL client
-        run: sudo apt-get update && sudo apt-get install -y mysql-client
+      - name: Provide MySQL client from the official container image
+        run: |
+          cat > "$RUNNER_TEMP/mysql" <<'SH'
+          #!/usr/bin/env bash
+          set -e
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace mysql:8.4 mysql "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/mysql"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Create minimal legacy schema dependencies
         run: |
           mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
