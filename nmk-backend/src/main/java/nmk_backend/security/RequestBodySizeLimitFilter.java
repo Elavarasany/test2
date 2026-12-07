@@ -48,8 +48,10 @@ public class RequestBodySizeLimitFilter extends OncePerRequestFilter {
 
         // Let the servlet multipart resolver consume the original request. Buffering
         // multipart bytes here would consume the container's request stream before getParts().
-        if ("POST".equalsIgnoreCase(method)
-                && "/api/prescriptions/upload".equals(request.getRequestURI())) {
+        boolean multipartImageUpload = "POST".equalsIgnoreCase(method)
+                && ("/api/prescriptions/upload".equals(request.getRequestURI())
+                || request.getRequestURI().matches("/api/admin/pos/sales/[0-9]+/whatsapp-invoice-image"));
+        if (multipartImageUpload) {
             if (request.getContentLengthLong() > 6L * 1024 * 1024) {
                 reject(response);
                 return;
