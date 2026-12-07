@@ -104,6 +104,31 @@ class PosCheckoutRequestValidationTest {
         assertTrue(validator.validate(request).isEmpty());
     }
 
+    @Test
+    void requiresCustomerNameAndAValidTenDigitIndianMobileNumber() {
+        PosCheckoutRequest request = validRequest();
+        request.setCustomerName(" ");
+        request.setCustomerPhone("98765abc43210");
+
+        Set<String> invalidFields = validator.validate(request).stream()
+                .map(violation -> violation.getPropertyPath().toString())
+                .collect(Collectors.toSet());
+
+        assertTrue(invalidFields.contains("customerName"));
+        assertTrue(invalidFields.contains("customerPhone"));
+
+        request.setCustomerName("Customer");
+        for (String invalidPhone : List.of("987654321", "19876543210", "9876543210123", "98765abc10")) {
+            request.setCustomerPhone(invalidPhone);
+            assertTrue(validator.validate(request).stream()
+                            .anyMatch(violation -> "customerPhone".equals(violation.getPropertyPath().toString())),
+                    "Expected phone to be rejected: " + invalidPhone);
+        }
+
+        request.setCustomerPhone("9876543210");
+        assertTrue(validator.validate(request).isEmpty());
+    }
+
     private PosCheckoutRequest validRequest() {
         PosCheckoutRequest request = new PosCheckoutRequest();
         request.setLocationId(1L);
