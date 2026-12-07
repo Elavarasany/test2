@@ -106,7 +106,14 @@ public class WhatsAppBillService {
                 last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
             WHERE sale_id=? AND status IN ('AWAITING_IMAGE','PENDING')
             """, image, saleId);
-        return changed == 1;
+        if (changed == 1) return true;
+        String currentStatus = jdbc.query(
+                "SELECT status FROM whatsapp_bill_outbox WHERE sale_id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, saleId);
+        // React StrictMode or a manual retry may submit the same receipt twice.
+        // Treat an already attached/in-flight/sent image as successful, without resending.
+        return Set.of("PENDING", "SENDING", "SENT", "DELIVERED", "READ", "FAILED")
+                .contains(currentStatus);
     }
 
     @Transactional
