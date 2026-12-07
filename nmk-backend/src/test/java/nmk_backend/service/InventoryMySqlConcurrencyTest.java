@@ -349,6 +349,7 @@ class InventoryMySqlConcurrencyTest {
         ).id();
 
         CreateOrderRequest onlineRequest = new CreateOrderRequest();
+        onlineRequest.setCheckoutIdempotencyKey("checkout-" + UUID.randomUUID());
         onlineRequest.setCustomerName("Shared Online " + suffix);
         onlineRequest.setPhone("9876543210");
         onlineRequest.setAddress("1 Test Road");
