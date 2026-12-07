@@ -508,9 +508,9 @@ public class InventoryService {
 
 
     /**
-     * Archives a product as a catalogue switch-off. Stock balances and reservations
-     * remain untouched; normal active-catalogue and inventory-operation guards keep
-     * the product out of new sales and receipts until it is restored.
+     * Archives a product and writes off its unreserved stock through the stock ledger.
+     * Existing reservations remain on hand so already-created orders can still be
+     * fulfilled or safely released after the product leaves the active catalogue.
      */
     @Transactional
     public Map<String, Object> removeProductFromInventory(
@@ -554,7 +554,9 @@ public class InventoryService {
                 .toList();
 
         int archivedOnHand = 0;
+        int archivedAvailable = 0;
         int preservedReserved = 0;
+        int stockMovementsCreated = 0;
         LinkedHashSet<Long> affectedLocations = new LinkedHashSet<>();
 
         for (ProductVariant variant : variants) {
@@ -573,10 +575,23 @@ public class InventoryService {
                         .findByLocationAndVariantForUpdate(location.getId(), variant.getId())
                         .orElseThrow(() -> new InventoryConflictException("Inventory balance changed during archive"));
 
+                int available = balance.getAvailableQuantity();
                 archivedOnHand = Math.addExact(archivedOnHand, balance.getOnHandQuantity());
                 preservedReserved = Math.addExact(preservedReserved, balance.getReservedQuantity());
                 if (balance.getOnHandQuantity() > 0 || balance.getReservedQuantity() > 0) {
                     affectedLocations.add(location.getId());
+                }
+
+                if (available > 0) {
+                    String movementKey = normalizedKey + ":loc:" + location.getId() + ":var:" + variant.getId();
+                    execute(
+                            location.getId(), variant.getId(), available, movementKey,
+                            null, actorAdminId, "Product archived: " + reason.trim(),
+                            "ARCHIVE", -available, 0, false,
+                            "PRODUCT_ARCHIVE", productId
+                    );
+                    archivedAvailable = Math.addExact(archivedAvailable, available);
+                    stockMovementsCreated++;
                 }
             }
         }
@@ -584,15 +599,17 @@ public class InventoryService {
         product.setActive(false);
         product.setArchivedAt(LocalDateTime.now());
         product.setArchiveReason(reason.trim());
-        // Snapshot only. This is not a stock deduction or a stock movement.
-        product.setArchivedStockQuantity(archivedOnHand);
+        // This records the available quantity removed; reserved units stay attached
+        // to existing orders and remain in on-hand until consumed or released.
+        product.setArchivedStockQuantity(archivedAvailable);
         productRepository.saveAndFlush(product);
 
         return Map.of(
                 "productId", productId,
                 "archivedOnHandQuantity", archivedOnHand,
+                "archivedAvailableQuantity", archivedAvailable,
                 "preservedReservedQuantity", preservedReserved,
-                "stockMovementsCreated", 0,
+                "stockMovementsCreated", stockMovementsCreated,
                 "affectedLocationCount", affectedLocations.size(),
                 "status", "ARCHIVED"
         );
