@@ -128,6 +128,7 @@ class OnlineCheckoutRequestValidationTest {
         request.setCustomerName("Customer");
         request.setEmail("customer@example.com");
         request.setPhone("9876543210");
+        request.setCheckoutIdempotencyKey("checkout-validation-0001");
         request.setAddress("Street");
         request.setCity("Town");
         request.setState("Tamil Nadu");
