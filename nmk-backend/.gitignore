@@ -36,3 +36,7 @@ build/
 /src/main/resources/application-staging.properties
 /staging-startup.log
 
+
+# Local diagnostic logs
+startup-error*.txt
+test-errors.txt
