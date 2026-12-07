@@ -103,6 +103,14 @@ public class OrderController {
         // never create another provider order or reserve the same cart again.
         if (!"PENDING".equalsIgnoreCase(order.getOrderStatus())
                 || !"PENDING".equalsIgnoreCase(order.getPaymentStatus())) {
+            if (!order.isStockReserved()
+                    && "CANCELLED".equalsIgnoreCase(order.getOrderStatus())
+                    && "FAILED".equalsIgnoreCase(order.getPaymentStatus())) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                        "code", "CHECKOUT_CLOSED",
+                        "message", "The previous checkout was cancelled and its stock reservation was released. Submit again to start a fresh checkout."
+                ));
+            }
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
                     "message", "This checkout is no longer pending. Refresh your orders before trying again."
             ));
