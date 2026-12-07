@@ -60,7 +60,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @EntityGraph(attributePaths = "items")
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<Order> findByCheckoutIdempotencyKeyForUpdate(String checkoutIdempotencyKey);
+    @Query("SELECT o FROM Order o WHERE o.checkoutIdempotencyKey = :checkoutKey")
+    Optional<Order> findByCheckoutIdempotencyKeyForUpdate(
+            @Param("checkoutKey") String checkoutIdempotencyKey
+    );
 
     Optional<Order> findByRazorpayOrderId(String razorpayOrderId);
 
