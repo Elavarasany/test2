@@ -11,6 +11,7 @@ import nmk_backend.service.RazorpayService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,6 +76,11 @@ public class OrderController {
                 );
             }
 
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(
+                    Map.of("message", e.getReason() == null ? "Checkout conflicts with an existing order." : e.getReason())
+            );
+
         } catch (IllegalArgumentException e) {
             releaseStockAfterFailure(order);
 
@@ -93,6 +99,37 @@ public class OrderController {
             );
         }
 
+        // A retry with the same checkout key must reuse a confirmed provider order,
+        // never create another provider order or reserve the same cart again.
+        if (!"PENDING".equalsIgnoreCase(order.getOrderStatus())
+                || !"PENDING".equalsIgnoreCase(order.getPaymentStatus())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "message", "This checkout is no longer pending. Refresh your orders before trying again."
+            ));
+        }
+        String creationStatus = order.getPaymentCreationStatus();
+        if ("CREATED".equalsIgnoreCase(creationStatus)) {
+            if (order.getRazorpayOrderId() == null || order.getRazorpayOrderId().isBlank()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                        "message", "The previous payment setup needs review. Do not start another payment; contact support."
+                ));
+            }
+            return ResponseEntity.ok(new CreateCheckoutResponse(
+                    order.getId(), order.getRazorpayOrderId(), amountInPaise,
+                    "INR", razorpayService.getKeyId()
+            ));
+        }
+        if ("IN_PROGRESS".equalsIgnoreCase(creationStatus)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "message", "The previous payment setup is still being reconciled. Do not retry with a new checkout."
+            ));
+        }
+        if (!"NOT_STARTED".equalsIgnoreCase(creationStatus)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "message", "This checkout is not eligible for another payment attempt."
+            ));
+        }
+
         // PHASE 3:
         // Persist IN_PROGRESS BEFORE making the external Razorpay request.
         // If this fails, Razorpay has not been called, so stock can be released.
@@ -103,6 +140,26 @@ public class OrderController {
         } catch (Exception e) {
             log.error("Could not persist payment creation status; orderId={}, exceptionType={}",
                     order.getId(), e.getClass().getSimpleName());
+
+            try {
+                Order current = orderRepository.findById(order.getId()).orElse(order);
+                if ("CREATED".equalsIgnoreCase(current.getPaymentCreationStatus())
+                        && current.getRazorpayOrderId() != null
+                        && !current.getRazorpayOrderId().isBlank()) {
+                    return ResponseEntity.ok(new CreateCheckoutResponse(
+                            current.getId(), current.getRazorpayOrderId(), amountInPaise,
+                            "INR", razorpayService.getKeyId()
+                    ));
+                }
+                if ("IN_PROGRESS".equalsIgnoreCase(current.getPaymentCreationStatus())) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                            "message", "Another request is already preparing this payment. Retry this same checkout shortly."
+                    ));
+                }
+            } catch (Exception lookupFailure) {
+                log.warn("Could not reload checkout state after payment-creation claim conflict; orderId={}, exceptionType={}",
+                        order.getId(), lookupFailure.getClass().getSimpleName());
+            }
 
             releaseStockAfterFailure(order);
 
