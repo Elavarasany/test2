@@ -299,7 +299,7 @@ class InventoryMySqlConcurrencyTest {
 
     @Test
     void concurrentSameOnlineCheckoutKeyCreatesOneOrderAndOneReservation() throws Exception {
-        InventoryIds ids = createInventory(5);
+        InventoryIds ids = createInventoryAtCheckoutLocation(5);
         String key = "ONLINE-IDEMPOTENCY-" + UUID.randomUUID();
 
         CreateOrderRequest request = new CreateOrderRequest();
@@ -353,11 +353,7 @@ class InventoryMySqlConcurrencyTest {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         String cashierUsername = "shared-stock-" + suffix;
 
-        InventoryLocation location = new InventoryLocation();
-        location.setCode("SHARED-CHANNEL-CONCURRENCY");
-        location.setName("Shared Channel Concurrency Test");
-        location.setActive(true);
-        location = locationRepository.saveAndFlush(location);
+        InventoryLocation location = getOrCreateCheckoutLocation();
 
         Admin cashier = new Admin();
         cashier.setUsername(cashierUsername);
@@ -703,6 +699,50 @@ class InventoryMySqlConcurrencyTest {
         } catch (InsufficientStockException exception) {
             return false;
         }
+    }
+
+    private InventoryLocation getOrCreateCheckoutLocation() {
+        return locationRepository.findByCode("SHARED-CHANNEL-CONCURRENCY")
+                .orElseGet(() -> {
+                    InventoryLocation location = new InventoryLocation();
+                    location.setCode("SHARED-CHANNEL-CONCURRENCY");
+                    location.setName("Shared Channel Concurrency Test");
+                    location.setActive(true);
+                    return locationRepository.saveAndFlush(location);
+                });
+    }
+
+    private InventoryIds createInventoryAtCheckoutLocation(int initialStock) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        return transaction.execute(status -> {
+            String unique = UUID.randomUUID().toString();
+
+            Product product = new Product();
+            product.setName("Online idempotency test " + unique);
+            product.setPrice(new BigDecimal("999.00"));
+            product.setStockQuantity(0);
+            product.setActive(true);
+            product = productRepository.saveAndFlush(product);
+
+            ProductVariant variant = new ProductVariant();
+            variant.setProduct(product);
+            variant.setSku("ONLINE-IDEMPOTENCY-" + unique);
+            variant.setVariantName("Online idempotency variant");
+            variant.setAttributes(java.util.Map.of("color", "Black"));
+            variant.setActive(true);
+            variant = variantRepository.saveAndFlush(variant);
+
+            InventoryLocation location = getOrCreateCheckoutLocation();
+            InventoryBalance balance = new InventoryBalance();
+            balance.setLocation(location);
+            balance.setVariant(variant);
+            balance.setOnHandQuantity(initialStock);
+            balance.setReservedQuantity(0);
+            balance.setReorderLevel(0);
+            balanceRepository.saveAndFlush(balance);
+
+            return new InventoryIds(location.getId(), variant.getId(), product.getId());
+        });
     }
 
     private InventoryIds createInventory(int initialStock) {
