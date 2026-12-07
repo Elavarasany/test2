@@ -297,3 +297,28 @@ jobs:
           test "$website_default" = "1"
           test "$appointment_lock_rows" = "1"
           test "$rate_limit_table_count" = "1"
+
+      - name: Validate online checkout idempotency migration
+        run: |
+          set -e
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
+          CREATE TABLE customer_orders (
+            id BIGINT NOT NULL PRIMARY KEY
+          ) ENGINE=InnoDB;
+          SQL
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/migration/V36__add_online_checkout_idempotency.sql"
+
+          key_column_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='nmk_migration_ci' AND table_name='customer_orders' AND column_name='checkout_idempotency_key'")
+          fingerprint_column_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='nmk_migration_ci' AND table_name='customer_orders' AND column_name='checkout_request_fingerprint'")
+          unique_index_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='nmk_migration_ci' AND table_name='customer_orders' AND index_name='uk_customer_orders_checkout_idempotency_key' AND non_unique=0")
+
+          test "$key_column_count" = "1"
+          test "$fingerprint_column_count" = "1"
+          test "$unique_index_count" = "1"
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "INSERT INTO customer_orders(id, checkout_idempotency_key, checkout_request_fingerprint) VALUES (1, 'checkout-key-ci-0001', REPEAT('a', 64))"
+          if mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "INSERT INTO customer_orders(id, checkout_idempotency_key, checkout_request_fingerprint) VALUES (2, 'checkout-key-ci-0001', REPEAT('b', 64))"; then
+            echo "Duplicate checkout idempotency key unexpectedly passed"
+            exit 1
+          fi
