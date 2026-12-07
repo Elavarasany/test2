@@ -719,6 +719,7 @@ class InventoryMySqlConcurrencyTest {
 
             Product product = new Product();
             product.setName("Online idempotency test " + unique);
+            product.setCategory("Sunglasses");
             product.setPrice(new BigDecimal("999.00"));
             product.setStockQuantity(0);
             product.setActive(true);
