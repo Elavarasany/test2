@@ -143,8 +143,8 @@ public class CustomerAccountService {
                    SUM(CASE WHEN UPPER(COALESCE(o.payment_status, '')) = 'PAID'
                             THEN COALESCE(o.total_amount, 0) ELSE 0 END) AS total_spent,
                    0 AS pending_balance,
-                   COALESCE((SELECT wa.balance FROM customer_wallet_accounts wa
-                             WHERE wa.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)), 0.00) AS wallet_balance,
+                   COALESCE(MAX((SELECT wa.balance FROM customer_wallet_accounts wa
+                                 WHERE wa.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10))), 0.00) AS wallet_balance,
                    MAX(o.order_date) AS last_purchase
             FROM customer_orders o
             WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
