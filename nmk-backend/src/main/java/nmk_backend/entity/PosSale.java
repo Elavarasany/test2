@@ -32,6 +32,9 @@ public class PosSale {
     @Column(name = "invoice_number", nullable = false, length = 80)
     private String invoiceNumber;
 
+    @Column(name = "customer_id", length = 8, columnDefinition = "CHAR(8)")
+    private String customerId;
+
     @Column(name = "customer_name", length = 150)
     private String customerName;
 
@@ -98,6 +101,9 @@ public class PosSale {
     public Long getId() { return id; }
     public String getInvoiceNumber() { return invoiceNumber; }
     public void setInvoiceNumber(String invoiceNumber) { this.invoiceNumber = invoiceNumber; }
+    public String getCustomerId() { return customerId; }
+    public void setCustomerId(String customerId) { this.customerId = customerId; }
+
     public String getCustomerName() { return customerName; }
     public void setCustomerName(String customerName) { this.customerName = customerName; }
     public String getCustomerPhone() { return customerPhone; }
