@@ -113,7 +113,7 @@ public class OrderService {
 
         String checkoutKey = request.getCheckoutIdempotencyKey().trim();
         String checkoutFingerprint = checkoutRequestFingerprint(request);
-        Order existingCheckout = findExistingCheckout(checkoutKey, checkoutFingerprint);
+        Order existingCheckout = findExistingCheckout(checkoutKey, checkoutFingerprint, false);
         if (existingCheckout != null) {
             return existingCheckout;
         }
@@ -145,7 +145,7 @@ public class OrderService {
 
         // The location lock serializes concurrent requests using the same checkout key.
         // Recheck after acquiring it so only one request can reserve the cart.
-        existingCheckout = findExistingCheckout(checkoutKey, checkoutFingerprint);
+        existingCheckout = findExistingCheckout(checkoutKey, checkoutFingerprint, true);
         if (existingCheckout != null) {
             return existingCheckout;
         }
@@ -548,8 +548,11 @@ public class OrderService {
         return savedOrder;
     }
 
-    private Order findExistingCheckout(String checkoutKey, String fingerprint) {
-        return orderRepository.findByCheckoutIdempotencyKey(checkoutKey)
+    private Order findExistingCheckout(String checkoutKey, String fingerprint, boolean lockForUpdate) {
+        Optional<Order> existingOrder = lockForUpdate
+                ? orderRepository.findByCheckoutIdempotencyKeyForUpdate(checkoutKey)
+                : orderRepository.findByCheckoutIdempotencyKey(checkoutKey);
+        return existingOrder
                 .map(existing -> {
                     if (existing.getCheckoutRequestFingerprint() == null
                             || !MessageDigest.isEqual(
