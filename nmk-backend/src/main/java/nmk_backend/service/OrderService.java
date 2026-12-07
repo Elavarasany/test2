@@ -65,6 +65,7 @@ public class OrderService {
     private final InventoryService inventoryService;
     private final String checkoutLocationCode;
     private final PrescriptionCloudinaryService prescriptionStorage;
+    private final CustomerIdentityService customerIdentityService;
 
     @Autowired
     public OrderService(
@@ -74,6 +75,7 @@ public class OrderService {
             InventoryLocationRepository locationRepository,
             InventoryService inventoryService,
             PrescriptionCloudinaryService prescriptionStorage,
+            CustomerIdentityService customerIdentityService,
             @Value("${inventory.checkout.location-code:}") String checkoutLocationCode
     ) {
         this.orderRepository = orderRepository;
@@ -82,6 +84,7 @@ public class OrderService {
         this.locationRepository = locationRepository;
         this.inventoryService = inventoryService;
         this.prescriptionStorage = prescriptionStorage;
+        this.customerIdentityService = customerIdentityService;
         this.checkoutLocationCode = checkoutLocationCode;
     }
 
@@ -95,7 +98,7 @@ public class OrderService {
             String checkoutLocationCode
     ) {
         this(orderRepository, productRepository, variantRepository, locationRepository,
-                inventoryService, null, checkoutLocationCode);
+                inventoryService, null, null, checkoutLocationCode);
     }
 
     @Transactional
@@ -241,6 +244,9 @@ public class OrderService {
         order.setCustomerName(request.getCustomerName());
         order.setEmail(request.getEmail());
         order.setPhone(request.getPhone());
+        if (customerIdentityService != null) {
+            order.setCustomerId(customerIdentityService.getOrCreateCustomerId(request.getPhone()));
+        }
         order.setAddress(request.getAddress());
         order.setCity(request.getCity());
         order.setState(request.getState());
