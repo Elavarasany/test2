@@ -112,7 +112,9 @@ jobs:
           cat > "$RUNNER_TEMP/mysql" <<'SH'
           #!/usr/bin/env bash
           set -e
-          docker run --rm --network host -v "$GITHUB_WORKSPACE:/workspace" -w /workspace mysql:8.4 mysql "$@"
+          mysql_container="$(docker ps --filter ancestor=mysql:8.4 --format '{{.ID}}' | head -n 1)"
+          test -n "$mysql_container"
+          docker exec -i "$mysql_container" mysql "$@"
           SH
           chmod +x "$RUNNER_TEMP/mysql"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
