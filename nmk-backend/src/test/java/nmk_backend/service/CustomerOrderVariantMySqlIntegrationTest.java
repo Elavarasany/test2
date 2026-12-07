@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -81,6 +82,7 @@ class CustomerOrderVariantMySqlIntegrationTest {
         itemRequest.setQuantity(1);
 
         CreateOrderRequest request = new CreateOrderRequest();
+        request.setCheckoutIdempotencyKey("checkout-" + UUID.randomUUID());
         request.setCustomerName("Integration Test Customer");
         request.setEmail("checkout-test@example.com");
         request.setPhone("9000000000");
@@ -145,6 +147,7 @@ class CustomerOrderVariantMySqlIntegrationTest {
         item.setPrescription(Map.of("mode", "manual", "consent", false));
 
         CreateOrderRequest request = new CreateOrderRequest();
+        request.setCheckoutIdempotencyKey("checkout-" + UUID.randomUUID());
         request.setCustomerName("Integration Test Customer");
         request.setPhone("9000000000");
         request.setAddress("Test Address");
@@ -214,6 +217,7 @@ class CustomerOrderVariantMySqlIntegrationTest {
         item.setPrescription(prescription);
 
         CreateOrderRequest request = new CreateOrderRequest();
+        request.setCheckoutIdempotencyKey("checkout-" + UUID.randomUUID());
         request.setCustomerName("Integration Test Customer");
         request.setPhone("9000000000");
         request.setAddress("Test Address");
@@ -295,6 +299,7 @@ class CustomerOrderVariantMySqlIntegrationTest {
         itemRequest.setPhotochromic(false);
 
         CreateOrderRequest request = new CreateOrderRequest();
+        request.setCheckoutIdempotencyKey("checkout-" + UUID.randomUUID());
         request.setCustomerName("Integration Test Customer");
         request.setEmail("checkout-test@example.com");
         request.setPhone("9000000000");
