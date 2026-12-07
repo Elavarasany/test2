@@ -20,6 +20,11 @@ public class CreateOrderRequest {
     @Pattern(regexp = "[0-9]{10}", message = "Phone number must contain exactly 10 digits")
     private String phone;
     @NotBlank
+    @Size(min = 16, max = 100)
+    @Pattern(regexp = "[A-Za-z0-9._:-]{16,100}", message = "Checkout idempotency key is invalid")
+    private String checkoutIdempotencyKey;
+
+    @NotBlank
     @Size(max = 1000)
     private String address;
     @NotBlank
@@ -59,6 +64,14 @@ public class CreateOrderRequest {
 
     public void setPhone(String phone) {
         this.phone = phone;
+    }
+
+    public String getCheckoutIdempotencyKey() {
+        return checkoutIdempotencyKey;
+    }
+
+    public void setCheckoutIdempotencyKey(String checkoutIdempotencyKey) {
+        this.checkoutIdempotencyKey = checkoutIdempotencyKey;
     }
 
     public String getAddress() {
