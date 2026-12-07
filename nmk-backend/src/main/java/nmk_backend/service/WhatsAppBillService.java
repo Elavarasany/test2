@@ -52,11 +52,12 @@ public class WhatsAppBillService {
     public void verifyWhatsAppConfiguration() {
         log.info(
                 "WhatsApp configuration: enabled={}, phoneNumberConfigured={}, " +
-                        "accessTokenConfigured={}, templateConfigured={}, apiVersion={}",
+                        "accessTokenConfigured={}, templateName={}, templateLanguage={}, apiVersion={}",
                 enabled,
                 !isBlank(phoneNumberId),
                 !isBlank(accessToken),
-                !isBlank(templateName),
+                isBlank(templateName) ? "<missing>" : templateName,
+                isBlank(templateLanguage) ? "<missing>" : templateLanguage,
                 apiVersion
         );
     }
