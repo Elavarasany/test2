@@ -16,6 +16,9 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "customer_id", length = 8, columnDefinition = "CHAR(8)")
+    private String customerId;
+
     private String customerName;
     private String email;
     private String phone;
@@ -104,6 +107,9 @@ public class Order {
     public Long getId() {
         return id;
     }
+
+    public String getCustomerId() { return customerId; }
+    public void setCustomerId(String customerId) { this.customerId = customerId; }
 
     public String getCustomerName() {
         return customerName;
