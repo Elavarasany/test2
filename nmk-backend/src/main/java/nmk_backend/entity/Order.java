@@ -29,6 +29,12 @@ public class Order {
 
     private BigDecimal totalAmount;
 
+    @Column(name = "checkout_idempotency_key", length = 100, unique = true)
+    private String checkoutIdempotencyKey;
+
+    @Column(name = "checkout_request_fingerprint", length = 64)
+    private String checkoutRequestFingerprint;
+
     private String paymentStatus;
 
     @Column(name = "refund_status", nullable = false, length = 30)
@@ -161,6 +167,22 @@ public class Order {
 
     public void setTotalAmount(BigDecimal totalAmount) {
         this.totalAmount = totalAmount;
+    }
+
+    public String getCheckoutIdempotencyKey() {
+        return checkoutIdempotencyKey;
+    }
+
+    public void setCheckoutIdempotencyKey(String checkoutIdempotencyKey) {
+        this.checkoutIdempotencyKey = checkoutIdempotencyKey;
+    }
+
+    public String getCheckoutRequestFingerprint() {
+        return checkoutRequestFingerprint;
+    }
+
+    public void setCheckoutRequestFingerprint(String checkoutRequestFingerprint) {
+        this.checkoutRequestFingerprint = checkoutRequestFingerprint;
     }
 
     public String getPaymentStatus() {
