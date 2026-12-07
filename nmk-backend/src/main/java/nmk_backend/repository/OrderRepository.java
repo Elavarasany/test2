@@ -58,7 +58,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @EntityGraph(attributePaths = "items")
     Optional<Order> findByCheckoutIdempotencyKey(String checkoutIdempotencyKey);
 
-    @EntityGraph(attributePaths = "items")
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM Order o WHERE o.checkoutIdempotencyKey = :checkoutKey")
     Optional<Order> findByCheckoutIdempotencyKeyForUpdate(
