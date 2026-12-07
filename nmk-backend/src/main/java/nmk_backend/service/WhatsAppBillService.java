@@ -354,8 +354,8 @@ public class WhatsAppBillService {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         writePart(body, boundary, "messaging_product", "whatsapp");
         writePart(body, boundary, "type", "image/png");
-        body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\\"file\\"; filename=\\""
-                + filename + "\\"\r\nContent-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
+                + filename + "\"\r\nContent-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         body.write(image);
         body.write("\r\n".getBytes(StandardCharsets.UTF_8));
         body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
