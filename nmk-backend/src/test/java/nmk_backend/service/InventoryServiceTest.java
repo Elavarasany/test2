@@ -1002,15 +1002,18 @@ class InventoryServiceTest {
 
 
     @Test
-    void archivingProductPreservesOnHandAndReservedBalances() {
+    void archivingProductWritesOffAvailableStockAndPreservesReservedUnits() {
         when(locationRepository.findAll()).thenReturn(List.of(location));
         when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
         when(productRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(product));
         when(variantRepository.findByProductId(3L)).thenReturn(List.of(variant));
         when(variantRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(variant));
+        when(variantRepository.findProductIdByVariantId(2L)).thenReturn(Optional.of(3L));
         when(balanceRepository.findByVariantId(2L)).thenReturn(List.of(balance));
         when(balanceRepository.findByLocationAndVariantForUpdate(1L, 2L))
                 .thenReturn(Optional.of(balance));
+        when(movementRepository.findByIdempotencyKey("ARCHIVE-PRODUCT-001:loc:1:var:2"))
+                .thenReturn(Optional.empty());
 
         var result = inventoryService.removeProductFromInventory(
                 3L, "ARCHIVE-PRODUCT-001", 99L, "Discontinued product"
@@ -1018,15 +1021,23 @@ class InventoryServiceTest {
 
         assertFalse(product.isActive());
         assertNotNull(product.getArchivedAt());
-        assertEquals(10, product.getArchivedStockQuantity());
-        assertEquals(10, balance.getOnHandQuantity());
+        assertEquals(8, product.getArchivedStockQuantity());
+        assertEquals(2, balance.getOnHandQuantity());
         assertEquals(2, balance.getReservedQuantity());
         assertEquals(10, result.get("archivedOnHandQuantity"));
+        assertEquals(8, result.get("archivedAvailableQuantity"));
         assertEquals(2, result.get("preservedReservedQuantity"));
-        assertEquals(0, result.get("stockMovementsCreated"));
+        assertEquals(1, result.get("stockMovementsCreated"));
+
+        ArgumentCaptor<StockMovement> movementCaptor = ArgumentCaptor.forClass(StockMovement.class);
         verify(productRepository).saveAndFlush(product);
-        verify(balanceRepository, never()).saveAndFlush(any());
-        verify(movementRepository, never()).saveAndFlush(any());
+        verify(balanceRepository).saveAndFlush(balance);
+        verify(movementRepository).saveAndFlush(movementCaptor.capture());
+        assertEquals("ARCHIVE", movementCaptor.getValue().getMovementType());
+        assertEquals(-8, movementCaptor.getValue().getQuantityDelta());
+        assertEquals("PRODUCT_ARCHIVE", movementCaptor.getValue().getReferenceType());
+        assertEquals(3L, movementCaptor.getValue().getReferenceId());
+        assertEquals(99L, movementCaptor.getValue().getActorAdminId());
     }
 
 
