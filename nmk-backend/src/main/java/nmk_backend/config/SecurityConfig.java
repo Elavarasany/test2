@@ -118,6 +118,8 @@ public class SecurityConfig {
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.PUT, "/api/admin/pos/customers/whatsapp-consent")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
+                        .requestMatchers(HttpMethod.POST, "/api/admin/pos/sales/*/whatsapp-invoice-image")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/sales/*/whatsapp-status")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/admin/pos/sales/*/whatsapp-retry")
