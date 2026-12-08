@@ -45,7 +45,7 @@ public class DirectGoodsReceiptService {
    int missing=Math.max(0,expected-received);
    if(expected<1||received<0||received>expected||accepted<0||damaged<0||received!=accepted+damaged)
     throw new IllegalArgumentException("Expected quantity must be at least received; received must equal accepted + damaged");
-   BigDecimal cost=new BigDecimal(String.valueOf(m.containsKey("unitCost") ? m.get("unitCost") : "0"));if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");
+   BigDecimal cost=new BigDecimal(String.valueOf(m.containsKey("unitCost") ? m.get("unitCost") : "0"));if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");if(accepted>0&&cost.signum()<=0)throw new IllegalArgumentException("Accepted stock requires a positive unit cost so its supplier payable can be recorded");
    db.update("INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,expected_quantity,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost,batch_number,serial_number) VALUES(?,?,?,?,?,?,?,?,?,?)",
     receipt,variant,expected,received,accepted,damaged,missing,cost,opt(m.get("batchNumber"),100),opt(m.get("serialNumber"),150));
   }
