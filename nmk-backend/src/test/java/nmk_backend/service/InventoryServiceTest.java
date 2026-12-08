@@ -330,7 +330,7 @@ class InventoryServiceTest {
         InventoryBalance low = new InventoryBalance();
         low.setLocation(location);
         low.setVariant(variant);
-        low.setOnHandQuantity(5);
+        low.setOnHandQuantity(7);
         low.setReservedQuantity(2);
         low.setReorderLevel(3);
 
@@ -363,7 +363,7 @@ class InventoryServiceTest {
 
         assertEquals(1, alerts.size());
         assertEquals("TEST-SKU", alerts.get(0).sku());
-        assertEquals(3, alerts.get(0).availableQuantity());
+        assertEquals(5, alerts.get(0).availableQuantity());
     }
 
     @Test
