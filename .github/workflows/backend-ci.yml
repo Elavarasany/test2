@@ -141,7 +141,8 @@ jobs:
             030-create-direct-supplier-returns.sql \
             031-link-credit-notes-to-direct-returns.sql \
             041-create-direct-grn-supplier-bill-items.sql \
-            042-add-supplier-bill-type-label.sql
+            042-add-supplier-bill-type-label.sql \
+            043-add-direct-grn-bill-adjustments.sql
           do
             mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/$migration"
           done

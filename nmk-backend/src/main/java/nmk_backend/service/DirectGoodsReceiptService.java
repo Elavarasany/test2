@@ -25,7 +25,10 @@ public class DirectGoodsReceiptService {
   var selectedLocation=locations.findById(location).orElseThrow(()->new IllegalArgumentException("Location not found"));
   if(!selectedLocation.isActive())throw new IllegalArgumentException("Select an active inventory location");
   Admin actor=admin(username);Object raw=r.get("items");if(!(raw instanceof List<?> items)||items.isEmpty())throw new IllegalArgumentException("At least one receipt item is required");
-  String fingerprint=receiptFingerprint(supplier,location,reason,items);
+  BigDecimal cgst=money(r,"cgst"),sgst=money(r,"sgst"),igst=money(r,"igst"),discount=money(r,"discount"),charges=money(r,"charges");
+  if(igst.signum()>0&&(cgst.signum()>0||sgst.signum()>0))throw new IllegalArgumentException("Use either IGST or CGST + SGST, not both");
+  if((cgst.signum()>0)!=(sgst.signum()>0))throw new IllegalArgumentException("Enter both CGST and SGST, or use IGST");
+  String fingerprint=receiptFingerprint(supplier,location,reason,items,cgst,sgst,igst,discount,charges);
   var prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
   if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
   var registeredSupplier=suppliers.findByIdForUpdate(supplier).orElseThrow(()->new IllegalArgumentException("Supplier not found"));
@@ -33,7 +36,7 @@ public class DirectGoodsReceiptService {
   prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
   if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
   String no="GRN-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
-  db.update("INSERT INTO direct_goods_receipts(receipt_number,supplier_id,location_id,status,reason,idempotency_key,request_fingerprint,created_by_username) VALUES(?,?,?,'DRAFT',?,?,?,?)",no,supplier,location,reason,key,fingerprint,actor.getUsername());
+  db.update("INSERT INTO direct_goods_receipts(receipt_number,supplier_id,location_id,status,reason,idempotency_key,request_fingerprint,created_by_username,cgst,sgst,igst,discount,charges) VALUES(?,?,?,'DRAFT',?,?,?,?,?,?,?,?,?)",no,supplier,location,reason,key,fingerprint,actor.getUsername(),cgst,sgst,igst,discount,charges);
   long receipt=db.queryForObject("SELECT id FROM direct_goods_receipts WHERE idempotency_key=?",Long.class,key);
   Set<Long> seenVariants = new HashSet<>();
   for(Object rawItem:items){
@@ -135,11 +138,14 @@ public class DirectGoodsReceiptService {
   return db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,r.status,r.reason,r.created_at AS createdAt,s.name AS supplierName FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.location_id=? ORDER BY r.created_at DESC LIMIT 100",location);
  }
  @Transactional(readOnly=true) public Map<String,Object> detail(long id){
-  var h=db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,s.name AS supplierName,r.location_id AS locationId,r.status,r.reason,r.created_by_username AS createdBy,r.confirmed_by_username AS confirmedBy,r.created_at AS createdAt,r.confirmed_at AS confirmedAt FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.id=?",id);
+  var h=db.queryForList("SELECT r.id,r.receipt_number AS receiptNumber,r.supplier_id AS supplierId,s.name AS supplierName,r.location_id AS locationId,r.status,r.reason,r.cgst,r.sgst,r.igst,r.discount,r.charges,r.created_by_username AS createdBy,r.confirmed_by_username AS confirmedBy,r.created_at AS createdAt,r.confirmed_at AS confirmedAt FROM direct_goods_receipts r JOIN suppliers s ON s.id=r.supplier_id WHERE r.id=?",id);
   if(h.isEmpty())throw new IllegalArgumentException("Goods receipt not found");
   Map<String,Object> result=new LinkedHashMap<>(h.get(0));
-  result.put("items",db.queryForList("SELECT i.id,i.variant_id AS variantId,p.name AS productName,v.variant_name AS variantName,v.sku,i.expected_quantity AS expectedQuantity,i.received_quantity AS receivedQuantity,i.accepted_quantity AS acceptedQuantity,i.damaged_quantity AS damagedQuantity,i.missing_quantity AS missingQuantity,i.unit_cost AS unitCost,i.batch_number AS batchNumber,i.serial_number AS serialNumber,COALESCE((SELECT SUM(ri.quantity) FROM direct_supplier_return_items ri JOIN direct_supplier_returns rr ON rr.id=ri.return_id WHERE rr.direct_goods_receipt_id=i.receipt_id AND ri.variant_id=i.variant_id),0) AS returnedQuantity,GREATEST(i.accepted_quantity-COALESCE((SELECT SUM(ri.quantity) FROM direct_supplier_return_items ri JOIN direct_supplier_returns rr ON rr.id=ri.return_id WHERE rr.direct_goods_receipt_id=i.receipt_id AND ri.variant_id=i.variant_id),0),0) AS returnableQuantity FROM direct_goods_receipt_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.receipt_id=? ORDER BY i.id",id));
-  List<Map<String,Object>> payable = db.queryForList("SELECT id AS supplierBillId,invoice_number AS supplierBillReference,amount AS supplierBillAmount,paid_amount AS paidAmount,credited_amount AS creditedAmount,(amount-paid_amount-credited_amount) AS outstandingAmount FROM supplier_bills WHERE direct_goods_receipt_id=? ORDER BY id DESC LIMIT 1",id);
+  result.put("items",db.queryForList("SELECT i.id,i.variant_id AS variantId,p.name AS productName,v.variant_name AS variantName,v.sku,COALESCE(v.selling_price_override,p.price) AS sellingPrice,i.expected_quantity AS expectedQuantity,i.received_quantity AS receivedQuantity,i.accepted_quantity AS acceptedQuantity,i.damaged_quantity AS damagedQuantity,i.missing_quantity AS missingQuantity,i.unit_cost AS unitCost,i.batch_number AS batchNumber,i.serial_number AS serialNumber,COALESCE((SELECT SUM(ri.quantity) FROM direct_supplier_return_items ri JOIN direct_supplier_returns rr ON rr.id=ri.return_id WHERE rr.direct_goods_receipt_id=i.receipt_id AND ri.variant_id=i.variant_id),0) AS returnedQuantity,GREATEST(i.accepted_quantity-COALESCE((SELECT SUM(ri.quantity) FROM direct_supplier_return_items ri JOIN direct_supplier_returns rr ON rr.id=ri.return_id WHERE rr.direct_goods_receipt_id=i.receipt_id AND ri.variant_id=i.variant_id),0),0) AS returnableQuantity FROM direct_goods_receipt_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.receipt_id=? ORDER BY i.id",id));
+  BigDecimal goodsSubtotal=db.queryForObject("SELECT COALESCE(SUM(accepted_quantity*unit_cost),0) FROM direct_goods_receipt_items WHERE receipt_id=?",BigDecimal.class,id);
+  BigDecimal netPayable=goodsSubtotal.subtract((BigDecimal)result.get("discount")).add((BigDecimal)result.get("cgst")).add((BigDecimal)result.get("sgst")).add((BigDecimal)result.get("igst")).add((BigDecimal)result.get("charges")).setScale(2,java.math.RoundingMode.HALF_UP);
+  result.put("goodsSubtotal",goodsSubtotal.setScale(2,java.math.RoundingMode.HALF_UP));result.put("netPayable",netPayable);
+  List<Map<String,Object>> payable = db.queryForList("SELECT id AS supplierBillId,invoice_number AS supplierBillReference,amount AS supplierBillAmount,cgst,sgst,igst,discount,charges,paid_amount AS paidAmount,credited_amount AS creditedAmount,(amount-paid_amount-credited_amount) AS outstandingAmount FROM supplier_bills WHERE direct_goods_receipt_id=? ORDER BY id DESC LIMIT 1",id);
   result.put("supplierBill", payable.isEmpty() ? null : payable.get(0));
   return result;
  }
@@ -161,20 +167,31 @@ public class DirectGoodsReceiptService {
    total = total.add(unitCost.multiply(BigDecimal.valueOf(accepted)));
   }
   total = total.setScale(2, java.math.RoundingMode.HALF_UP);
-  if (total.signum() <= 0) return;
+  BigDecimal cgst=money(header,"cgst"),sgst=money(header,"sgst"),igst=money(header,"igst");
+  BigDecimal discount=money(header,"discount"),charges=money(header,"charges");
+  if (total.signum() <= 0) {
+   if(cgst.signum()>0||sgst.signum()>0||igst.signum()>0||discount.signum()>0||charges.signum()>0)
+    throw new IllegalArgumentException("Invoice adjustments require at least one accepted goods line");
+   return;
+  }
+  if(discount.compareTo(total)>0)throw new IllegalArgumentException("Bill discount cannot exceed accepted goods subtotal");
+  if(igst.signum()>0&&(cgst.signum()>0||sgst.signum()>0))throw new IllegalArgumentException("Use either IGST or CGST + SGST, not both");
+  // unit_cost is pre-GST; bill-level tax and charges are added after the goods discount.
+  total=total.subtract(discount).add(cgst).add(sgst).add(igst).add(charges).setScale(2,java.math.RoundingMode.HALF_UP);
+  if (total.signum() <= 0) throw new IllegalArgumentException("Supplier payable must be greater than zero after bill adjustments");
 
   long supplierId = ((Number)header.get("supplier_id")).longValue();
   String receiptNumber = String.valueOf(header.get("receipt_number"));
   String invoiceNumber = receiptNumber;
   String key = "DGRN-BILL:" + receiptId;
-  String fingerprint = sha256(receiptId + "|" + supplierId + "|" + total.toPlainString());
+  String fingerprint = sha256(receiptId + "|" + supplierId + "|" + total.toPlainString()+"|"+cgst+"|"+sgst+"|"+igst+"|"+discount+"|"+charges);
 
   db.update("""
    INSERT INTO supplier_bills
     (supplier_id,purchase_order_id,location_id,direct_goods_receipt_id,invoice_number,invoice_date,due_date,
-     amount,paid_amount,credited_amount,bill_type,status,created_by_username,idempotency_key,request_fingerprint,created_at)
-   VALUES(?,NULL,?,?,?,CURRENT_DATE,NULL,?,0.00,0.00,'GOODS','POSTED',?,?,?,CURRENT_TIMESTAMP(6))
-   """, supplierId, header.get("location_id"), receiptId, invoiceNumber, total,
+     amount,cgst,sgst,igst,discount,charges,paid_amount,credited_amount,bill_type,status,created_by_username,idempotency_key,request_fingerprint,created_at)
+   VALUES(?,NULL,?,?,?,CURRENT_DATE,NULL,?,?,?,?,?,?,0.00,0.00,'GOODS','POSTED',?,?,?,CURRENT_TIMESTAMP(6))
+   """, supplierId, header.get("location_id"), receiptId, invoiceNumber, total,cgst,sgst,igst,discount,charges,
        actor.getUsername(), key, fingerprint);
   Long billId = db.queryForObject("SELECT id FROM supplier_bills WHERE idempotency_key=?", Long.class, key);
   for (Map<String,Object> line : lines) {
@@ -195,7 +212,7 @@ public class DirectGoodsReceiptService {
    throw new IllegalArgumentException("Goods receipt idempotency key was already used with different or unverifiable details");
   return detail(((Number)prior.get("id")).longValue());
  }
- private String receiptFingerprint(long supplier,long location,String reason,List<?> items){
+ private String receiptFingerprint(long supplier,long location,String reason,List<?> items,BigDecimal cgst,BigDecimal sgst,BigDecimal igst,BigDecimal discount,BigDecimal charges){
   List<String> lines=new ArrayList<>();
   for(Object raw:items){
    if(!(raw instanceof Map<?,?> m))throw new IllegalArgumentException("Invalid receipt line");
@@ -206,13 +223,23 @@ public class DirectGoodsReceiptService {
    lines.add(variant+"|"+expected+"|"+received+"|"+accepted+"|"+damaged+"|"+cost.toPlainString()+"|"+opt(m.get("batchNumber"),100)+"|"+opt(m.get("serialNumber"),150));
   }
   Collections.sort(lines);
-  return sha256(supplier+"|"+location+"|"+reason+"|"+String.join(";",lines));
+  return sha256(supplier+"|"+location+"|"+reason+"|"+String.join(";",lines)+"|"+cgst+"|"+sgst+"|"+igst+"|"+discount+"|"+charges);
  }
  private String sha256(String value){
   try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
   catch(NoSuchAlgorithmException e){throw new IllegalStateException("SHA-256 is unavailable",e);}
  }
  private Admin admin(String u){return admins.findByUsername(u).orElseThrow(()->new IllegalArgumentException("Admin account not found"));}
+ private static BigDecimal money(Map<?,?> m,String key){
+  Object raw=m.get(key);BigDecimal value;
+  try{
+   BigDecimal parsed=new BigDecimal(String.valueOf(raw==null?"0":raw));
+   if(parsed.signum()<0)throw new IllegalArgumentException(key+" cannot be negative");
+   value=parsed.setScale(2,java.math.RoundingMode.HALF_UP);
+  }catch(NumberFormatException e){throw new IllegalArgumentException(key+" must be a valid amount");}
+  if(value.precision()>14)throw new IllegalArgumentException(key+" must have at most 12 integer digits");
+  return value;
+ }
  private static long id(Map<?,?> m,String k){try{long n=Long.parseLong(String.valueOf(m.get(k)));if(n>0)return n;}catch(Exception ignored){}throw new IllegalArgumentException(k+" must be positive");}
  private static int qty(Map<?,?> m,String k){try{int n=Integer.parseInt(String.valueOf(m.get(k)));if(n>=0)return n;}catch(Exception ignored){}throw new IllegalArgumentException(k+" must be a non-negative integer");}
  private static String txt(Map<String,Object> m,String k,int max){String s=String.valueOf(m.getOrDefault(k,"")).trim();if(s.isEmpty()||s.length()>max)throw new IllegalArgumentException(k+" is required (max "+max+")");return s;}

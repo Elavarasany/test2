@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -26,6 +27,8 @@ class ProcurementMySqlIntegrationTest {
     @Autowired private ProductVariantRepository variants;
     @Autowired private InventoryBalanceRepository balances;
     @Autowired private SupplierRepository suppliers;
+    @Autowired private DirectGoodsReceiptService directGoodsReceipts;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     @Test
     void supplierNameUniqueConstraintIsCaseInsensitiveOnMySql() {
@@ -291,4 +294,167 @@ class ProcurementMySqlIntegrationTest {
                 "The first line's stock increase must roll back when a later line fails");
         assertTrue(balances.findByLocationIdAndVariantId(location.getId(), secondVariant.getId()).isEmpty());
     }
+    @Test
+    void directReceiptUsesPerDeliveryPurchaseCostAndPostsInvoiceAdjustmentsWithoutChangingSellingPrice() {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String username = "mysql-direct-grn-" + suffix;
+
+        Admin manager = new Admin();
+        manager.setUsername(username);
+        manager.setPassword("test-only-password");
+        admins.saveAndFlush(manager);
+
+        InventoryLocation location = new InventoryLocation();
+        location.setCode("DGRN-" + suffix);
+        location.setName("Direct GRN " + suffix);
+        location.setActive(true);
+        location = locations.saveAndFlush(location);
+
+        Product product = new Product();
+        product.setName("Direct GRN Product " + suffix);
+        product.setPrice(new BigDecimal("499.00"));
+        product.setStockQuantity(0);
+        product.setActive(true);
+        product = products.saveAndFlush(product);
+
+        ProductVariant variant = new ProductVariant();
+        variant.setProduct(product);
+        variant.setSku("DGRN-" + suffix);
+        variant.setVariantName("Small / Blue");
+        variant.setAttributes(Map.of("size", "Small", "color", "Blue"));
+        variant.setSellingPriceOverride(new BigDecimal("599.00"));
+        variant.setActive(true);
+        variant = variants.saveAndFlush(variant);
+
+        SupplierResponse supplier = procurement.createSupplier(
+                new SupplierCreateRequest("Direct GRN Supplier " + suffix, "Contact", "9876543210", null, "Test address")
+        );
+
+        // The MySQL test profile creates JPA-mapped tables; these direct-GRN ledger
+        // tables are intentionally managed by manual SQL migrations in deployment.
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_goods_receipts (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    receipt_number VARCHAR(50) NOT NULL,
+                    supplier_id BIGINT NOT NULL,
+                    location_id BIGINT NOT NULL,
+                    status VARCHAR(20) NOT NULL,
+                    reason VARCHAR(500) NOT NULL,
+                    idempotency_key VARCHAR(100) NOT NULL,
+                    request_fingerprint VARCHAR(64) NOT NULL,
+                    created_by_username VARCHAR(100) NOT NULL,
+                    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                    confirmed_by_username VARCHAR(100) NULL,
+                    confirmed_at DATETIME(6) NULL,
+                    cgst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    sgst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    igst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    discount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    charges DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    UNIQUE KEY uk_test_direct_grn_key (idempotency_key)
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_goods_receipt_items (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    receipt_id BIGINT NOT NULL,
+                    variant_id BIGINT NOT NULL,
+                    expected_quantity INT NOT NULL,
+                    received_quantity INT NOT NULL,
+                    accepted_quantity INT NOT NULL,
+                    damaged_quantity INT NOT NULL,
+                    missing_quantity INT NOT NULL,
+                    unit_cost DECIMAL(14,2) NOT NULL,
+                    batch_number VARCHAR(100) NULL,
+                    serial_number VARCHAR(150) NULL
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_supplier_returns (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    direct_goods_receipt_id BIGINT NULL
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_supplier_return_items (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    return_id BIGINT NOT NULL,
+                    variant_id BIGINT NOT NULL,
+                    quantity INT NOT NULL
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS supplier_bill_items (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    supplier_bill_id BIGINT NOT NULL,
+                    direct_goods_receipt_item_id BIGINT NOT NULL,
+                    variant_id BIGINT NOT NULL,
+                    accepted_quantity INT NOT NULL,
+                    unit_cost DECIMAL(14,2) NOT NULL,
+                    line_amount DECIMAL(14,2) NOT NULL,
+                    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                    UNIQUE KEY uk_test_supplier_bill_receipt_line (direct_goods_receipt_item_id)
+                ) ENGINE=InnoDB
+                """);
+
+        Map<String, Object> request = Map.of(
+                "supplierId", supplier.id(),
+                "locationId", location.getId(),
+                "reason", "Supplier delivery with invoice adjustments",
+                "idempotencyKey", "DGRN-TEST-" + suffix,
+                "cgst", new BigDecimal("31.50"),
+                "sgst", new BigDecimal("31.50"),
+                "igst", BigDecimal.ZERO,
+                "discount", new BigDecimal("20.00"),
+                "charges", new BigDecimal("10.00"),
+                "items", List.of(Map.of(
+                        "variantId", variant.getId(),
+                        "expectedQuantity", 10,
+                        "receivedQuantity", 8,
+                        "acceptedQuantity", 7,
+                        "damagedQuantity", 1,
+                        "unitCost", new BigDecimal("100.00")
+                ))
+        );
+
+        Map<String, Object> draft = directGoodsReceipts.create(request, username);
+        assertEquals("DRAFT", draft.get("status"));
+        long receiptId = ((Number) draft.get("id")).longValue();
+
+        Map<String, Object> confirmed = directGoodsReceipts.confirm(receiptId, username);
+        assertEquals("CONFIRMED", confirmed.get("status"));
+        assertEquals(new BigDecimal("700.00"), confirmed.get("goodsSubtotal"));
+        assertEquals(new BigDecimal("753.00"), confirmed.get("netPayable"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> bill = (Map<String, Object>) confirmed.get("supplierBill");
+        assertNotNull(bill);
+        assertEquals(new BigDecimal("753.00"), bill.get("supplierBillAmount"));
+        assertEquals(new BigDecimal("753.00"), bill.get("outstandingAmount"));
+
+        long billId = ((Number) bill.get("supplierBillId")).longValue();
+        assertEquals(new BigDecimal("700.00"), jdbcTemplate.queryForObject(
+                "SELECT line_amount FROM supplier_bill_items WHERE supplier_bill_id = ?",
+                BigDecimal.class, billId
+        ));
+        assertEquals(new BigDecimal("31.50"), jdbcTemplate.queryForObject(
+                "SELECT cgst FROM supplier_bills WHERE id = ?", BigDecimal.class, billId
+        ));
+        assertEquals(new BigDecimal("20.00"), jdbcTemplate.queryForObject(
+                "SELECT discount FROM supplier_bills WHERE id = ?", BigDecimal.class, billId
+        ));
+        assertEquals(7, balances.findByLocationIdAndVariantId(location.getId(), variant.getId())
+                .orElseThrow().getOnHandQuantity());
+
+        Product unchangedProduct = products.findById(product.getId()).orElseThrow();
+        ProductVariant unchangedVariant = variants.findById(variant.getId()).orElseThrow();
+        assertEquals(new BigDecimal("499.00"), unchangedProduct.getPrice());
+        assertEquals(new BigDecimal("599.00"), unchangedVariant.getSellingPriceOverride());
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> confirmedLine = (Map<String, Object>) ((List<?>) confirmed.get("items")).get(0);
+        assertEquals(new BigDecimal("599.00"), confirmedLine.get("sellingPrice"));
+        assertEquals(new BigDecimal("100.00"), confirmedLine.get("unitCost"));
+    }
+
 }
