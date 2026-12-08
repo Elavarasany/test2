@@ -136,9 +136,7 @@ public class CustomerAccountService {
                    MAX(o.customer_name) AS customer_name,
                    MAX(o.email) AS email,
                    MAX(o.phone) AS phone,
-                   (SELECT r.customer_id FROM customer_identity_registry r
-                    WHERE r.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
-                    LIMIT 1) AS customer_id,
+                   MAX(r.customer_id) AS customer_id,
                    COUNT(*) AS online_orders,
                    SUM(CASE WHEN UPPER(COALESCE(o.payment_status, '')) = 'PAID'
                             THEN COALESCE(o.total_amount, 0) ELSE 0 END) AS total_spent,
@@ -148,6 +146,8 @@ public class CustomerAccountService {
             FROM customer_orders o
             LEFT JOIN customer_wallet_accounts wa
               ON wa.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
+            LEFT JOIN customer_identity_registry r
+              ON r.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
             WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
             GROUP BY customer_key
             ORDER BY last_purchase DESC, customer_key ASC
