@@ -87,11 +87,7 @@ public class PosCheckoutService {
             String username,
             String role
     ) {
-        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
-        if (digits.length() < 10 || digits.length() > 15) {
-            throw new IllegalArgumentException("Enter a valid customer phone number with at least 10 digits.");
-        }
-        String lastTen = digits.substring(digits.length() - 10);
+        String lastTen = normalizeIndianMobile(phone);
         Page<PosSale> sales;
         if (!"ADMIN".equalsIgnoreCase(role)) {
             var allowedLocations = locationAccessService.getAccessibleLocationIds(username, role);
@@ -284,10 +280,11 @@ public class PosCheckoutService {
         sale.setShiftId(shift.getId());
         sale.setCashierUsername(authenticatedUsername);
         sale.setCustomerName(trimToNull(request.getCustomerName()));
-        sale.setCustomerPhone(trimToNull(request.getCustomerPhone()));
-        String customerDigitsForId = request.getCustomerPhone() == null ? "" : request.getCustomerPhone().replaceAll("[^0-9]", "");
-        sale.setCustomerId(customerDigitsForId.length() >= 10 && customerDigitsForId.length() <= 15
-                ? customerIdentityService.getOrCreateCustomerId(request.getCustomerPhone()) : null);
+        String normalizedCustomerPhone = trimToNull(request.getCustomerPhone()) == null
+                ? null : normalizeIndianMobile(request.getCustomerPhone());
+        sale.setCustomerPhone(normalizedCustomerPhone);
+        sale.setCustomerId(normalizedCustomerPhone == null
+                ? null : customerIdentityService.getOrCreateCustomerId(normalizedCustomerPhone));
         sale.setDiscountAmount(discount);
         sale.setIdempotencyKey(idempotencyKey);
         sale.setRequestFingerprint(fingerprint);
@@ -395,8 +392,8 @@ public class PosCheckoutService {
             throw new IllegalArgumentException("Wallet credit percentage must be between 0 and 100.");
         }
         if (walletRedeem.compareTo(ZERO) < 0) throw new IllegalArgumentException("Wallet redemption cannot be negative.");
-        String customerDigits = request.getCustomerPhone() == null ? "" : request.getCustomerPhone().replaceAll("[^0-9]", "");
-        String customerKey = customerDigits.length() >= 10 ? customerDigits.substring(customerDigits.length() - 10) : null;
+        String customerKey = trimToNull(request.getCustomerPhone()) == null
+                ? null : normalizeIndianMobile(request.getCustomerPhone());
         if ((walletPercent.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0) && customerKey == null) {
             throw new IllegalArgumentException("A registered customer mobile number is required to earn or redeem wallet money.");
         }
@@ -763,13 +760,12 @@ public class PosCheckoutService {
         }
         BigDecimal balanceDue = grandTotal.subtract(paymentTotal).setScale(2);
         if (balanceDue.compareTo(ZERO) > 0) {
-            String digits = request.getCustomerPhone() == null
-                    ? "" : request.getCustomerPhone().replaceAll("[^0-9]", "");
-            if (digits.length() < 10 || digits.length() > 15) {
+            if (trimToNull(request.getCustomerPhone()) == null) {
                 throw new IllegalArgumentException(
                         "Enter a valid customer mobile number to record an unpaid balance."
                 );
             }
+            normalizeIndianMobile(request.getCustomerPhone());
         }
         return balanceDue;
     }
@@ -780,9 +776,23 @@ public class PosCheckoutService {
         if (name != null && name.length() > 150) {
             throw new IllegalArgumentException("Customer name cannot exceed 150 characters");
         }
-        if (phone != null && phone.length() > 30) {
-            throw new IllegalArgumentException("Customer phone cannot exceed 30 characters");
+        if ((name == null) != (phone == null)) {
+            throw new IllegalArgumentException("Enter both customer name and mobile number, or leave both blank for a walk-in sale.");
         }
+        if (phone != null) {
+            normalizeIndianMobile(phone);
+        }
+    }
+
+    private String normalizeIndianMobile(String phone) {
+        String value = phone == null ? "" : phone.trim();
+        if (value.isEmpty() || !value.matches("[+0-9()\\s-]+")) {
+            throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
+        }
+        String digits = value.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) return digits;
+        if (digits.length() == 12 && digits.startsWith("91")) return digits.substring(2);
+        throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
     }
 
     private BigDecimal money(BigDecimal value, String field) {
