@@ -106,6 +106,30 @@ class ProcurementServiceTest {
     }
 
     @Test
+    void supplierCreateRequiresOnlyNameAndMobileAndTreatsBlankOptionalFieldsAsAbsent() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            var valid = new SupplierCreateRequest(
+                    "  Supplier Name  ", " ", " 9876543210 ", "", " ",
+                    "", "", "", "", "", "", ""
+            );
+            assertTrue(validator.validate(valid).isEmpty());
+            assertEquals("Supplier Name", valid.name());
+            assertEquals("9876543210", valid.phone());
+            assertNull(valid.email());
+            assertNull(valid.address());
+
+            var missingMobile = new SupplierCreateRequest("Supplier Name", null, " ", null, null);
+            assertTrue(validator.validate(missingMobile).stream()
+                    .anyMatch(error -> error.getPropertyPath().toString().equals("phone")));
+
+            var missingName = new SupplierCreateRequest(" ", null, "9876543210", null, null);
+            assertTrue(validator.validate(missingName).stream()
+                    .anyMatch(error -> error.getPropertyPath().toString().equals("name")));
+        }
+    }
+
+    @Test
     void createSupplierTranslatesConcurrentUniqueConstraintViolation() {
         when(supplierRepository.existsByNameIgnoreCase("New Supplier")).thenReturn(false);
         when(supplierRepository.saveAndFlush(any(Supplier.class)))
