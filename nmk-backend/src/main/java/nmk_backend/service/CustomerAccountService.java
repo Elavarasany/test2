@@ -162,7 +162,7 @@ public class CustomerAccountService {
             customer.put("customerId", customerId);
             customer.put("customerName", rs.getString("customer_name"));
             customer.put("email", rs.getString("email"));
-            customer.put("phone", rs.getString("phone"));
+            customer.put("phone", normalizeCustomerPhone(rs.getString("phone")));
             customer.put("onlineOrders", rs.getLong("online_orders"));
             customer.put("inStoreSales", 0L);
             customer.put("totalOrders", rs.getLong("online_orders"));
