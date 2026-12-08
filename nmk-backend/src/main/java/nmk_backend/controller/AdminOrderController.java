@@ -208,12 +208,14 @@ public class AdminOrderController {
             );
             idPage = orderRepository.findCustomerOrderIds(normalizedEmail, null, pageable);
         } else {
-            String digits = normalizedPhone.replaceAll("[^0-9]", "");
-            if (digits.length() < 10 || digits.length() > 15) {
-                return ResponseEntity.badRequest().body(Map.of("message", "Enter a valid customer phone number."));
+            String digits;
+            try {
+                digits = normalizeIndianMobile(normalizedPhone);
+            } catch (IllegalArgumentException invalidPhone) {
+                return ResponseEntity.badRequest().body(Map.of("message", invalidPhone.getMessage()));
             }
             idPage = orderRepository.findCustomerOrderIdsByPhoneLastTen(
-                    digits.substring(digits.length() - 10), PageRequest.of(page, size)
+                    digits, PageRequest.of(page, size)
             );
         }
         return ResponseEntity.ok(toOrderResponsePage(idPage));
@@ -646,6 +648,26 @@ public class AdminOrderController {
     }
 
     // Convert entity into response DTO
+    private String normalizeIndianMobile(String phone) {
+        String value = phone == null ? "" : phone.trim();
+        if (value.isEmpty() || !value.matches("[+0-9()\\s-]+")) {
+            throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
+        }
+        String digits = value.replaceAll("[^0-9]", "");
+        if (digits.length() == 10 && digits.matches("[6-9][0-9]{9}")) return digits;
+        if (digits.length() == 12 && digits.startsWith("91") && digits.substring(2).matches("[6-9][0-9]{9}")) return digits.substring(2);
+        throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
+    }
+
+    private String normalizeCustomerPhone(String phone) {
+        if (phone == null || phone.isBlank()) return null;
+        try {
+            return normalizeIndianMobile(phone);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     private AdminOrderResponse convertToResponse(Order order) {
 
         List<AdminOrderItemResponse> items = order.getItems()
@@ -665,6 +687,8 @@ public class AdminOrderController {
 
         return new AdminOrderResponse(
                 order.getId(),
+                order.getCustomerId(),
+                normalizeCustomerPhone(order.getPhone()),
                 order.getCustomerName(),
                 order.getEmail(),
                 order.getPhone(),
