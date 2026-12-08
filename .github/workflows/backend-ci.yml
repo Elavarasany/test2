@@ -327,23 +327,33 @@ jobs:
         run: |
           set -e
           mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
+          -- Preserve the legacy numeric customer_id FK columns.
+          ALTER TABLE customer_orders ADD COLUMN customer_id BIGINT NULL;
           ALTER TABLE customer_orders ADD COLUMN phone VARCHAR(30) NULL;
+          ALTER TABLE pos_sales ADD COLUMN customer_id BIGINT NULL;
           ALTER TABLE pos_sales ADD COLUMN customer_phone VARCHAR(30) NULL;
-          INSERT INTO customer_orders(id, phone) VALUES
-            (3, '+91 98765 43210'),
-            (4, '9876543211');
-          UPDATE pos_sales SET customer_phone='9876543210' WHERE id=1;
+          UPDATE customer_orders SET customer_id=100 WHERE id=3;
+          INSERT INTO customer_orders(id, customer_id, phone) VALUES
+            (3, 100, '+91 98765 43210'),
+            (4, 101, '9876543211');
+          UPDATE pos_sales SET customer_id=200, customer_phone='9876543210' WHERE id=1;
           SQL
 
           mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/migration/V37__create_persistent_customer_identity.sql"
+          # A rerun simulates recovery after a MySQL DDL migration partially applied.
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/migration/V37__create_persistent_customer_identity.sql"
           mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/migration/V38__enforce_nmk_customer_id_format.sql"
 
-          online_id=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT customer_id FROM customer_orders WHERE id=3")
-          pos_id=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT customer_id FROM pos_sales WHERE id=1")
-          second_id=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT customer_id FROM customer_orders WHERE id=4")
+          online_id=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT nmk_customer_id FROM customer_orders WHERE id=3")
+          pos_id=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT nmk_customer_id FROM pos_sales WHERE id=1")
+          second_id=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT nmk_customer_id FROM customer_orders WHERE id=4")
+          online_fk=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT customer_id FROM customer_orders WHERE id=3")
+          pos_fk=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT customer_id FROM pos_sales WHERE id=1")
           next_value=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT next_value FROM customer_identity_sequence WHERE id=1")
 
           test "$online_id" = "NMK-0001"
           test "$pos_id" = "NMK-0001"
           test "$second_id" = "NMK-0002"
+          test "$online_fk" = "100"
+          test "$pos_fk" = "200"
           test "$next_value" = "3"
