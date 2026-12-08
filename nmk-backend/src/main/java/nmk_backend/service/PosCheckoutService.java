@@ -355,6 +355,11 @@ public class PosCheckoutService {
                     try { price = new BigDecimal(String.valueOf(rawPrice)); }
                     catch (NumberFormatException ex) { throw new IllegalArgumentException("Coating price must be a valid amount."); }
                     if (price.compareTo(ZERO) < 0 || price.scale() > 2 || price.precision() > 10) throw new IllegalArgumentException("Coating price must be non-negative and have at most two decimal places.");
+                    String overrideReason = coating.get("overrideReason") instanceof String value
+                            ? trimToNull(value) : null;
+                    if (overrideReason == null || overrideReason.length() < 5 || overrideReason.length() > 250) {
+                        throw new IllegalArgumentException("Each cashier-entered coating price needs an override reason (5 to 250 characters).");
+                    }
                     coatingTotal = coatingTotal.add(price);
                 }
             }
@@ -376,7 +381,7 @@ public class PosCheckoutService {
             saleItem.setPrescriptionType(trimToNull(itemRequest.getPrescriptionType()));
             saleItem.setLensType(trimToNull(itemRequest.getLensType()));
             saleItem.setPhotochromic(itemRequest.getPhotochromic());
-            saleItem.setPrescriptionJson(serializePosPrescription(itemRequest));
+            saleItem.setPrescriptionJson(serializePosPrescription(itemRequest, authenticatedUsername));
             saleItem.setUnitPrice(unitPrice);
             saleItem.setLineTotal(lineTotal);
             sale.getItems().add(saleItem);
@@ -609,7 +614,7 @@ public class PosCheckoutService {
         }
     }
 
-    private String serializePosPrescription(PosSaleItemRequest itemRequest) {
+    private String serializePosPrescription(PosSaleItemRequest itemRequest, String authenticatedUsername) {
         Map<String, Object> prescription = itemRequest.getPrescription();
         List<Map<String, Object>> coatings = itemRequest.getCoatings();
         if ((prescription == null || prescription.isEmpty()) && (coatings == null || coatings.isEmpty())) return null;
@@ -624,6 +629,8 @@ public class PosCheckoutService {
                 safe.put("type", trimToNull(String.valueOf(coating.get("type"))));
                 safe.put("brand", trimToNull(String.valueOf(coating.get("brand"))));
                 safe.put("price", new BigDecimal(String.valueOf(coating.get("price"))).setScale(2));
+                safe.put("enteredBy", authenticatedUsername);
+                safe.put("overrideReason", trimToNull(String.valueOf(coating.get("overrideReason"))));
                 return safe;
             }).toList();
             saved.put("coatings", safeCoatings);
