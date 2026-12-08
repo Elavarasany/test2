@@ -33,6 +33,9 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.Sort;
 
 import java.util.Map;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 
 @RestController
 @RequestMapping("/api/admin/pos")
@@ -97,6 +100,8 @@ public class PosController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) Long locationId,
+            @RequestParam(required = false) String fromDate,
+            @RequestParam(required = false) String toDate,
             Authentication authentication
     ) {
         if (page < 0 || size < 1 || size > 100
@@ -105,11 +110,23 @@ public class PosController {
                     "message", "Page must be non-negative, size must be 1-100, and locationId must be positive"
             ));
         }
-        PageRequest pageable = PageRequest.of(
-                page, size, Sort.by(Sort.Direction.DESC, "createdAt")
-                        .and(Sort.by(Sort.Direction.DESC, "id"))
-        );
-        Page<PosSaleResponse> result = checkoutService.getSales(locationId, pageable, authentication.getName(), authenticatedRole(authentication));
+        LocalDate from;
+        LocalDate to;
+        try {
+            from = fromDate == null || fromDate.isBlank() ? null : LocalDate.parse(fromDate.trim());
+            to = toDate == null || toDate.isBlank() ? null : LocalDate.parse(toDate.trim());
+        } catch (DateTimeParseException exception) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Dates must use YYYY-MM-DD format."));
+        }
+        if (from != null && to != null && from.isAfter(to)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "From date must be on or before to date."));
+        }
+        LocalDateTime fromStart = from == null ? null : from.atStartOfDay();
+        LocalDateTime toExclusive = to == null ? null : to.plusDays(1).atStartOfDay();
+        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")
+                .and(Sort.by(Sort.Direction.DESC, "id")));
+        Page<PosSaleResponse> result = checkoutService.getSales(
+                locationId, fromStart, toExclusive, pageable, authentication.getName(), authenticatedRole(authentication));
         return ResponseEntity.ok(result);
     }
 
