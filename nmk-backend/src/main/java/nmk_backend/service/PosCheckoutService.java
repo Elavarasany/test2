@@ -58,6 +58,9 @@ public class PosCheckoutService {
     private WhatsAppBillService whatsAppBillService;
 
     @Autowired
+    private CustomerIdentityService customerIdentityService;
+
+    @Autowired
     public PosCheckoutService(
             PosSaleRepository saleRepository, ProductRepository productRepository,
             ProductVariantRepository variantRepository, InventoryLocationRepository locationRepository,
@@ -282,6 +285,7 @@ public class PosCheckoutService {
         sale.setCashierUsername(authenticatedUsername);
         sale.setCustomerName(trimToNull(request.getCustomerName()));
         sale.setCustomerPhone(trimToNull(request.getCustomerPhone()));
+        sale.setCustomerId(customerIdentityService.getOrCreateCustomerId(request.getCustomerPhone()));
         sale.setDiscountAmount(discount);
         sale.setIdempotencyKey(idempotencyKey);
         sale.setRequestFingerprint(fingerprint);
