@@ -53,7 +53,7 @@ class InventoryControllerLocationAuthorizationTest {
 
     @Test
     void movementHistoryRejectsManagerOutsideAssignedLocation() {
-        var response = controller.getMovementHistory(99L, null, 0, 50, managerAuthentication());
+        var response = controller.getMovementHistory(99L, null, null, 0, 50, managerAuthentication());
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         verifyNoInteractions(inventoryService);
