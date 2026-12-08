@@ -32,12 +32,49 @@ class ProcurementMySqlIntegrationTest {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         Supplier first = new Supplier();
         first.setName("Optical Supplier " + suffix);
+        first.setPhone("9876543210");
         suppliers.saveAndFlush(first);
 
         Supplier caseVariant = new Supplier();
         caseVariant.setName("OPTICAL SUPPLIER " + suffix);
+        caseVariant.setPhone("9876543211");
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 () -> suppliers.saveAndFlush(caseVariant));
+    }
+
+    @Test
+    void supplierCanBeCreatedWithOnlyNameAndMobileOnMySql() {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        SupplierResponse response = procurement.createSupplier(
+                new SupplierCreateRequest(
+                        "Minimal Supplier " + suffix,
+                        null,
+                        "9876543210",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                )
+        );
+
+        Supplier saved = suppliers.findById(response.id()).orElseThrow();
+        assertEquals("Minimal Supplier " + suffix, saved.getName());
+        assertEquals("9876543210", saved.getPhone());
+        assertNull(saved.getContactName());
+        assertNull(saved.getEmail());
+        assertNull(saved.getAddress());
+        assertNull(saved.getGstin());
+        assertNull(saved.getPaymentTerms());
+        assertNull(saved.getBankName());
+        assertNull(saved.getBankAccountName());
+        assertNull(saved.getBankAccountNumber());
+        assertNull(saved.getBankIfsc());
+        assertNull(saved.getNotes());
     }
 
     @Test
