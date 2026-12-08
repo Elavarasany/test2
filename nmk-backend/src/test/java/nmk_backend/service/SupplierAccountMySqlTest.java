@@ -163,6 +163,7 @@ class SupplierAccountMySqlTest {
     private Supplier createSupplier(String suffix) {
         Supplier supplier = new Supplier();
         supplier.setName("Supplier AP Test " + suffix.substring(0, 12));
+        supplier.setPhone("900000" + suffix.substring(0, 4));
         supplier.setActive(true);
         return supplierRepository.saveAndFlush(supplier);
     }
