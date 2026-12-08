@@ -163,11 +163,6 @@ public class SecurityConfig {
                                 "/api/website-images"
                         ).permitAll()
 
-                        .requestMatchers(
-                                "/", "/index.html", "/admin", "/admin/**",
-                                "/track", "/track/**", "/assets/**", "/favicon.ico"
-                        ).permitAll()
-
                         .requestMatchers("/api/payment/**").permitAll()
                         .requestMatchers("/api/orders/checkout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/orders/track/**").permitAll()
