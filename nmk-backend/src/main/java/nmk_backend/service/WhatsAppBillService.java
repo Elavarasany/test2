@@ -104,10 +104,21 @@ public class WhatsAppBillService {
         }
         int changed = jdbc.update("""
             UPDATE whatsapp_bill_outbox
-            SET invoice_image=?, invoice_image_content_type='image/png',
-                status=IF(status='AWAITING_IMAGE','PENDING',status),
+            SET invoice_image=COALESCE(invoice_image, ?),
+                invoice_image_content_type=COALESCE(invoice_image_content_type, 'image/png'),
+                status=CASE
+                    WHEN status IN ('AWAITING_IMAGE','SKIPPED_CONSENT') THEN 'PENDING'
+                    ELSE status
+                END,
                 last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
-            WHERE sale_id=? AND status IN ('AWAITING_IMAGE','PENDING')
+            WHERE sale_id=? AND (
+                status IN ('AWAITING_IMAGE','PENDING')
+                OR (status='SKIPPED_CONSENT' AND EXISTS (
+                    SELECT 1 FROM whatsapp_customer_consents c
+                    WHERE c.customer_key=RIGHT(whatsapp_bill_outbox.recipient_phone,10)
+                      AND c.opted_in=1
+                ))
+            )
             """, image, saleId);
         if (changed == 1) return true;
         String currentStatus = jdbc.query(
@@ -158,14 +169,27 @@ public class WhatsAppBillService {
     }
 
     @Transactional
-    public void retry(Long saleId) {
+    public String retry(Long saleId) {
         int changed = jdbc.update("""
             UPDATE whatsapp_bill_outbox
-            SET status = 'PENDING', attempts = 0, next_attempt_at = NOW(), last_error = NULL, updated_at = NOW()
+            SET status = IF(invoice_image IS NULL, 'AWAITING_IMAGE', 'PENDING'),
+                attempts = 0, next_attempt_at = NOW(), last_error = NULL, updated_at = NOW()
             WHERE sale_id = ? AND status IN ('FAILED', 'SKIPPED_CONSENT')
-              AND EXISTS (SELECT 1 FROM whatsapp_customer_consents c WHERE c.customer_key = RIGHT(whatsapp_bill_outbox.recipient_phone, 10) AND c.opted_in = 1)
+              AND EXISTS (
+                  SELECT 1 FROM whatsapp_customer_consents c
+                  WHERE c.customer_key = RIGHT(whatsapp_bill_outbox.recipient_phone, 10)
+                    AND c.opted_in = 1
+              )
             """, saleId);
-        if (changed == 0) throw new IllegalArgumentException("This bill is not eligible for retry. Check its WhatsApp status and customer consent.");
+        if (changed == 0) {
+            throw new IllegalArgumentException(
+                    "This bill is not eligible for retry. Check its WhatsApp status and customer consent."
+            );
+        }
+        return jdbc.queryForObject(
+                "SELECT status FROM whatsapp_bill_outbox WHERE sale_id = ?",
+                String.class, saleId
+        );
     }
 
     @Scheduled(fixedDelayString = "${app.whatsapp.retry-delay-ms:60000}")
