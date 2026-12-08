@@ -25,10 +25,11 @@ class OrderPaymentCreationLockTest {
     @Mock private InventoryLocationRepository locationRepository;
     @Mock private InventoryService inventoryService;
     @Mock private PrescriptionCloudinaryService prescriptionStorage;
+    @Mock private CustomerIdentityService customerIdentityService;
 
     private OrderService service() {
         return new OrderService(orderRepository, productRepository, variantRepository,
-                locationRepository, inventoryService, prescriptionStorage, "MAIN");
+                locationRepository, inventoryService, prescriptionStorage, customerIdentityService, "MAIN");
     }
 
     @Test
