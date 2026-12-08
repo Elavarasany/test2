@@ -66,7 +66,7 @@ public class CustomerIdentityService {
 
     public String normalizeCustomerKey(String phone) {
         String value = phone == null ? "" : phone.trim();
-        if (value.isEmpty() || !value.matches("[+0-9()\\\\s-]+")) {
+        if (value.isEmpty() || !value.matches("[+0-9()\\s-]+")) {
             throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
         }
         String digits = value.replaceAll("[^0-9]", "");
