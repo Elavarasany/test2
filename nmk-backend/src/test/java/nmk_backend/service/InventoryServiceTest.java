@@ -326,7 +326,7 @@ class InventoryServiceTest {
     }
 
     @Test
-    void lowStockAlertsOnlyIncludeConfiguredThresholdsAtOrBelowAvailableQuantity() {
+    void lowStockAlertsIncludeEveryVariantWithFiveOrFewerAvailableUnits() {
         InventoryBalance low = new InventoryBalance();
         low.setLocation(location);
         low.setVariant(variant);
@@ -352,7 +352,7 @@ class InventoryServiceTest {
         InventoryBalance noAlert = new InventoryBalance();
         noAlert.setLocation(location);
         noAlert.setVariant(noAlertVariant);
-        noAlert.setOnHandQuantity(0);
+        noAlert.setOnHandQuantity(6);
         noAlert.setReservedQuantity(0);
         noAlert.setReorderLevel(0);
 
