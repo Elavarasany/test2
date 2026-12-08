@@ -70,6 +70,7 @@ public class DirectGoodsReceiptService {
    inventory.receiveStockByAdmin(((Number)h.get("location_id")).longValue(),((Number)line.get("variant_id")).longValue(),accepted,
     "DGRN:"+id+":"+line.get("id")+":"+h.get("idempotency_key"),actor.getId(),String.valueOf(h.get("reason")),"DIRECT_GOODS_RECEIPT",id);
   }}
+  createAcceptedGoodsSupplierBill(id, h, lines, actor);
   db.update("UPDATE direct_goods_receipts SET status='CONFIRMED',confirmed_by_username=?,confirmed_at=CURRENT_TIMESTAMP WHERE id=?",actor.getUsername(),id);
   return detail(id);
  }
@@ -139,6 +140,52 @@ public class DirectGoodsReceiptService {
   Map<String,Object> result=new LinkedHashMap<>(h.get(0));
   result.put("items",db.queryForList("SELECT i.id,i.variant_id AS variantId,p.name AS productName,v.variant_name AS variantName,v.sku,i.expected_quantity AS expectedQuantity,i.received_quantity AS receivedQuantity,i.accepted_quantity AS acceptedQuantity,i.damaged_quantity AS damagedQuantity,i.missing_quantity AS missingQuantity,i.unit_cost AS unitCost,i.batch_number AS batchNumber,i.serial_number AS serialNumber,COALESCE((SELECT SUM(ri.quantity) FROM direct_supplier_return_items ri JOIN direct_supplier_returns rr ON rr.id=ri.return_id WHERE rr.direct_goods_receipt_id=i.receipt_id AND ri.variant_id=i.variant_id),0) AS returnedQuantity,GREATEST(i.accepted_quantity-COALESCE((SELECT SUM(ri.quantity) FROM direct_supplier_return_items ri JOIN direct_supplier_returns rr ON rr.id=ri.return_id WHERE rr.direct_goods_receipt_id=i.receipt_id AND ri.variant_id=i.variant_id),0),0) AS returnableQuantity FROM direct_goods_receipt_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.receipt_id=? ORDER BY i.id",id));
   return result;
+ }
+ private void createAcceptedGoodsSupplierBill(long receiptId, Map<String,Object> header,
+      List<Map<String,Object>> lines, Admin actor) {
+  Long existing = db.query(
+      "SELECT id FROM supplier_bills WHERE direct_goods_receipt_id=? LIMIT 1",
+      rs -> rs.next() ? rs.getLong("id") : null, receiptId);
+  if (existing != null) return;
+
+  BigDecimal total = BigDecimal.ZERO;
+  for (Map<String,Object> line : lines) {
+   int accepted = ((Number)line.get("accepted_quantity")).intValue();
+   if (accepted <= 0) continue;
+   BigDecimal unitCost = new BigDecimal(String.valueOf(line.get("unit_cost")));
+   if (unitCost.signum() <= 0) {
+    throw new IllegalArgumentException("Enter a positive unit cost for every accepted stock line before confirming the receipt");
+   }
+   total = total.add(unitCost.multiply(BigDecimal.valueOf(accepted)));
+  }
+  total = total.setScale(2, java.math.RoundingMode.HALF_UP);
+  if (total.signum() <= 0) return;
+
+  long supplierId = ((Number)header.get("supplier_id")).longValue();
+  String receiptNumber = String.valueOf(header.get("receipt_number"));
+  String invoiceNumber = "GRN-" + receiptNumber;
+  String key = "DGRN-BILL:" + receiptId;
+  String fingerprint = sha256(receiptId + "|" + supplierId + "|" + total.toPlainString());
+
+  db.update("""
+   INSERT INTO supplier_bills
+    (supplier_id,purchase_order_id,location_id,direct_goods_receipt_id,invoice_number,invoice_date,due_date,
+     amount,paid_amount,credited_amount,bill_type,status,created_by_username,idempotency_key,request_fingerprint,created_at)
+   VALUES(?,NULL,?,?,?,CURRENT_DATE,NULL,?,0.00,0.00,'GOODS','POSTED',?,?,?,CURRENT_TIMESTAMP(6))
+   """, supplierId, header.get("location_id"), receiptId, invoiceNumber, total,
+       actor.getUsername(), key, fingerprint);
+  Long billId = db.queryForObject("SELECT id FROM supplier_bills WHERE idempotency_key=?", Long.class, key);
+  for (Map<String,Object> line : lines) {
+   int accepted = ((Number)line.get("accepted_quantity")).intValue();
+   if (accepted <= 0) continue;
+   BigDecimal unitCost = new BigDecimal(String.valueOf(line.get("unit_cost"))).setScale(2, java.math.RoundingMode.HALF_UP);
+   BigDecimal lineAmount = unitCost.multiply(BigDecimal.valueOf(accepted)).setScale(2, java.math.RoundingMode.HALF_UP);
+   db.update("""
+    INSERT INTO supplier_bill_items
+     (supplier_bill_id,direct_goods_receipt_item_id,variant_id,accepted_quantity,unit_cost,line_amount,created_at)
+    VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP(6))
+    """, billId, line.get("id"), line.get("variant_id"), accepted, unitCost, lineAmount);
+  }
  }
  private Map<String,Object> replayReceipt(Map<String,Object> prior,String fingerprint){
   Object stored=prior.get("requestFingerprint");
