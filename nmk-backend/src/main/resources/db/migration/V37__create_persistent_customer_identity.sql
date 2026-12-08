@@ -63,16 +63,20 @@ PREPARE add_sales_nmk_customer_id_stmt FROM @add_sales_nmk_customer_id;
 EXECUTE add_sales_nmk_customer_id_stmt;
 DEALLOCATE PREPARE add_sales_nmk_customer_id_stmt;
 
+-- Compare normalized phone keys as bytes so databases with mixed default
+-- collations (for example unicode_ci and 0900_ai_ci) behave consistently.
 UPDATE customer_orders o
 JOIN customer_identity_registry r
-  ON r.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
+  ON CAST(r.customer_key AS BINARY) =
+     CAST(RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS BINARY)
 SET o.nmk_customer_id = r.customer_id
 WHERE o.nmk_customer_id IS NULL
   AND LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10;
 
 UPDATE pos_sales s
 JOIN customer_identity_registry r
-  ON r.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10)
+  ON CAST(r.customer_key AS BINARY) =
+     CAST(RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) AS BINARY)
 SET s.nmk_customer_id = r.customer_id
 WHERE s.nmk_customer_id IS NULL
   AND LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10;
