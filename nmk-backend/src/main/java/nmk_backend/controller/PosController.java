@@ -305,15 +305,31 @@ public class PosController {
     @PostMapping(value = "/sales/{saleId}/whatsapp-invoice-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> attachWhatsAppInvoiceImage(
             @PathVariable Long saleId,
-            @RequestPart("file") MultipartFile file
+            @RequestPart("file") MultipartFile file,
+            Authentication authentication
     ) {
         if (saleId == null || saleId <= 0 || file == null || file.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "A valid sale ID and invoice image are required."));
+        }
+        if (file.getSize() > 5L * 1024 * 1024) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                    .body(Map.of("message", "Invoice image must not exceed 5 MB."));
+        }
+        if (!MediaType.IMAGE_PNG_VALUE.equalsIgnoreCase(file.getContentType())) {
+            return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                    .body(Map.of("message", "Only PNG invoice images are accepted."));
+        }
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Staff authentication is required."));
         }
         if (whatsAppBillService == null) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
         }
         try {
+            // Do not let an authenticated cashier attach an arbitrary image to a sale
+            // belonging to a store/location they are not authorized to access.
+            checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication));
             boolean queued = whatsAppBillService.attachInvoiceImage(saleId, file.getBytes(), file.getContentType());
             return ResponseEntity.accepted().body(Map.of("saleId", saleId, "queued", queued,
                     "status", queued ? "PENDING" : "NOT_QUEUED"));
@@ -336,8 +352,8 @@ public class PosController {
         if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
         if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
         try {
-            whatsAppBillService.retry(saleId);
-            return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", "PENDING"));
+            String status = whatsAppBillService.retry(saleId);
+            return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", status));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
         }
