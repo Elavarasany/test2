@@ -253,8 +253,7 @@ public class InventoryService {
                 .filter(balance -> balance.getVariant().getProduct() != null)
                 .filter(balance -> balance.getVariant().getProduct().isActive())
                 .filter(balance -> balance.getVariant().getProduct().getArchivedAt() == null)
-                .filter(balance -> balance.getReorderLevel() != null && balance.getReorderLevel() > 0)
-                .filter(balance -> balance.getAvailableQuantity() <= balance.getReorderLevel())
+                .filter(balance -> balance.getAvailableQuantity() <= 5)
                 .sorted(java.util.Comparator.comparing(
                         balance -> balance.getVariant().getSku(),
                         java.util.Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
@@ -267,6 +266,7 @@ public class InventoryService {
     public org.springframework.data.domain.Page<nmk_backend.dto.InventoryMovementResponse> getMovementHistory(
             Long locationId,
             Long variantId,
+            String search,
             int page,
             int size
     ) {
@@ -289,9 +289,11 @@ public class InventoryService {
             throw new InventoryNotFoundException("Product variant was not found");
         }
 
+        String normalizedSearch = search == null || search.isBlank() ? null : search.trim().toLowerCase(java.util.Locale.ROOT);
         return movementRepository.findHistory(
                 locationId,
                 variantId,
+                normalizedSearch,
                 org.springframework.data.domain.PageRequest.of(page, size)
         ).map(nmk_backend.dto.InventoryMovementResponse::from);
     }
