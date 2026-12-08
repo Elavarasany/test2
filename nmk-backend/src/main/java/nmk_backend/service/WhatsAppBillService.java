@@ -187,24 +187,15 @@ public class WhatsAppBillService {
         String stage = "IMAGE_UPLOAD";
         try {
             Map<String,Object> data = jdbc.query("""
-                SELECT o.sale_id, o.recipient_phone, o.invoice_image, s.invoice_number, s.customer_name, s.customer_phone,
-                       s.cashier_username, s.location_id, s.subtotal, s.discount_amount, s.grand_total,
-                       s.balance_due, s.wallet_amount_earned, s.wallet_amount_redeemed, s.created_at
-                FROM whatsapp_bill_outbox o JOIN pos_sales s ON s.id=o.sale_id
-                WHERE o.id=?
+                SELECT recipient_phone, invoice_image
+                FROM whatsapp_bill_outbox
+                WHERE id=?
                 """, rs -> {
-                    if (!rs.next()) throw new IllegalStateException("Invoice sale was not found");
+                    if (!rs.next()) throw new IllegalStateException("WhatsApp invoice outbox record was not found");
                     Map<String,Object> m = new LinkedHashMap<>();
-                    m.put("saleId", rs.getLong("sale_id")); m.put("phone", rs.getString("recipient_phone"));
+                    m.put("phone", rs.getString("recipient_phone"));
                     m.put("invoiceImage", rs.getBytes("invoice_image"));
-                    m.put("invoice", rs.getString("invoice_number")); m.put("customer", rs.getString("customer_name"));
-                    m.put("customerPhone", rs.getString("customer_phone")); m.put("cashier", rs.getString("cashier_username"));
-                    m.put("locationId", rs.getLong("location_id"));
-                    m.put("subtotal", rs.getBigDecimal("subtotal")); m.put("discount", rs.getBigDecimal("discount_amount"));
-                    m.put("total", rs.getBigDecimal("grand_total")); m.put("balance", rs.getBigDecimal("balance_due"));
-                    m.put("walletEarned", rs.getBigDecimal("wallet_amount_earned"));
-                    m.put("walletRedeemed", rs.getBigDecimal("wallet_amount_redeemed"));
-                    m.put("created", rs.getTimestamp("created_at")); return m;
+                    return m;
                 }, outboxId);
             if (!(data.get("invoiceImage") instanceof byte[] exactReceipt) || exactReceipt.length == 0) {
                 throw new IllegalStateException(
@@ -212,7 +203,7 @@ public class WhatsAppBillService {
                 );
             }
             byte[] invoiceImage = exactReceipt;
-            String mediaId = uploadImage(invoiceImage, String.valueOf(data.get("invoice")) + ".png");
+            String mediaId = uploadImage(invoiceImage);
             stage = "TEMPLATE_SEND";
             String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId);
             jdbc.update("""
@@ -407,7 +398,7 @@ public class WhatsAppBillService {
         return bytes;
     }
 
-    private String uploadImage(byte[] image, String filename) throws Exception {
+    private String uploadImage(byte[] image) throws Exception {
         String boundary = "----NMKWhatsApp" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         writePart(body, boundary, "messaging_product", "whatsapp");
@@ -442,13 +433,6 @@ public class WhatsAppBillService {
         if (!messages.isArray() || messages.isEmpty()) throw new IllegalStateException("Meta did not return a WhatsApp message ID");
         return requiredText(messages.get(0), "id");
     }
-
-    private String moneyText(Object value) {
-        if (value == null) return "INR 0.00";
-        if (value instanceof java.math.BigDecimal amount) return "INR " + amount.setScale(2, java.math.RoundingMode.HALF_UP);
-        return "INR " + value;
-    }
-
 
     private JsonNode execute(HttpRequest req) throws Exception {
         HttpResponse<String> response =
