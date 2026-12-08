@@ -167,9 +167,13 @@ public class DirectGoodsReceiptService {
    total = total.add(unitCost.multiply(BigDecimal.valueOf(accepted)));
   }
   total = total.setScale(2, java.math.RoundingMode.HALF_UP);
-  if (total.signum() <= 0) return;
   BigDecimal cgst=money(header,"cgst"),sgst=money(header,"sgst"),igst=money(header,"igst");
   BigDecimal discount=money(header,"discount"),charges=money(header,"charges");
+  if (total.signum() <= 0) {
+   if(cgst.signum()>0||sgst.signum()>0||igst.signum()>0||discount.signum()>0||charges.signum()>0)
+    throw new IllegalArgumentException("Invoice adjustments require at least one accepted goods line");
+   return;
+  }
   if(discount.compareTo(total)>0)throw new IllegalArgumentException("Bill discount cannot exceed accepted goods subtotal");
   if(igst.signum()>0&&(cgst.signum()>0||sgst.signum()>0))throw new IllegalArgumentException("Use either IGST or CGST + SGST, not both");
   total=total.subtract(discount).add(cgst).add(sgst).add(igst).add(charges).setScale(2,java.math.RoundingMode.HALF_UP);
