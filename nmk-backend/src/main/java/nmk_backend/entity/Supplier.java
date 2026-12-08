@@ -17,7 +17,7 @@ public class Supplier {
     @Column(name = "contact_name", length = 120)
     private String contactName;
 
-    @Column(length = 30)
+    @Column(nullable = false, length = 30)
     private String phone;
 
     @Column(length = 160)
