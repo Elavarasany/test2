@@ -47,6 +47,10 @@ class PosCatalogServiceTest {
         Product product = new Product();
         product.setId(10L);
         product.setName("Classic Frame");
+        product.setCategory("Eyeglasses");
+        product.setGender("Unisex");
+        product.setDescription("Lightweight acetate frame");
+        product.setSpecifications(Map.of("brand", "NMK", "shape", "Rectangle"));
         product.setPrice(new BigDecimal("100.00"));
         product.setActive(true);
 
@@ -76,6 +80,11 @@ class PosCatalogServiceTest {
         assertEquals(1L, result.locationId());
         assertFalse(result.stockCountLocked());
         assertEquals(1, result.products().size());
+        assertEquals("Eyeglasses", result.products().get(0).category());
+        assertEquals("Unisex", result.products().get(0).gender());
+        assertEquals("Lightweight acetate frame", result.products().get(0).description());
+        assertEquals("NMK", result.products().get(0).specifications().get("brand"));
+        assertEquals("Rectangle", result.products().get(0).specifications().get("shape"));
         var item = result.products().get(0).variants().get(0);
         assertEquals(new BigDecimal("125.00"), item.sellingPrice());
         assertEquals(8, item.onHandQuantity());
