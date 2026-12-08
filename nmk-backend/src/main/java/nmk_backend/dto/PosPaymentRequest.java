@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
-public class PosPaymentRequest {
+public class PosPaymentRequest extends StrictJsonRequest {
 
     @NotBlank
     @Size(max = 20)
