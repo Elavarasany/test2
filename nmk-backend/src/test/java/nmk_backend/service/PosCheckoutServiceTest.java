@@ -231,8 +231,8 @@ class PosCheckoutServiceTest {
         PosCheckoutRequest request = validRequest();
         PosSaleItemRequest item = request.getItems().get(0);
         item.setCoatings(List.of(
-                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "250.00"),
-                Map.of("type", "Blue Cut", "brand", "Essilor", "price", "100.00")
+                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "250.00", "overrideReason", "Customer selected premium coating"),
+                Map.of("type", "Blue Cut", "brand", "Essilor", "price", "100.00", "overrideReason", "Customer selected premium coating")
         ));
         request.getPayments().get(0).setAmount(new BigDecimal("450.00"));
         request.getPayments().get(0).setTenderedAmount(new BigDecimal("450.00"));
@@ -242,14 +242,19 @@ class PosCheckoutServiceTest {
         assertEquals("450.00", response.grandTotal().toPlainString());
         assertEquals("450.00", response.items().get(0).unitPrice().toPlainString());
         assertNotNull(response.items().get(0).prescription());
-        assertEquals(2, ((List<?>) response.items().get(0).prescription().get("coatings")).size());
+        List<?> savedCoatings = (List<?>) response.items().get(0).prescription().get("coatings");
+        assertEquals(2, savedCoatings.size());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> firstCoating = (Map<String, Object>) savedCoatings.get(0);
+        assertEquals("admin", firstCoating.get("enteredBy"));
+        assertEquals("Customer selected premium coating", firstCoating.get("overrideReason"));
     }
 
     @Test
     void coatingChangesAreIncludedInCheckoutIdempotencyFingerprint() {
         PosCheckoutRequest original = validRequest();
         original.getItems().get(0).setCoatings(List.of(
-                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "250.00")
+                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "250.00", "overrideReason", "Customer selected premium coating")
         ));
         String originalFingerprint = ReflectionTestUtils.invokeMethod(
                 service, "fingerprint", original, "admin"
@@ -257,7 +262,7 @@ class PosCheckoutServiceTest {
 
         PosCheckoutRequest changed = validRequest();
         changed.getItems().get(0).setCoatings(List.of(
-                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "275.00")
+                Map.of("type", "Anti Reflective", "brand", "Crizal", "price", "275.00", "overrideReason", "Customer selected premium coating")
         ));
         String changedFingerprint = ReflectionTestUtils.invokeMethod(
                 service, "fingerprint", changed, "admin"
