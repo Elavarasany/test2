@@ -9,9 +9,6 @@ import java.math.BigDecimal;
 import java.util.Map;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 
 public record PosSaleResponse(
         Long id,
@@ -47,7 +44,7 @@ public record PosSaleResponse(
                 sale.getInvoiceNumber(),
                 sale.getCustomerName(),
                 sale.getCustomerPhone(),
-                buildCustomerId(sale.getCustomerPhone()),
+                sale.getCustomerId(),
                 sale.getLocationId(),
                 sale.getShiftId(),
                 sale.getCashierUsername(),
@@ -65,20 +62,6 @@ public record PosSaleResponse(
     }
 
 
-    private static String buildCustomerId(String phone) {
-        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
-        if (digits.length() < 10) return null;
-        String customerKey = digits.substring(digits.length() - 10);
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
-            int code = new java.math.BigInteger(1, digest)
-                    .mod(java.math.BigInteger.valueOf(10_000)).intValue();
-            return "NMK-" + String.format(java.util.Locale.ROOT, "%04d", code);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
-        }
-    }
 
     public record ItemResponse(
             Long id,
