@@ -104,13 +104,13 @@ public class WhatsAppBillService {
         }
         int changed = jdbc.update("""
             UPDATE whatsapp_bill_outbox
-            SET invoice_image=COALESCE(invoice_image, ?),
+            SET attempts=IF(status='FAILED',0,attempts),
+                invoice_image=COALESCE(invoice_image, ?),
                 invoice_image_content_type=COALESCE(invoice_image_content_type, 'image/png'),
                 status=CASE
                     WHEN status IN ('AWAITING_IMAGE','SKIPPED_CONSENT','FAILED') THEN 'PENDING'
                     ELSE status
                 END,
-                attempts=IF(status='FAILED',0,attempts),
                 last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
             WHERE sale_id=? AND (
                 status IN ('AWAITING_IMAGE','PENDING')
