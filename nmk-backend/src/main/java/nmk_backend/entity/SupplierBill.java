@@ -61,6 +61,9 @@ public class SupplierBill {
     @Column(name = "bill_type", nullable = false, length = 20)
     private String billType;
 
+    @Column(name = "bill_type_label", length = 80)
+    private String billTypeLabel;
+
     @Column(nullable = false, length = 20)
     private String status = "POSTED";
 
@@ -118,6 +121,8 @@ public class SupplierBill {
     public void setCreditedAmount(BigDecimal value) { creditedAmount = value; }
     public String getBillType() { return billType; }
     public void setBillType(String value) { billType = value; }
+    public String getBillTypeLabel() { return billTypeLabel; }
+    public void setBillTypeLabel(String value) { billTypeLabel = value; }
     public String getStatus() { return status; }
     public void setStatus(String value) { status = value; }
     public String getCreatedByUsername() { return createdByUsername; }

@@ -5,6 +5,19 @@
 
 ## 1. Implemented supplier accounting scope
 
+### Direct stock receiving and supplier payable rule
+
+The operational receiving workflow is purchase-order independent. A saved direct goods receipt is a draft and has no stock or payable effect. When an administrator confirms the draft, the same database transaction:
+- Adds only each line's accepted quantity to location inventory.
+- Creates one supplier payable linked to that direct goods receipt.
+- Creates product-level supplier bill lines using accepted quantity × recorded unit cost.
+- Excludes damaged, missing and rejected quantities from both inventory and the payable.
+- Requires a positive unit cost for every line with accepted quantity. A receipt with no accepted quantity creates no payable.
+- Uses an internal GRN-derived bill reference; it is not represented as the supplier's printed invoice number.
+
+A manual supplier payable is a separate OTHER bill and is not linked to a purchase order or stock receipt. Its optional bill-type label is descriptive only (for example, transport or maintenance). Payments are recorded against the resulting bill, and bill state is derived from the outstanding amount: pending, partially settled/non-finished, or finished.
+
+
 The POS now has an additive supplier-accounting ledger:
 - Supplier bills with invoice number/date, optional due date, bill type, supplier, optional purchase order, amount, status, creator and idempotency fingerprint.
 - Confirmed partial supplier payments and supplier credit notes linked to one bill. Payments and credit notes both reduce the outstanding balance and cannot exceed the remaining amount. Supplier advances and unallocated credit balances are not supported.
@@ -15,7 +28,7 @@ The POS now has an additive supplier-accounting ledger:
 - Bank/UPI/other payments require a reference. The administrator is responsible for verifying the external payment evidence before recording the payment as confirmed. Credit notes may optionally link to a supplier return and must match the bill's supplier and purchase order.
 - Bill, payment, credit-note history and supplier payables-aging endpoints are administrator-only.
 
-Manual schema migration: 022-create-supplier-ap-and-landed-cost-ledger.sql. It is additive and has not been applied to any client database.
+Manual schema migrations: 022-create-supplier-ap-and-landed-cost-ledger.sql, 026-create-direct-goods-receipts.sql, 027-extend-supplier-and-invoice-details.sql, the applicable direct-GRN quantity corrections (028 and 038), 041-create-direct-grn-supplier-bill-items.sql, and 042-add-supplier-bill-type-label.sql. Apply in dependency order after backup and schema inspection. These are additive manual deployment operations; back up and inspect each target database before applying.
 
 Direct-GRN quantity schema: apply `026-create-direct-goods-receipts.sql`, then `028-correct-direct-grn-quantity-model.sql`, and run `038-reconcile-direct-grn-quantity-constraints.sql` after the normal or partial-repair path. The 038 script reconciles legacy 026 quantity semantics and reapplies the corrected zero-received/missing-quantity constraint; it is covered by MySQL 8.4 migration CI. These scripts are manual deployment operations: take a backup, inspect the target schema/data, and do not assume CI means a client database has been migrated.
 
@@ -49,7 +62,7 @@ Landed-cost allocations are persisted but not yet rolled into weighted-average i
 
 ## 5. Provisional accounting model and rules
 
-- A supplier bill is recorded only when an actual supplier invoice is available. GOODS and LANDED_COST bills require accepted goods receipts against the linked purchase order; OTHER bills may be unlinked.
+- Direct stock receipts create an internal GOODS payable at confirmation, based only on accepted quantities and their recorded unit costs. Manually entered supplier expenses use OTHER and may carry an optional descriptive label. Legacy PO-linked bill records remain supported for historical compatibility; the current receiving workflow does not require or create purchase orders.
 - A bill is posted as a payable credit. A confirmed payment reduces its outstanding balance.
 - Partial payments are allowed. Payments are allocated to exactly one bill; a single payment cannot silently pay multiple bills.
 - Cash payments must reference an open POS shift and create exactly one cash-out movement. Bank/UPI payments require a reference and administrator confirmation.

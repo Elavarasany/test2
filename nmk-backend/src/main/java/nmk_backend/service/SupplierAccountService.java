@@ -170,6 +170,7 @@ public class SupplierAccountService {
         bill.setDueDate(request.dueDate());
         bill.setAmount(money(request.amount(), "Supplier bill amount"));
         bill.setBillType(billType);
+        bill.setBillTypeLabel(trimToNull(request.billTypeLabel()));
         bill.setStatus("POSTED");
         bill.setCreatedByUsername(actor.getUsername());
         bill.setIdempotencyKey(key);
@@ -409,6 +410,25 @@ public class SupplierAccountService {
     }
 
     @Transactional(readOnly = true)
+    public List<Map<String,Object>> getBillItems(Long billId, String username) {
+        requireActor(username);
+        if (!billRepository.existsById(billId)) {
+            throw new InventoryNotFoundException("Supplier bill was not found");
+        }
+        return jdbcTemplate.queryForList("""
+            SELECT i.id, i.variant_id AS variantId, p.name AS productName,
+                   v.variant_name AS variantName, v.sku,
+                   i.accepted_quantity AS acceptedQuantity,
+                   i.unit_cost AS unitCost, i.line_amount AS lineAmount
+            FROM supplier_bill_items i
+            JOIN product_variants v ON v.id = i.variant_id
+            JOIN products p ON p.id = v.product_id
+            WHERE i.supplier_bill_id = ?
+            ORDER BY i.id
+            """, billId);
+    }
+
+    @Transactional(readOnly = true)
     public List<SupplierPaymentResponse> getPayments(Long billId, String username) {
         requireActor(username);
         if (billId == null || billId <= 0 || !billRepository.existsById(billId)) {
@@ -511,7 +531,7 @@ public class SupplierAccountService {
                 bill.getAmount(), paid.setScale(2), credited.setScale(2), outstanding, bill.getBillType(), bill.getStatus(),
                 allocationCount, landedAmount.setScale(2), bill.getCreatedAt(),
                 bill.getLocationId(), bill.getDirectGoodsReceiptId(), bill.getCgst(), bill.getSgst(),
-                bill.getIgst(), bill.getDiscount(), bill.getCharges(), bill.getAttachmentUrl()
+                bill.getIgst(), bill.getDiscount(), bill.getCharges(), bill.getAttachmentUrl(), bill.getBillTypeLabel()
         );
     }
 
@@ -625,6 +645,9 @@ public class SupplierAccountService {
         nonNegativeMoney(request.charges(), "Additional charges");
         if (request.attachmentUrl() != null && request.attachmentUrl().trim().length() > 1000) {
             throw new IllegalArgumentException("Attachment reference is too long");
+        }
+        if (request.billTypeLabel() != null && request.billTypeLabel().trim().length() > 80) {
+            throw new IllegalArgumentException("Supplier bill type label cannot exceed 80 characters");
         }
         normalizeKey(request.idempotencyKey());
         normalizeBillType(request.billType());
