@@ -235,9 +235,9 @@ public class WhatsAppBillService {
         }
         String boundary = "----NMKWhatsApp" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
-        // WhatsApp Cloud API media upload requires messaging_product and the binary file.
-        // The MIME type is declared on the file part; do not send a separate "type" form field.
+        // WhatsApp Cloud API media upload requires messaging_product, type, and the binary file.
         writePart(body, boundary, "messaging_product", "whatsapp");
+        writePart(body, boundary, "type", "image/png");
         body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"invoice.png\"\r\n"
                 + "Content-Type: image/png\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         body.write(image);
