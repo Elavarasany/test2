@@ -136,6 +136,7 @@ class PosCheckoutServiceTest {
         assertEquals("100.00", response.items().get(0).unitPrice().toPlainString());
         assertEquals("NMK", response.invoiceNumber().substring(0, 3));
         assertEquals(123L, response.id());
+        assertEquals("NMK-0001", response.customerId());
 
         verify(inventoryService).sellStockByAdmin(
                 eq(1L),
