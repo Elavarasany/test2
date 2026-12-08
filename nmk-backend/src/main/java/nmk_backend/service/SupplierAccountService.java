@@ -170,6 +170,7 @@ public class SupplierAccountService {
         bill.setDueDate(request.dueDate());
         bill.setAmount(money(request.amount(), "Supplier bill amount"));
         bill.setBillType(billType);
+        bill.setBillTypeLabel(trimToNull(request.billTypeLabel()));
         bill.setStatus("POSTED");
         bill.setCreatedByUsername(actor.getUsername());
         bill.setIdempotencyKey(key);
@@ -511,7 +512,7 @@ public class SupplierAccountService {
                 bill.getAmount(), paid.setScale(2), credited.setScale(2), outstanding, bill.getBillType(), bill.getStatus(),
                 allocationCount, landedAmount.setScale(2), bill.getCreatedAt(),
                 bill.getLocationId(), bill.getDirectGoodsReceiptId(), bill.getCgst(), bill.getSgst(),
-                bill.getIgst(), bill.getDiscount(), bill.getCharges(), bill.getAttachmentUrl()
+                bill.getIgst(), bill.getDiscount(), bill.getCharges(), bill.getAttachmentUrl(), bill.getBillTypeLabel()
         );
     }
 
