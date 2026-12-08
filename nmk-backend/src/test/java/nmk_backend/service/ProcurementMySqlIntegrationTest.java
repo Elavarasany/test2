@@ -32,10 +32,12 @@ class ProcurementMySqlIntegrationTest {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         Supplier first = new Supplier();
         first.setName("Optical Supplier " + suffix);
+        first.setPhone("9876543210");
         suppliers.saveAndFlush(first);
 
         Supplier caseVariant = new Supplier();
         caseVariant.setName("OPTICAL SUPPLIER " + suffix);
+        caseVariant.setPhone("9876543211");
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 () -> suppliers.saveAndFlush(caseVariant));
     }
