@@ -129,6 +129,8 @@ class PosCheckoutServiceTest {
     @Test
     void checkoutUsesServerPriceAndDeductsInventoryWithinSale() {
         PosCheckoutRequest request = validRequest();
+        request.setCustomerName("Test Customer");
+        request.setCustomerPhone("9876543210");
 
         var response = service.checkout(request, "admin");
 
@@ -676,8 +678,6 @@ class PosCheckoutServiceTest {
         request.setLocationId(1L);
         request.setShiftId(99L);
         request.setIdempotencyKey("key-1");
-        request.setCustomerName("Test Customer");
-        request.setCustomerPhone("9876543210");
         request.setDiscountAmount(new BigDecimal("0.00"));
 
         PosSaleItemRequest item = new PosSaleItemRequest();
