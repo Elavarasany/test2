@@ -19,7 +19,7 @@ class ApiRateLimitFilterTest {
     @Mock private ApiRateLimitService service;
 
     private ApiRateLimitFilter filter() {
-        return new ApiRateLimitFilter(service, 5, 5, 10, 15, 30, 60);
+        return new ApiRateLimitFilter(service, 5, 5, 10, 15, 30, 60, "");
     }
 
     @Test
