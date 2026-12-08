@@ -65,11 +65,18 @@ public class CustomerIdentityService {
     }
 
     public String normalizeCustomerKey(String phone) {
-        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
-        if (digits.length() < 10 || digits.length() > 15) {
-            throw new IllegalArgumentException("A valid customer phone number is required to assign an NMK customer ID.");
+        String value = phone == null ? "" : phone.trim();
+        if (value.isEmpty() || !value.matches("[+0-9()\\\\s-]+")) {
+            throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
         }
-        return digits.substring(digits.length() - 10);
+        String digits = value.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) {
+            return digits;
+        }
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            return digits.substring(2);
+        }
+        throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
     }
 
     private List<String> findCustomerId(String customerKey, boolean lockForUpdate) {
