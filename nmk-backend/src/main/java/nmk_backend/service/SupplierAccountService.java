@@ -646,6 +646,9 @@ public class SupplierAccountService {
         if (request.attachmentUrl() != null && request.attachmentUrl().trim().length() > 1000) {
             throw new IllegalArgumentException("Attachment reference is too long");
         }
+        if (request.billTypeLabel() != null && request.billTypeLabel().trim().length() > 80) {
+            throw new IllegalArgumentException("Supplier bill type label cannot exceed 80 characters");
+        }
         normalizeKey(request.idempotencyKey());
         normalizeBillType(request.billType());
     }
