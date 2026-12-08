@@ -7,6 +7,7 @@ import java.util.List;
 
 public record AdminOrderResponse(
         Long id,
+        String customerId,
         String customerName,
         String email,
         String phone,
