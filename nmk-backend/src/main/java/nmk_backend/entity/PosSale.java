@@ -32,7 +32,7 @@ public class PosSale {
     @Column(name = "invoice_number", nullable = false, length = 80)
     private String invoiceNumber;
 
-    @Column(name = "customer_id", length = 8, columnDefinition = "CHAR(8)")
+    @Column(name = "nmk_customer_id", length = 8, columnDefinition = "CHAR(8)")
     private String customerId;
 
     @Column(name = "customer_name", length = 150)
@@ -68,7 +68,7 @@ public class PosSale {
     @Column(name = "wallet_amount_redeemed", nullable = false, precision = 12, scale = 2)
     private BigDecimal walletAmountRedeemed = BigDecimal.ZERO;
 
-    @Column(nullable = false, length = 20)
+    @Column(name = "status", nullable = false, length = 20)
     private String status = "COMPLETED";
 
     @Column(name = "idempotency_key", nullable = false, length = 150)
