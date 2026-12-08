@@ -206,8 +206,12 @@ public class WhatsAppBillService {
                     m.put("walletRedeemed", rs.getBigDecimal("wallet_amount_redeemed"));
                     m.put("created", rs.getTimestamp("created_at")); return m;
                 }, outboxId);
-            byte[] invoiceImage = data.get("invoiceImage") instanceof byte[] exactReceipt && exactReceipt.length > 0
-                    ? exactReceipt : buildInvoiceImage(data);
+            if (!(data.get("invoiceImage") instanceof byte[] exactReceipt) || exactReceipt.length == 0) {
+                throw new IllegalStateException(
+                        "Exact POS browser invoice image is missing; refusing to generate a different invoice image."
+                );
+            }
+            byte[] invoiceImage = exactReceipt;
             String mediaId = uploadImage(invoiceImage, String.valueOf(data.get("invoice")) + ".png");
             stage = "TEMPLATE_SEND";
             String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId);
