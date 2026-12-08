@@ -184,6 +184,7 @@ public class WhatsAppBillService {
     }
 
     private void sendOne(Long outboxId) {
+        String stage = "IMAGE_UPLOAD";
         try {
             Map<String,Object> data = jdbc.query("""
                 SELECT o.sale_id, o.recipient_phone, o.invoice_image, s.invoice_number, s.customer_name, s.customer_phone,
@@ -208,6 +209,7 @@ public class WhatsAppBillService {
             byte[] invoiceImage = data.get("invoiceImage") instanceof byte[] exactReceipt && exactReceipt.length > 0
                     ? exactReceipt : buildInvoiceImage(data);
             String mediaId = uploadImage(invoiceImage, String.valueOf(data.get("invoice")) + ".png");
+            stage = "TEMPLATE_SEND";
             String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId);
             jdbc.update("""
                 UPDATE whatsapp_bill_outbox
@@ -215,7 +217,8 @@ public class WhatsAppBillService {
                 WHERE id=?
                 """, wamid, outboxId);
         } catch (Exception ex) {
-            String safe = ex.getMessage() == null ? "WhatsApp delivery failed" : ex.getMessage();
+            String safe = stage + "_FAILED: " +
+                    (ex.getMessage() == null ? "WhatsApp delivery failed" : ex.getMessage());
             if (safe.length() > 1000) safe = safe.substring(0,1000);
             jdbc.update("""
                 UPDATE whatsapp_bill_outbox
@@ -460,6 +463,11 @@ public class WhatsAppBillService {
             String type = error.path("type").asText("unknown");
             String traceId = error.path("fbtrace_id").asText("unknown");
             String details = error.path("error_data").path("details").asText("");
+            String userTitle = error.path("error_user_title").asText("");
+            String userMessage = error.path("error_user_msg").asText("");
+            String errorData = error.path("error_data").isMissingNode()
+                    || error.path("error_data").isNull()
+                    ? "" : error.path("error_data").toString();
 
             throw new IllegalStateException(
                     "Meta API " + response.statusCode()
@@ -468,6 +476,9 @@ public class WhatsAppBillService {
                             + " | subcode=" + subcode
                             + " | type=" + type
                             + " | details=" + details
+                            + " | user_title=" + userTitle
+                            + " | user_message=" + userMessage
+                            + " | error_data=" + errorData
                             + " | fbtrace_id=" + traceId
             );
         }
