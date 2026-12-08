@@ -13,6 +13,7 @@ The operational receiving workflow is purchase-order independent. A saved direct
 - Creates product-level supplier bill lines using accepted quantity × recorded unit cost.
 - Excludes damaged, missing and rejected quantities from both inventory and the payable.
 - Requires a positive purchase unit cost for every line with accepted quantity. Purchase unit cost is captured per delivery and never overwrites the variant selling price. A receipt with no accepted quantity creates no payable.
+- Purchase unit cost is entered before GST. Record the supplier invoice's GST amounts separately to avoid counting tax twice.
 - Calculates the generated payable as accepted goods subtotal − bill discount + CGST + SGST + IGST + additional charges. IGST cannot be combined with CGST/SGST, and discount cannot exceed the accepted goods subtotal.
 - Captures invoice adjustments on the draft and copies them to the generated supplier bill at confirmation. GST amounts are recorded as supplier-invoice amounts; this does not imply input-tax-credit eligibility.
 - Uses an internal GRN-derived bill reference; it is not represented as the supplier's printed invoice number.
