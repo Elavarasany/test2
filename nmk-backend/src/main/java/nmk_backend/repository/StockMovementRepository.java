@@ -43,6 +43,8 @@ public interface StockMovementRepository
             countQuery = """
                     select count(movement)
                     from StockMovement movement
+                    join movement.variant variant
+                    join variant.product product
                     where movement.location.id = :locationId
                       and (:variantId is null or movement.variant.id = :variantId)
                       and (:search is null or
