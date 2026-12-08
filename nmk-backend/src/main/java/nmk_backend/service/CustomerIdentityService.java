@@ -56,7 +56,7 @@ public class CustomerIdentityService {
                 nextValue + 1
         );
         jdbcTemplate.update(
-                "INSERT INTO customer_identity_registry (customer_key, customer_id) VALUES (?, ?)",
+                "INSERT INTO customer_identity_registry (customer_key, customer_id, created_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
                 customerKey,
                 customerId
         );
