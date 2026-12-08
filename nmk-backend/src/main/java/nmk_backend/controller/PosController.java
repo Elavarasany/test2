@@ -368,6 +368,10 @@ public class PosController {
         if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
         try {
             checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
+        }
+        try {
             String status = whatsAppBillService.retry(saleId);
             return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", status));
         } catch (IllegalArgumentException ex) {
