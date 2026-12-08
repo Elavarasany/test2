@@ -127,6 +127,34 @@ class PosCheckoutServiceTest {
     }
 
     @Test
+    void getSalesAppliesDateRangeToAdminResults() {
+        var pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+        var from = LocalDateTime.of(2026, 12, 1, 0, 0);
+        var to = LocalDateTime.of(2026, 12, 3, 0, 0);
+        when(saleRepository.findAllByCreatedAtRange(from, to, pageable))
+                .thenReturn(org.springframework.data.domain.Page.empty(pageable));
+        var result = service.getSales(null, from, to, pageable, "admin", "ADMIN");
+        assertTrue(result.isEmpty());
+        verify(saleRepository).findAllByCreatedAtRange(from, to, pageable);
+        verify(saleRepository, never()).findAll(pageable);
+    }
+
+    @Test
+    void getSalesAppliesDateRangeWithoutBypassingCashierLocationScope() {
+        var pageable = org.springframework.data.domain.PageRequest.of(0, 20);
+        var from = LocalDateTime.of(2026, 12, 1, 0, 0);
+        var to = LocalDateTime.of(2026, 12, 2, 0, 0);
+        when(locationAccessService.getAccessibleLocationIds("cashier", "CASHIER"))
+                .thenReturn(List.of(1L));
+        when(saleRepository.findByLocationIdInAndCreatedAtRange(List.of(1L), from, to, pageable))
+                .thenReturn(org.springframework.data.domain.Page.empty(pageable));
+        var result = service.getSales(null, from, to, pageable, "cashier", "CASHIER");
+        assertTrue(result.isEmpty());
+        verify(saleRepository).findByLocationIdInAndCreatedAtRange(List.of(1L), from, to, pageable);
+        verify(saleRepository, never()).findAllByCreatedAtRange(from, to, pageable);
+    }
+
+    @Test
     void checkoutUsesServerPriceAndDeductsInventoryWithinSale() {
         PosCheckoutRequest request = validRequest();
         request.setCustomerName("Test Customer");

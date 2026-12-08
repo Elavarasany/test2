@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.TreeMap;
 import java.util.List;
+import java.time.LocalDateTime;
 
 @Service
 public class PosCheckoutService {
@@ -143,16 +144,25 @@ public class PosCheckoutService {
 
     @Transactional(readOnly = true)
     public Page<PosSaleResponse> getSales(Long locationId, Pageable pageable, String username, String role) {
+        return getSales(locationId, null, null, pageable, username, role);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PosSaleResponse> getSales(Long locationId, LocalDateTime from, LocalDateTime to,
+            Pageable pageable, String username, String role) {
         Page<PosSale> sales;
         if (locationId != null) {
             locationAccessService.assertCanAccess(username, role, locationId);
-            sales = saleRepository.findByLocationId(locationId, pageable);
+            sales = from == null && to == null ? saleRepository.findByLocationId(locationId, pageable)
+                    : saleRepository.findByLocationIdAndCreatedAtRange(locationId, from, to, pageable);
         } else if (!"ADMIN".equalsIgnoreCase(role)) {
             var allowedLocations = locationAccessService.getAccessibleLocationIds(username, role);
             sales = allowedLocations.isEmpty() ? Page.empty(pageable)
-                    : saleRepository.findByLocationIdIn(allowedLocations, pageable);
+                    : from == null && to == null ? saleRepository.findByLocationIdIn(allowedLocations, pageable)
+                    : saleRepository.findByLocationIdInAndCreatedAtRange(allowedLocations, from, to, pageable);
         } else {
-            sales = saleRepository.findAll(pageable);
+            sales = from == null && to == null ? saleRepository.findAll(pageable)
+                    : saleRepository.findAllByCreatedAtRange(from, to, pageable);
         }
         return sales.map(PosSaleResponse::from);
     }

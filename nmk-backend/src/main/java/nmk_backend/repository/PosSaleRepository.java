@@ -32,6 +32,32 @@ public interface PosSaleRepository extends JpaRepository<PosSale, Long> {
     List<PosSale> findByCashierUsernameOrderByCreatedAtDesc(String cashierUsername);
     Page<PosSale> findByLocationId(Long locationId, Pageable pageable);
 
+    @Query("""
+        SELECT s FROM PosSale s
+        WHERE s.locationId = :locationId
+          AND (:from IS NULL OR s.createdAt >= :from)
+          AND (:to IS NULL OR s.createdAt < :to)
+        """)
+    Page<PosSale> findByLocationIdAndCreatedAtRange(@Param("locationId") Long locationId,
+            @Param("from") java.time.LocalDateTime from, @Param("to") java.time.LocalDateTime to, Pageable pageable);
+
+    @Query("""
+        SELECT s FROM PosSale s
+        WHERE s.locationId IN :locationIds
+          AND (:from IS NULL OR s.createdAt >= :from)
+          AND (:to IS NULL OR s.createdAt < :to)
+        """)
+    Page<PosSale> findByLocationIdInAndCreatedAtRange(@Param("locationIds") java.util.Collection<Long> locationIds,
+            @Param("from") java.time.LocalDateTime from, @Param("to") java.time.LocalDateTime to, Pageable pageable);
+
+    @Query("""
+        SELECT s FROM PosSale s
+        WHERE (:from IS NULL OR s.createdAt >= :from)
+          AND (:to IS NULL OR s.createdAt < :to)
+        """)
+    Page<PosSale> findAllByCreatedAtRange(@Param("from") java.time.LocalDateTime from,
+            @Param("to") java.time.LocalDateTime to, Pageable pageable);
+
     Page<PosSale> findByLocationIdIn(java.util.Collection<Long> locationIds, Pageable pageable);
 
     @Query(value = """
