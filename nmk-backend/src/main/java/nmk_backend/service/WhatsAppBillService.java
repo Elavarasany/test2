@@ -283,17 +283,69 @@ public class WhatsAppBillService {
                 || (image[0] & 0xFF) != 0x89
                 || image[1] != 0x50 || image[2] != 0x4E || image[3] != 0x47
                 || image[4] != 0x0D || image[5] != 0x0A
-                || image[6] != 0x1A || image[7] != 0x0A) {
+                || image[6] != 0x1A || image[7] != 0x0A
+                || !hasValidPngChunks(image)) {
             return false;
         }
-        // A PNG signature alone is not enough: Meta rejects truncated or
-        // checksum-corrupt PNGs. Decode the image before storing or uploading it.
+        // Decode after validating chunk boundaries and CRCs. A signature-only
+        // check (or a decoder that tolerates bad CRCs) can let corrupt bytes
+        // through to Meta's media endpoint.
         try {
             BufferedImage decoded = ImageIO.read(new java.io.ByteArrayInputStream(image));
             return decoded != null && decoded.getWidth() > 0 && decoded.getHeight() > 0;
         } catch (java.io.IOException | RuntimeException ex) {
             return false;
         }
+    }
+
+    private static boolean hasValidPngChunks(byte[] image) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        int offset = 8;
+        boolean headerSeen = false;
+        boolean imageDataSeen = false;
+
+        while (offset <= image.length - 12) {
+            long chunkLength = ((image[offset] & 0xFFL) << 24)
+                    | ((image[offset + 1] & 0xFFL) << 16)
+                    | ((image[offset + 2] & 0xFFL) << 8)
+                    | (image[offset + 3] & 0xFFL);
+            if (chunkLength > image.length - offset - 12L) return false;
+
+            int typeOffset = offset + 4;
+            boolean isHeader = chunkTypeEquals(image, typeOffset, "IHDR");
+            boolean isImageData = chunkTypeEquals(image, typeOffset, "IDAT");
+            boolean isEnd = chunkTypeEquals(image, typeOffset, "IEND");
+
+            if (!headerSeen) {
+                if (!isHeader || chunkLength != 13) return false;
+                headerSeen = true;
+            } else if (isHeader) {
+                return false;
+            }
+
+            if (isImageData) imageDataSeen = true;
+            if (isEnd && (!imageDataSeen || chunkLength != 0)) return false;
+
+            crc.reset();
+            crc.update(image, typeOffset, 4 + (int) chunkLength);
+            int crcOffset = typeOffset + 4 + (int) chunkLength;
+            long storedCrc = ((image[crcOffset] & 0xFFL) << 24)
+                    | ((image[crcOffset + 1] & 0xFFL) << 16)
+                    | ((image[crcOffset + 2] & 0xFFL) << 8)
+                    | (image[crcOffset + 3] & 0xFFL);
+            if (crc.getValue() != storedCrc) return false;
+
+            offset = crcOffset + 4;
+            if (isEnd) return offset == image.length;
+        }
+        return false;
+    }
+
+    private static boolean chunkTypeEquals(byte[] image, int offset, String type) {
+        return image[offset] == type.charAt(0)
+                && image[offset + 1] == type.charAt(1)
+                && image[offset + 2] == type.charAt(2)
+                && image[offset + 3] == type.charAt(3);
     }
 
     private String sendInvoiceTemplate(String to, String mediaId) throws Exception {
