@@ -8,15 +8,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HexFormat;
 
 @Service
 public class CustomerAccountService {
@@ -69,6 +65,8 @@ public class CustomerAccountService {
                    MAX(customer_name) AS customerName,
                    MAX(email) AS email,
                    MAX(phone) AS phone,
+                   (SELECT r.customer_id FROM customer_identity_registry r
+                    WHERE r.customer_key = customer_rows.customer_key) AS customerId,
                    SUM(online_orders) AS onlineOrders,
                    SUM(in_store_sales) AS inStoreSales,
                    SUM(total_orders) AS totalOrders,
@@ -90,9 +88,10 @@ public class CustomerAccountService {
         List<Map<String, Object>> content = jdbcTemplate.query(sql, (rs, row) -> {
             Map<String, Object> customer = new LinkedHashMap<>();
             String key = rs.getString("customerKey");
-            customer.put("id", key);
+            String customerId = rs.getString("customerId");
+            customer.put("id", customerId);
             customer.put("customerKey", key);
-            customer.put("customerId", buildCustomerId(key));
+            customer.put("customerId", customerId);
             customer.put("customerName", rs.getString("customerName"));
             customer.put("email", rs.getString("email"));
             customer.put("phone", rs.getString("phone"));
@@ -139,6 +138,9 @@ public class CustomerAccountService {
                    MAX(o.customer_name) AS customer_name,
                    MAX(o.email) AS email,
                    MAX(o.phone) AS phone,
+                   (SELECT r.customer_id FROM customer_identity_registry r
+                    WHERE r.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
+                    LIMIT 1) AS customer_id,
                    COUNT(*) AS online_orders,
                    SUM(CASE WHEN UPPER(COALESCE(o.payment_status, '')) = 'PAID'
                             THEN COALESCE(o.total_amount, 0) ELSE 0 END) AS total_spent,
@@ -156,8 +158,10 @@ public class CustomerAccountService {
         List<Map<String, Object>> content = jdbcTemplate.query(sql, (rs, row) -> {
             Map<String, Object> customer = new LinkedHashMap<>();
             String key = rs.getString("customer_key");
-            customer.put("id", key);
+            String customerId = rs.getString("customer_id");
+            customer.put("id", customerId);
             customer.put("customerKey", key);
+            customer.put("customerId", customerId);
             customer.put("customerName", rs.getString("customer_name"));
             customer.put("email", rs.getString("email"));
             customer.put("phone", rs.getString("phone"));
@@ -310,21 +314,6 @@ public class CustomerAccountService {
             """;
     }
 
-
-    /**
-     * Stable pseudonymous display identifier derived from the normalized phone key.
-     * This is not an anonymization or authorization boundary; access is controlled
-     * by the authenticated POS role and assigned inventory locations.
-     */
-    private String buildCustomerId(String customerKey) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(("NMK-CUSTOMER:" + customerKey).getBytes(StandardCharsets.UTF_8));
-            return "NMK-" + HexFormat.of().formatHex(digest, 0, 8).toUpperCase(java.util.Locale.ROOT);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
-        }
-    }
 
     private String scope(String column, Collection<Long> locationIds, List<Object> args) {
         if (locationIds == null) return "";
