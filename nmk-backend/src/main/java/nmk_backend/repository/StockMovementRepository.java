@@ -31,6 +31,13 @@ public interface StockMovementRepository
                     join fetch variant.product
                     where movement.location.id = :locationId
                       and (:variantId is null or movement.variant.id = :variantId)
+                      and (:search is null or
+                           lower(coalesce(variant.product.name, '')) like concat('%', :search, '%') or
+                           lower(coalesce(variant.variantName, '')) like concat('%', :search, '%') or
+                           lower(coalesce(variant.sku, '')) like concat('%', :search, '%') or
+                           lower(coalesce(movement.movementType, '')) like concat('%', :search, '%') or
+                           lower(coalesce(movement.referenceType, '')) like concat('%', :search, '%') or
+                           lower(coalesce(movement.reason, '')) like concat('%', :search, '%'))
                     order by movement.createdAt desc, movement.id desc
                     """,
             countQuery = """
@@ -38,11 +45,19 @@ public interface StockMovementRepository
                     from StockMovement movement
                     where movement.location.id = :locationId
                       and (:variantId is null or movement.variant.id = :variantId)
+                      and (:search is null or
+                           lower(coalesce(variant.product.name, '')) like concat('%', :search, '%') or
+                           lower(coalesce(variant.variantName, '')) like concat('%', :search, '%') or
+                           lower(coalesce(variant.sku, '')) like concat('%', :search, '%') or
+                           lower(coalesce(movement.movementType, '')) like concat('%', :search, '%') or
+                           lower(coalesce(movement.referenceType, '')) like concat('%', :search, '%') or
+                           lower(coalesce(movement.reason, '')) like concat('%', :search, '%'))
                     """
     )
     Page<StockMovement> findHistory(
             @Param("locationId") Long locationId,
             @Param("variantId") Long variantId,
+            @Param("search") String search,
             Pageable pageable
     );
 
