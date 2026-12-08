@@ -122,13 +122,32 @@ public class WhatsAppBillService {
             )
             """, image, saleId);
         if (changed == 1) return true;
-        String currentStatus = jdbc.query(
-                "SELECT status FROM whatsapp_bill_outbox WHERE sale_id = ?",
-                rs -> rs.next() ? rs.getString(1) : null, saleId);
+        Map<String,Object> current = jdbc.query(
+                """
+                SELECT status, invoice_image IS NOT NULL AS hasImage,
+                       EXISTS (
+                           SELECT 1 FROM whatsapp_customer_consents c
+                           WHERE c.customer_key=RIGHT(whatsapp_bill_outbox.recipient_phone,10)
+                             AND c.opted_in=1
+                       ) AS optedIn
+                FROM whatsapp_bill_outbox WHERE sale_id = ?
+                """,
+                rs -> {
+                    if (!rs.next()) return null;
+                    Map<String,Object> state = new LinkedHashMap<>();
+                    state.put("status", rs.getString("status"));
+                    state.put("hasImage", rs.getBoolean("hasImage"));
+                    state.put("optedIn", rs.getBoolean("optedIn"));
+                    return state;
+                }, saleId);
+        if (current == null) return false;
+        String currentStatus = String.valueOf(current.get("status"));
         // React StrictMode or a manual retry may submit the same receipt twice.
-        // Treat an already attached/in-flight/sent image as successful, without resending.
-        return currentStatus != null && Set.of("PENDING", "SENDING", "SENT", "DELIVERED", "READ", "FAILED")
-                .contains(currentStatus);
+        // Only report success for an already stored image with a valid consent state.
+        return Set.of("PENDING", "SENDING", "SENT", "DELIVERED", "READ").contains(currentStatus)
+                || ("FAILED".equals(currentStatus)
+                    && Boolean.TRUE.equals(current.get("hasImage"))
+                    && Boolean.TRUE.equals(current.get("optedIn")));
     }
 
     @Transactional
