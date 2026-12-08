@@ -165,7 +165,7 @@ public class DirectGoodsReceiptService {
 
   long supplierId = ((Number)header.get("supplier_id")).longValue();
   String receiptNumber = String.valueOf(header.get("receipt_number"));
-  String invoiceNumber = "GRN-" + receiptNumber;
+  String invoiceNumber = receiptNumber;
   String key = "DGRN-BILL:" + receiptId;
   String fingerprint = sha256(receiptId + "|" + supplierId + "|" + total.toPlainString());
 
