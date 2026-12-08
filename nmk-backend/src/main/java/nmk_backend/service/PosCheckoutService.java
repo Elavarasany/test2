@@ -285,7 +285,9 @@ public class PosCheckoutService {
         sale.setCashierUsername(authenticatedUsername);
         sale.setCustomerName(trimToNull(request.getCustomerName()));
         sale.setCustomerPhone(trimToNull(request.getCustomerPhone()));
-        sale.setCustomerId(customerIdentityService.getOrCreateCustomerId(request.getCustomerPhone()));
+        String customerDigitsForId = request.getCustomerPhone() == null ? "" : request.getCustomerPhone().replaceAll("[^0-9]", "");
+        sale.setCustomerId(customerDigitsForId.length() >= 10 && customerDigitsForId.length() <= 15
+                ? customerIdentityService.getOrCreateCustomerId(request.getCustomerPhone()) : null);
         sale.setDiscountAmount(discount);
         sale.setIdempotencyKey(idempotencyKey);
         sale.setRequestFingerprint(fingerprint);
