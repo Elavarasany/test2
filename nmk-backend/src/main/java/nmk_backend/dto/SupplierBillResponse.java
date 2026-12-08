@@ -29,5 +29,6 @@ public record SupplierBillResponse(
         BigDecimal igst,
         BigDecimal discount,
         BigDecimal charges,
-        String attachmentUrl
+        String attachmentUrl,
+        String billTypeLabel
 ) {}
