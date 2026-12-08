@@ -27,6 +27,7 @@ public class DirectGoodsReceiptService {
   Admin actor=admin(username);Object raw=r.get("items");if(!(raw instanceof List<?> items)||items.isEmpty())throw new IllegalArgumentException("At least one receipt item is required");
   BigDecimal cgst=money(r,"cgst"),sgst=money(r,"sgst"),igst=money(r,"igst"),discount=money(r,"discount"),charges=money(r,"charges");
   if(igst.signum()>0&&(cgst.signum()>0||sgst.signum()>0))throw new IllegalArgumentException("Use either IGST or CGST + SGST, not both");
+  if((cgst.signum()>0)!=(sgst.signum()>0))throw new IllegalArgumentException("Enter both CGST and SGST, or use IGST");
   String fingerprint=receiptFingerprint(supplier,location,reason,items,cgst,sgst,igst,discount,charges);
   var prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
   if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
@@ -226,9 +227,12 @@ public class DirectGoodsReceiptService {
  private Admin admin(String u){return admins.findByUsername(u).orElseThrow(()->new IllegalArgumentException("Admin account not found"));}
  private static BigDecimal money(Map<?,?> m,String key){
   Object raw=m.get(key);BigDecimal value;
-  try{value=new BigDecimal(String.valueOf(raw==null?"0":raw)).setScale(2,java.math.RoundingMode.HALF_UP);}
-  catch(Exception e){throw new IllegalArgumentException(key+" must be a valid amount");}
-  if(value.signum()<0||value.precision()>14)throw new IllegalArgumentException(key+" must be a non-negative amount with at most 12 integer digits");
+  try{
+   BigDecimal parsed=new BigDecimal(String.valueOf(raw==null?"0":raw));
+   if(parsed.signum()<0)throw new IllegalArgumentException(key+" cannot be negative");
+   value=parsed.setScale(2,java.math.RoundingMode.HALF_UP);
+  }catch(NumberFormatException e){throw new IllegalArgumentException(key+" must be a valid amount");}
+  if(value.precision()>14)throw new IllegalArgumentException(key+" must have at most 12 integer digits");
   return value;
  }
  private static long id(Map<?,?> m,String k){try{long n=Long.parseLong(String.valueOf(m.get(k)));if(n>0)return n;}catch(Exception ignored){}throw new IllegalArgumentException(k+" must be positive");}
