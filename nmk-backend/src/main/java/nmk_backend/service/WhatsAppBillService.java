@@ -318,6 +318,12 @@ public class WhatsAppBillService {
 
             if (!headerSeen) {
                 if (!isHeader || chunkLength != 13) return false;
+                long width = readUnsignedInt(image, typeOffset + 4);
+                long height = readUnsignedInt(image, typeOffset + 8);
+                // html2canvas captures at 2x and limits CSS height to 12,000px.
+                // Keep decoded dimensions bounded to prevent oversized PNG payloads.
+                if (width < 1 || height < 1 || width > 4000 || height > 24000
+                        || width * height > 30_000_000L) return false;
                 headerSeen = true;
             } else if (isHeader) {
                 return false;
@@ -339,6 +345,13 @@ public class WhatsAppBillService {
             if (isEnd) return offset == image.length;
         }
         return false;
+    }
+
+    private static long readUnsignedInt(byte[] image, int offset) {
+        return ((image[offset] & 0xFFL) << 24)
+                | ((image[offset + 1] & 0xFFL) << 16)
+                | ((image[offset + 2] & 0xFFL) << 8)
+                | (image[offset + 3] & 0xFFL);
     }
 
     private static boolean chunkTypeEquals(byte[] image, int offset, String type) {
