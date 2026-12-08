@@ -24,6 +24,7 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
     private final int verificationLimit;
     private final int trackingLimit;
     private final int windowSeconds;
+    private final TrustedProxyClientAddressResolver clientAddressResolver;
 
     public ApiRateLimitFilter(
             ApiRateLimitService rateLimitService,
@@ -32,7 +33,8 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
             @Value("${app.rate-limit.checkout-per-minute:10}") int checkoutLimit,
             @Value("${app.rate-limit.payment-verify-per-minute:15}") int verificationLimit,
             @Value("${app.rate-limit.tracking-per-minute:30}") int trackingLimit,
-            @Value("${app.rate-limit.window-seconds:60}") int windowSeconds
+            @Value("${app.rate-limit.window-seconds:60}") int windowSeconds,
+            @Value("${app.rate-limit.trusted-proxies:}") String trustedProxyCidrs
     ) {
         this.rateLimitService = rateLimitService;
         this.loginLimit = loginLimit;
@@ -41,6 +43,7 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
         this.verificationLimit = verificationLimit;
         this.trackingLimit = trackingLimit;
         this.windowSeconds = windowSeconds;
+        this.clientAddressResolver = new TrustedProxyClientAddressResolver(trustedProxyCidrs);
     }
 
     @Override
@@ -58,10 +61,9 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
         }
 
         try {
-            // Uses the socket peer address. Configure the trusted reverse proxy to
-            // supply the real remote address; never trust arbitrary X-Forwarded-For.
+            // Forwarding headers are honored only when the socket peer matches an explicitly trusted proxy.
             var decision = rateLimitService.increment(
-                    rule.name(), request.getRemoteAddr(), rule.limit(), windowSeconds
+                    rule.name(), clientAddressResolver.resolve(request), rule.limit(), windowSeconds
             );
             if (!decision.allowed()) {
                 response.setStatus(429);
