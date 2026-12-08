@@ -113,7 +113,7 @@ public class WhatsAppBillService {
                 last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
             WHERE sale_id=? AND (
                 status IN ('AWAITING_IMAGE','PENDING')
-                OR (status='SKIPPED_CONSENT' AND EXISTS (
+                OR (status IN ('SKIPPED_CONSENT','FAILED') AND invoice_image IS NULL AND EXISTS (
                     SELECT 1 FROM whatsapp_customer_consents c
                     WHERE c.customer_key=RIGHT(whatsapp_bill_outbox.recipient_phone,10)
                       AND c.opted_in=1
