@@ -688,10 +688,9 @@ public class AdminOrderController {
         return new AdminOrderResponse(
                 order.getId(),
                 order.getCustomerId(),
-                normalizeCustomerPhone(order.getPhone()),
                 order.getCustomerName(),
                 order.getEmail(),
-                order.getPhone(),
+                normalizeCustomerPhone(order.getPhone()),
                 order.getAddress(),
                 order.getCity(),
                 order.getState(),
