@@ -1,4 +1,3 @@
-
 package nmk_backend.entity;
 
 import jakarta.persistence.*;
@@ -16,7 +15,7 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "customer_id", length = 8, columnDefinition = "CHAR(8)")
+    @Column(name = "nmk_customer_id", length = 8, columnDefinition = "CHAR(8)")
     private String customerId;
 
     private String customerName;
