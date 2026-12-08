@@ -951,10 +951,10 @@ class InventoryServiceTest {
         movement.setReferenceId(9L);
         movement.setActorStaffId(10L);
         movement.setReason("Supplier delivery checked");
-        when(movementRepository.findHistory(1L, null, PageRequest.of(0, 50)))
+        when(movementRepository.findHistory(1L, null, null, PageRequest.of(0, 50)))
                 .thenReturn(new PageImpl<>(List.of(movement), PageRequest.of(0, 50), 1));
 
-        var result = inventoryService.getMovementHistory(1L, null, 0, 50);
+        var result = inventoryService.getMovementHistory(1L, null, null, 0, 50);
 
         assertEquals(1, result.getTotalElements());
         assertEquals("Test Frame", result.getContent().get(0).productName());
@@ -968,7 +968,7 @@ class InventoryServiceTest {
     @Test
     void movementHistoryRejectsInvalidPageSize() {
         assertThrows(InvalidInventoryOperationException.class,
-                () -> inventoryService.getMovementHistory(1L, null, 0, 101));
+                () -> inventoryService.getMovementHistory(1L, null, null, 0, 101));
         verifyNoInteractions(movementRepository);
     }
 
@@ -977,7 +977,7 @@ class InventoryServiceTest {
     void movementHistoryRejectsUnknownLocation() {
         when(locationRepository.findById(999L)).thenReturn(Optional.empty());
         assertThrows(InventoryNotFoundException.class,
-                () -> inventoryService.getMovementHistory(999L, null, 0, 50));
+                () -> inventoryService.getMovementHistory(999L, null, null, 0, 50));
         verifyNoInteractions(movementRepository);
     }
 
