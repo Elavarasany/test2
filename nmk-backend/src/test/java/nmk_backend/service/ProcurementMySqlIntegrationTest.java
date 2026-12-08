@@ -43,6 +43,41 @@ class ProcurementMySqlIntegrationTest {
     }
 
     @Test
+    void supplierCanBeCreatedWithOnlyNameAndMobileOnMySql() {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        SupplierResponse response = procurement.createSupplier(
+                new SupplierCreateRequest(
+                        "Minimal Supplier " + suffix,
+                        null,
+                        "9876543210",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                )
+        );
+
+        Supplier saved = suppliers.findById(response.id()).orElseThrow();
+        assertEquals("Minimal Supplier " + suffix, saved.getName());
+        assertEquals("9876543210", saved.getPhone());
+        assertNull(saved.getContactName());
+        assertNull(saved.getEmail());
+        assertNull(saved.getAddress());
+        assertNull(saved.getGstin());
+        assertNull(saved.getPaymentTerms());
+        assertNull(saved.getBankName());
+        assertNull(saved.getBankAccountName());
+        assertNull(saved.getBankAccountNumber());
+        assertNull(saved.getBankIfsc());
+        assertNull(saved.getNotes());
+    }
+
+    @Test
     void purchaseOrderReceiptSupplierReturnAndRetriesStayConsistentOnMySql() {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         String username = "mysql-procurement-" + suffix;
