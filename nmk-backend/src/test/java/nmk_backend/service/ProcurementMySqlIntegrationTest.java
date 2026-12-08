@@ -330,6 +330,73 @@ class ProcurementMySqlIntegrationTest {
                 new SupplierCreateRequest("Direct GRN Supplier " + suffix, "Contact", "9876543210", null, "Test address")
         );
 
+        // The MySQL test profile creates JPA-mapped tables; these direct-GRN ledger
+        // tables are intentionally managed by manual SQL migrations in deployment.
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_goods_receipts (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    receipt_number VARCHAR(50) NOT NULL,
+                    supplier_id BIGINT NOT NULL,
+                    location_id BIGINT NOT NULL,
+                    status VARCHAR(20) NOT NULL,
+                    reason VARCHAR(500) NOT NULL,
+                    idempotency_key VARCHAR(100) NOT NULL,
+                    request_fingerprint VARCHAR(64) NOT NULL,
+                    created_by_username VARCHAR(100) NOT NULL,
+                    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                    confirmed_by_username VARCHAR(100) NULL,
+                    confirmed_at DATETIME(6) NULL,
+                    cgst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    sgst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    igst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    discount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    charges DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                    UNIQUE KEY uk_test_direct_grn_key (idempotency_key)
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_goods_receipt_items (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    receipt_id BIGINT NOT NULL,
+                    variant_id BIGINT NOT NULL,
+                    expected_quantity INT NOT NULL,
+                    received_quantity INT NOT NULL,
+                    accepted_quantity INT NOT NULL,
+                    damaged_quantity INT NOT NULL,
+                    missing_quantity INT NOT NULL,
+                    unit_cost DECIMAL(14,2) NOT NULL,
+                    batch_number VARCHAR(100) NULL,
+                    serial_number VARCHAR(150) NULL
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_supplier_returns (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    direct_goods_receipt_id BIGINT NULL
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS direct_supplier_return_items (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    return_id BIGINT NOT NULL,
+                    variant_id BIGINT NOT NULL,
+                    quantity INT NOT NULL
+                ) ENGINE=InnoDB
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS supplier_bill_items (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    supplier_bill_id BIGINT NOT NULL,
+                    direct_goods_receipt_item_id BIGINT NOT NULL,
+                    variant_id BIGINT NOT NULL,
+                    accepted_quantity INT NOT NULL,
+                    unit_cost DECIMAL(14,2) NOT NULL,
+                    line_amount DECIMAL(14,2) NOT NULL,
+                    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                    UNIQUE KEY uk_test_supplier_bill_receipt_line (direct_goods_receipt_item_id)
+                ) ENGINE=InnoDB
+                """);
+
         Map<String, Object> request = Map.of(
                 "supplierId", supplier.id(),
                 "locationId", location.getId(),
