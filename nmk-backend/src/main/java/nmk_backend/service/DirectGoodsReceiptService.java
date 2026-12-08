@@ -166,6 +166,7 @@ public class DirectGoodsReceiptService {
    total = total.add(unitCost.multiply(BigDecimal.valueOf(accepted)));
   }
   total = total.setScale(2, java.math.RoundingMode.HALF_UP);
+  if (total.signum() <= 0) return;
   BigDecimal cgst=money(header,"cgst"),sgst=money(header,"sgst"),igst=money(header,"igst");
   BigDecimal discount=money(header,"discount"),charges=money(header,"charges");
   if(discount.compareTo(total)>0)throw new IllegalArgumentException("Bill discount cannot exceed accepted goods subtotal");
