@@ -64,14 +64,14 @@ public class CustomerAccountService {
                    MAX(email) AS email,
                    MAX(phone) AS phone,
                    (SELECT r.customer_id FROM customer_identity_registry r
-                    WHERE r.customer_key = customer_rows.customer_key) AS customerId,
+                    WHERE CAST(r.customer_key AS BINARY) = CAST(customer_rows.customer_key AS BINARY)) AS customerId,
                    SUM(online_orders) AS onlineOrders,
                    SUM(in_store_sales) AS inStoreSales,
                    SUM(total_orders) AS totalOrders,
                    SUM(total_spent) AS totalSpent,
                    SUM(pending_balance) AS pendingBalance,
                    COALESCE((SELECT wa.balance FROM customer_wallet_accounts wa
-                             WHERE wa.customer_key COLLATE utf8mb4_unicode_ci = customer_rows.customer_key COLLATE utf8mb4_unicode_ci), 0.00) AS walletBalance,
+                             WHERE CAST(wa.customer_key AS BINARY) = CAST(customer_rows.customer_key AS BINARY)), 0.00) AS walletBalance,
                    CASE WHEN SUM(online_orders) > 0 AND SUM(in_store_sales) > 0 THEN 'BOTH'
                         WHEN SUM(online_orders) > 0 THEN 'ONLINE' ELSE 'IN_STORE' END AS channel
             FROM (
@@ -145,9 +145,9 @@ public class CustomerAccountService {
                    MAX(o.order_date) AS last_purchase
             FROM customer_orders o
             LEFT JOIN customer_wallet_accounts wa
-              ON wa.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
+              ON CAST(wa.customer_key AS BINARY) = CAST(RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS BINARY)
             LEFT JOIN customer_identity_registry r
-              ON r.customer_key = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
+              ON CAST(r.customer_key AS BINARY) = CAST(RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS BINARY)
             WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
             GROUP BY customer_key
             ORDER BY last_purchase DESC, customer_key ASC
