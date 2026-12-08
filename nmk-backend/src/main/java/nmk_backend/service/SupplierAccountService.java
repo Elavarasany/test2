@@ -410,6 +410,25 @@ public class SupplierAccountService {
     }
 
     @Transactional(readOnly = true)
+    public List<Map<String,Object>> getBillItems(Long billId, String username) {
+        requireActor(username);
+        if (!billRepository.existsById(billId)) {
+            throw new InventoryNotFoundException("Supplier bill was not found");
+        }
+        return jdbcTemplate.queryForList("""
+            SELECT i.id, i.variant_id AS variantId, p.name AS productName,
+                   v.variant_name AS variantName, v.sku,
+                   i.accepted_quantity AS acceptedQuantity,
+                   i.unit_cost AS unitCost, i.line_amount AS lineAmount
+            FROM supplier_bill_items i
+            JOIN product_variants v ON v.id = i.variant_id
+            JOIN products p ON p.id = v.product_id
+            WHERE i.supplier_bill_id = ?
+            ORDER BY i.id
+            """, billId);
+    }
+
+    @Transactional(readOnly = true)
     public List<SupplierPaymentResponse> getPayments(Long billId, String username) {
         requireActor(username);
         if (billId == null || billId <= 0 || !billRepository.existsById(billId)) {
