@@ -30,6 +30,16 @@ public record PosSaleResponse(
         List<ItemResponse> items,
         List<PaymentResponse> payments
 ) {
+    private static String normalizeCustomerPhone(String phone) {
+        if (phone == null || phone.isBlank()) return null;
+        String value = phone.trim();
+        if (!value.matches("[+0-9()\\s-]+")) return null;
+        String digits = value.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) return digits;
+        if (digits.length() == 12 && digits.startsWith("91")) return digits.substring(2);
+        return null;
+    }
+
     public static PosSaleResponse from(PosSale sale) {
         List<ItemResponse> items = sale.getItems().stream()
                 .map(ItemResponse::from)
@@ -43,7 +53,7 @@ public record PosSaleResponse(
                 sale.getId(),
                 sale.getInvoiceNumber(),
                 sale.getCustomerName(),
-                sale.getCustomerPhone(),
+                normalizeCustomerPhone(sale.getCustomerPhone()),
                 sale.getCustomerId(),
                 sale.getLocationId(),
                 sale.getShiftId(),
