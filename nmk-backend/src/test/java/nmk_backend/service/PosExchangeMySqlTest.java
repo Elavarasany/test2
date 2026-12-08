@@ -159,6 +159,7 @@ class PosExchangeMySqlTest {
   PosCheckoutRequest originalRequest=new PosCheckoutRequest();
   originalRequest.setLocationId(f.locationId()); originalRequest.setShiftId(f.shiftId());
   originalRequest.setIdempotencyKey("MYSQL-EX-PARTIAL-PAID-SALE-"+UUID.randomUUID());
+  originalRequest.setCustomerName("Test Customer");
   originalRequest.setCustomerPhone("9876543210");
   originalRequest.setDiscountAmount(new BigDecimal("0.00"));
   PosSaleItemRequest originalItem=new PosSaleItemRequest();
