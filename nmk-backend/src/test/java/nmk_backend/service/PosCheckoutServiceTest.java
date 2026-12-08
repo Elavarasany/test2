@@ -36,6 +36,7 @@ class PosCheckoutServiceTest {
     private AdminLocationAccessService locationAccessService;
     private PrescriptionCloudinaryService prescriptionStorage;
     private PosCheckoutService service;
+    private CustomerIdentityService customerIdentityService;
 
     private Product product;
     private ProductVariant variant;
@@ -56,6 +57,9 @@ class PosCheckoutServiceTest {
         locationAccessService = mock(AdminLocationAccessService.class);
         prescriptionStorage = mock(PrescriptionCloudinaryService.class);
 
+        customerIdentityService = mock(CustomerIdentityService.class);
+        when(customerIdentityService.getOrCreateCustomerId(anyString())).thenReturn("NMK-0001");
+
         service = new PosCheckoutService(
                 saleRepository,
                 productRepository,
@@ -69,6 +73,7 @@ class PosCheckoutServiceTest {
                 prescriptionStorage
         );
         ReflectionTestUtils.setField(service, "jdbcTemplate", mock(JdbcTemplate.class));
+        ReflectionTestUtils.setField(service, "customerIdentityService", customerIdentityService);
 
         product = new Product();
         product.setId(10L);
