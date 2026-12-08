@@ -176,6 +176,7 @@ public class DirectGoodsReceiptService {
   }
   if(discount.compareTo(total)>0)throw new IllegalArgumentException("Bill discount cannot exceed accepted goods subtotal");
   if(igst.signum()>0&&(cgst.signum()>0||sgst.signum()>0))throw new IllegalArgumentException("Use either IGST or CGST + SGST, not both");
+  // unit_cost is pre-GST; bill-level tax and charges are added after the goods discount.
   total=total.subtract(discount).add(cgst).add(sgst).add(igst).add(charges).setScale(2,java.math.RoundingMode.HALF_UP);
   if (total.signum() <= 0) throw new IllegalArgumentException("Supplier payable must be greater than zero after bill adjustments");
 
