@@ -24,9 +24,7 @@ public class CustomerAccountService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getWalletBalance(String phone) {
-        String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
-        if (digits.length() < 10 || digits.length() > 15) throw new IllegalArgumentException("Enter a valid customer mobile number.");
-        String key = digits.substring(digits.length() - 10);
+        String key = normalizeIndianMobile(phone);
         java.math.BigDecimal balance = jdbcTemplate.query(
                 "SELECT balance FROM customer_wallet_accounts WHERE customer_key = ?",
                 rs -> rs.next() ? rs.getBigDecimal(1) : java.math.BigDecimal.ZERO, key);
@@ -94,7 +92,7 @@ public class CustomerAccountService {
             customer.put("customerId", customerId);
             customer.put("customerName", rs.getString("customerName"));
             customer.put("email", rs.getString("email"));
-            customer.put("phone", rs.getString("phone"));
+            customer.put("phone", normalizeCustomerPhone(rs.getString("phone")));
             customer.put("onlineOrders", rs.getLong("onlineOrders"));
             customer.put("inStoreSales", rs.getLong("inStoreSales"));
             customer.put("totalOrders", rs.getLong("totalOrders"));
@@ -187,11 +185,7 @@ public class CustomerAccountService {
 
     @Transactional(readOnly = true)
     public Page<Map<String, Object>> getOnlinePurchaseHistory(String customerKey, Pageable pageable) {
-        String digits = customerKey == null ? "" : customerKey.replaceAll("[^0-9]", "");
-        if (digits.length() < 10 || digits.length() > 15) {
-            throw new IllegalArgumentException("A valid customer phone number is required.");
-        }
-        String lastTen = digits.substring(digits.length() - 10);
+        String lastTen = normalizeIndianMobile(customerKey);
         String sql = """
             SELECT CONCAT('ONLINE-', o.id) AS purchase_id,
                    CONCAT('Online order #', o.id) AS reference,
@@ -276,6 +270,26 @@ public class CustomerAccountService {
                  AND RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', ''), 10) = ?)
             """, Long.class, lastTen, lastTen);
         return new PageImpl<>(content, pageable, total == null ? 0 : total);
+    }
+
+    private String normalizeIndianMobile(String phone) {
+        String value = phone == null ? "" : phone.trim();
+        if (value.isEmpty() || !value.matches("[+0-9()\\s-]+")) {
+            throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
+        }
+        String digits = value.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) return digits;
+        if (digits.length() == 12 && digits.startsWith("91")) return digits.substring(2);
+        throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number, optionally with the +91 country code.");
+    }
+
+    private String normalizeCustomerPhone(String phone) {
+        if (phone == null || phone.isBlank()) return null;
+        try {
+            return normalizeIndianMobile(phone);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     private String customerRows(String onlineScope, String posScope, int months, int days) {
