@@ -900,6 +900,8 @@ class PosCheckoutTransactionIntegrationTest {
         request.setLocationId(location.getId());
         request.setShiftId(shiftId);
         request.setIdempotencyKey(idempotencyKey);
+        request.setCustomerName("Test Customer");
+        request.setCustomerPhone("9876543210");
         request.setDiscountAmount(new BigDecimal("0.00"));
 
         PosSaleItemRequest item = new PosSaleItemRequest();
