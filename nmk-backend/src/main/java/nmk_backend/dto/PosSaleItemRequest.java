@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 import java.util.Map;
 import java.util.List;
 
-public class PosSaleItemRequest {
+public class PosSaleItemRequest extends StrictJsonRequest {
 
     @NotNull
     @Positive
