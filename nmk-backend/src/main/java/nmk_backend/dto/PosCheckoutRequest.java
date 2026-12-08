@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import java.util.List;
 
-public class PosCheckoutRequest {
+public class PosCheckoutRequest extends StrictJsonRequest {
 
     @NotNull
     @Positive
