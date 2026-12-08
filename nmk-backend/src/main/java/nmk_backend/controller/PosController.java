@@ -326,10 +326,14 @@ public class PosController {
         if (whatsAppBillService == null) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
         }
+        // Do not let an authenticated cashier attach an arbitrary image to a sale
+        // belonging to a store/location they are not authorized to access.
         try {
-            // Do not let an authenticated cashier attach an arbitrary image to a sale
-            // belonging to a store/location they are not authorized to access.
             checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
+        }
+        try {
             boolean queued = whatsAppBillService.attachInvoiceImage(saleId, file.getBytes(), file.getContentType());
             return ResponseEntity.accepted().body(Map.of("saleId", saleId, "queued", queued,
                     "status", queued ? "PENDING" : "NOT_QUEUED"));
@@ -341,17 +345,29 @@ public class PosController {
     }
 
     @GetMapping("/sales/{saleId}/whatsapp-status")
-    public ResponseEntity<?> getWhatsAppBillStatus(@PathVariable Long saleId) {
-        if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
-        if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
-        return ResponseEntity.ok(whatsAppBillService.getStatus(saleId));
-    }
-
-    @PostMapping("/sales/{saleId}/whatsapp-retry")
-    public ResponseEntity<?> retryWhatsAppBill(@PathVariable Long saleId) {
+    public ResponseEntity<?> getWhatsAppBillStatus(
+            @PathVariable Long saleId,
+            Authentication authentication
+    ) {
         if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
         if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
         try {
+            checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication));
+            return ResponseEntity.ok(whatsAppBillService.getStatus(saleId));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/sales/{saleId}/whatsapp-retry")
+    public ResponseEntity<?> retryWhatsAppBill(
+            @PathVariable Long saleId,
+            Authentication authentication
+    ) {
+        if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
+        if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
+        try {
+            checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication));
             String status = whatsAppBillService.retry(saleId);
             return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", status));
         } catch (IllegalArgumentException ex) {
