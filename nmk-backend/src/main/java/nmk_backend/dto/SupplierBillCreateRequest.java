@@ -19,12 +19,13 @@ public record SupplierBillCreateRequest(
         BigDecimal igst,
         BigDecimal discount,
         BigDecimal charges,
-        String attachmentUrl
+        String attachmentUrl,
+        String billTypeLabel
 ) {
     public SupplierBillCreateRequest(Long supplierId, Long purchaseOrderId, String invoiceNumber,
             LocalDate invoiceDate, LocalDate dueDate, BigDecimal amount, String billType, String idempotencyKey) {
         this(supplierId, purchaseOrderId, invoiceNumber, invoiceDate, dueDate, amount, billType,
                 idempotencyKey, null, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.ZERO, BigDecimal.ZERO, null);
+                BigDecimal.ZERO, BigDecimal.ZERO, null, null);
     }
 }
