@@ -84,6 +84,7 @@ public class InventoryController {
     public ResponseEntity<?> getMovementHistory(
             @RequestParam Long locationId,
             @RequestParam(required = false) Long variantId,
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size,
             Authentication authentication
@@ -92,7 +93,7 @@ public class InventoryController {
         if (denied != null) return denied;
         try {
             return ResponseEntity.ok(
-                    inventoryService.getMovementHistory(locationId, variantId, page, size)
+                    inventoryService.getMovementHistory(locationId, variantId, search, page, size)
             );
         } catch (IllegalArgumentException exception) {
             return ResponseEntity.badRequest().body(Map.of(
