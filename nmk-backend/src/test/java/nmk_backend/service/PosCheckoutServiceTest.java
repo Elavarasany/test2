@@ -511,6 +511,7 @@ class PosCheckoutServiceTest {
     @Test
     void allowsFullWalletRedemptionWithoutPersistingZeroPaymentRows() {
         PosCheckoutRequest request = validRequest();
+        request.setCustomerName("Test Customer");
         request.setCustomerPhone("9876543210");
         request.setWalletRedeemAmount(new BigDecimal("100.00"));
         request.setPayments(List.of());
