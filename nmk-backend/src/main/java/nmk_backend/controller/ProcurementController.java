@@ -327,6 +327,17 @@ public class ProcurementController {
         }
     }
 
+    @GetMapping("/supplier-bills/{billId}/items")
+    public ResponseEntity<?> getSupplierBillItems(@PathVariable Long billId, Authentication authentication) {
+        ResponseEntity<?> denied = administratorOnly(authentication);
+        if (denied != null) return denied;
+        try {
+            return ResponseEntity.ok(supplierAccountService.getBillItems(billId, authentication.getName()));
+        } catch (IllegalArgumentException exception) {
+            return badRequest(exception);
+        }
+    }
+
     @PostMapping("/supplier-bills")
     public ResponseEntity<?> createSupplierBill(
             @Valid @RequestBody SupplierBillCreateRequest request,
