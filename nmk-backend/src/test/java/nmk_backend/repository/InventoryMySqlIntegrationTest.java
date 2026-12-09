@@ -73,6 +73,8 @@ class InventoryMySqlIntegrationTest {
         balance.setLocation(location);
         balance.setVariant(variant);
         balance.setOnHandQuantity(3);
+        balance.setAverageUnitCost(new java.math.BigDecimal("8.0000"));
+        balance.setCostInitialized(true);
         balance.setReservedQuantity(0);
         balance.setReorderLevel(0);
         balanceRepository.saveAndFlush(balance);
