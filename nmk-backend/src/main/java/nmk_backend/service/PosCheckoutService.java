@@ -377,7 +377,9 @@ public class PosCheckoutService {
             ).setScale(2);
             subtotal = subtotal.add(lineTotal);
 
+            BigDecimal unitCostSnapshot = inventoryService.getAverageUnitCost(sale.getLocationId(), variant.getId());
             PosSaleItem saleItem = new PosSaleItem();
+            saleItem.setUnitCostSnapshot(unitCostSnapshot);
             saleItem.setSale(sale);
             saleItem.setProductId(product.getId());
             saleItem.setVariantId(variant.getId());
