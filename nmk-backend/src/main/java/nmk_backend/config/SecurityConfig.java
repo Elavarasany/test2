@@ -93,6 +93,10 @@ public class SecurityConfig {
                         // Provider webhook exceptions contain payment identifiers; only managers/admins may review them.
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/payments/webhook-review")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/admin/pos/payments/webhook-review/**")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/api/admin/pos/payments/webhook-review/*/retry")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
                         // Stale payment-creation reservations expose payment/order identifiers; managers/admins only.
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/payments/stale-creation-review", "/api/admin/pos/payments/stale-creation-review/**")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
