@@ -270,13 +270,16 @@ public class InventoryController {
         }
 
         try {
-            var balance = inventoryService.receiveStockByAdmin(
+            var balance = inventoryService.receiveStockByAdminWithCost(
                     request.getLocationId(),
                     request.getVariantId(),
                     request.getQuantity(),
                     request.getIdempotencyKey(),
                     admin.getId(),
-                    request.getReason().trim()
+                    request.getReason().trim(),
+                    "MANUAL_RECEIPT",
+                    null,
+                    request.getUnitCost()
             );
 
             return ResponseEntity.status(HttpStatus.CREATED)
