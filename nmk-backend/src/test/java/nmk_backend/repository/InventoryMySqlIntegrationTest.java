@@ -81,11 +81,11 @@ class InventoryMySqlIntegrationTest {
         Long variantId = variant.getId();
         Long locationId = location.getId();
 
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 locationId, variantId, 1,
                 "SOFT-DELETE-TEST-" + UUID.randomUUID(),
                 null, "Audit movement before product deactivation"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         productService.deleteProduct(productId);
         entityManager.flush();
@@ -132,8 +132,8 @@ class InventoryMySqlIntegrationTest {
         Long locationId = location.getId();
         Long variantId = variant.getId();
 
-        inventoryService.receiveStock(locationId, variantId, 10,
-                "LEDGER-RECEIPT-" + UUID.randomUUID(), null, "Opening count receipt");
+        inventoryService.receiveStockWithCost(locationId, variantId, 10,
+                "LEDGER-RECEIPT-" + UUID.randomUUID(), null, "Opening count receipt", new java.math.BigDecimal("10.0000"));
         inventoryService.reserveStock(locationId, variantId, 3,
                 "LEDGER-RESERVE-" + UUID.randomUUID(), null, "Online order reservation");
         inventoryService.consumeReservation(locationId, variantId, 1,
