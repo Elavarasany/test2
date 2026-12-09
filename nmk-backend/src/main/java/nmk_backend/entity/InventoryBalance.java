@@ -51,6 +51,12 @@ public class InventoryBalance {
     @Column(name = "reorder_level", nullable = false)
     private Integer reorderLevel = 0;
 
+    @Column(name = "average_unit_cost", precision = 14, scale = 4)
+    private java.math.BigDecimal averageUnitCost;
+
+    @Column(name = "cost_initialized", nullable = false)
+    private Boolean costInitialized = false;
+
     @Column(name = "reorder_level_updated_by", length = 100)
     private String reorderLevelUpdatedBy;
 
@@ -106,6 +112,11 @@ public class InventoryBalance {
     public void setReservedQuantity(Integer reservedQuantity) {
         this.reservedQuantity = reservedQuantity;
     }
+
+    public java.math.BigDecimal getAverageUnitCost() { return averageUnitCost; }
+    public void setAverageUnitCost(java.math.BigDecimal value) { averageUnitCost = value; }
+    public Boolean getCostInitialized() { return Boolean.TRUE.equals(costInitialized); }
+    public void setCostInitialized(Boolean value) { costInitialized = Boolean.TRUE.equals(value); }
 
     public Integer getReorderLevel() {
         return reorderLevel;
