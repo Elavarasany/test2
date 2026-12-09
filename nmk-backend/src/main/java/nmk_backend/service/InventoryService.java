@@ -501,7 +501,7 @@ public class InventoryService {
                     """, purchaseOrderId);
             for (Map<String, Object> bill : bills) {
                 BigDecimal adjustment = decimal(bill.get("cgst")).add(decimal(bill.get("sgst")))
-                        .add(decimal(bill.get("igst")).add(decimal(bill.get("charges")))
+                        .add(decimal(bill.get("igst"))).add(decimal(bill.get("charges")))
                         .subtract(decimal(bill.get("discount")));
                 if (adjustment.compareTo(decimal(bill.get("allocated_amount"))) != 0) {
                     throw new InvalidInventoryOperationException("A supplier bill has unallocated or unreconciled landed costs; use admin opening-cost reconciliation");
@@ -534,7 +534,7 @@ public class InventoryService {
             if (goodsSubtotal.signum() <= 0) throw new InvalidInventoryOperationException("Direct goods receipt has no accepted goods value");
             Map<String, Object> header = headers.get(0);
             BigDecimal adjustments = decimal(header.get("cgst")).add(decimal(header.get("sgst")))
-                    .add(decimal(header.get("igst")).add(decimal(header.get("charges")))
+                    .add(decimal(header.get("igst"))).add(decimal(header.get("charges")))
                     .subtract(decimal(header.get("discount")));
             List<Map<String, Object>> acceptedLines = lines.stream()
                     .filter(line -> ((Number) line.get("accepted_quantity")).intValue() > 0).toList();
