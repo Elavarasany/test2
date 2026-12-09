@@ -298,14 +298,14 @@ class InventoryRepositoryTest {
 
         assertThrows(
                 DataIntegrityViolationException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         location.getId(),
                         variant.getId(),
                         5,
                         "ROLLBACK-TEST-001",
                         null,
                         "Rollback test"
-                )
+                , new java.math.BigDecimal("10.0000"))
         );
 
         entityManager.clear();
