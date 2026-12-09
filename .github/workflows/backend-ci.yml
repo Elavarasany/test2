@@ -389,3 +389,24 @@ jobs:
             echo "Orphan webhook review action unexpectedly passed its foreign key"
             exit 1
           fi
+
+      - name: Validate financial-year POS invoice sequence
+        run: |
+          set -e
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci < "nmk-backend/src/main/resources/db/manual/045-create-pos-invoice-sequences.sql"
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci <<'SQL'
+          INSERT IGNORE INTO pos_invoice_sequences(financial_year, last_number) VALUES ('2026-27', 0);
+          UPDATE pos_invoice_sequences SET last_number=LAST_INSERT_ID(last_number+1) WHERE financial_year='2026-27';
+          SELECT LAST_INSERT_ID() AS first_invoice_sequence;
+          UPDATE pos_invoice_sequences SET last_number=LAST_INSERT_ID(last_number+1) WHERE financial_year='2026-27';
+          SELECT LAST_INSERT_ID() AS second_invoice_sequence;
+          INSERT IGNORE INTO pos_invoice_sequences(financial_year, last_number) VALUES ('2027-28', 0);
+          UPDATE pos_invoice_sequences SET last_number=LAST_INSERT_ID(last_number+1) WHERE financial_year='2027-28';
+          SELECT LAST_INSERT_ID() AS next_financial_year_sequence;
+          SQL
+
+          first=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT last_number FROM pos_invoice_sequences WHERE financial_year='2026-27'")
+          next_year=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT last_number FROM pos_invoice_sequences WHERE financial_year='2027-28'")
+          test "$first" = "2"
+          test "$next_year" = "1"
