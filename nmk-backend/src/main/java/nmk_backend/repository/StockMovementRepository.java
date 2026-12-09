@@ -66,7 +66,7 @@ public interface StockMovementRepository
     @Query(value = """
             SELECT COUNT(*) FROM stock_movements
             WHERE location_id = :locationId AND variant_id = :variantId
-              AND created_at > :receiptCreatedAt
+              AND created_at >= :receiptCreatedAt
               AND movement_type NOT IN ('RESERVATION','RELEASE')
               AND NOT (reference_type = :receiptReferenceType AND reference_id = :receiptReferenceId)
             """, nativeQuery = true)
