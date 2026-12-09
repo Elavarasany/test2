@@ -96,12 +96,22 @@ public class ExpiredOrderReservationScheduler {
                     || !providerOrderId.equals(provider.orderId())
                     || !"INR".equalsIgnoreCase(provider.currency())
                     || !amountMatches(localOrder.getTotalAmount(), provider.amountPaise())
-                    || "paid".equalsIgnoreCase(provider.status())) {
+                    || !List.of("created", "attempted").contains(
+                            provider.status() == null ? "" : provider.status().toLowerCase(java.util.Locale.ROOT))
+                    || (provider.amountPaidPaise() != null && provider.amountPaidPaise() != 0)) {
                 return false;
             }
 
             List<RazorpayPaymentAttemptSnapshot> payments =
                     provider.payments() == null ? List.of() : provider.payments();
+
+            // A non-zero attempt count with no returned attempts is inconsistent, not proof of failure.
+            if (payments.isEmpty()) {
+                return provider.attempts() == null || provider.attempts() == 0;
+            }
+            if (provider.attempts() != null && provider.attempts() != payments.size()) {
+                return false;
+            }
 
             // Any captured, authorized, pending, or unknown attempt is ambiguous: retain stock.
             return payments.stream().allMatch(payment ->
