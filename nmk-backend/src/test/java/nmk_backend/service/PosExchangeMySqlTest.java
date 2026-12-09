@@ -49,7 +49,7 @@ class PosExchangeMySqlTest {
  @Test
  void equalValueExchangeAndReplayCommitAtomicallyOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-OPEN-"+UUID.randomUUID(),null,"Exchange MySQL opening stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-OPEN-"+UUID.randomUUID(),null,"Exchange MySQL opening stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   PosSaleItemRequest replacement=new PosSaleItemRequest();
@@ -81,7 +81,7 @@ class PosExchangeMySqlTest {
  @Test
  void damagedReturnIsNotRestockedDuringExchangeOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-DAMAGED-OPEN-"+UUID.randomUUID(),null,"Damaged exchange opening stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-DAMAGED-OPEN-"+UUID.randomUUID(),null,"Damaged exchange opening stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-DAMAGED-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   PosSaleItemRequest replacement=new PosSaleItemRequest();
@@ -105,11 +105,11 @@ class PosExchangeMySqlTest {
  @Test
  void nonCashExchangeRefundReferenceLongerThanColumnIsRejectedBeforePersistenceOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-REF-LIMIT-OPEN-"+UUID.randomUUID(),null,"Exchange refund reference limit stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-REF-LIMIT-OPEN-"+UUID.randomUUID(),null,"Exchange refund reference limit stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-REF-LIMIT-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   ProductVariant cheaper=createReplacementVariant("REF-LIMIT-"+UUID.randomUUID(),new BigDecimal("50.00"));
-  inventoryService.receiveStock(f.locationId(),cheaper.getId(),1,"MYSQL-EX-REF-LIMIT-NEW-"+UUID.randomUUID(),null,"Exchange refund reference limit replacement stock");
+  inventoryService.receiveStockWithCost(f.locationId(),cheaper.getId(),1,"MYSQL-EX-REF-LIMIT-NEW-"+UUID.randomUUID(),null,"Exchange refund reference limit replacement stock", new java.math.BigDecimal("10.0000"));
   PosSaleItemRequest replacement=new PosSaleItemRequest();
   replacement.setProductId(cheaper.getProduct().getId()); replacement.setVariantId(cheaper.getId()); replacement.setQuantity(1);
   PosExchangeRequest request=new PosExchangeRequest(f.shiftId(),"Exchange refund reference limit",
@@ -128,11 +128,11 @@ class PosExchangeMySqlTest {
  @Test
  void nonCashExchangeCollectionRequiresTransactionReferenceOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-UPI-OPEN-"+UUID.randomUUID(),null,"UPI exchange opening stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-UPI-OPEN-"+UUID.randomUUID(),null,"UPI exchange opening stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-UPI-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   ProductVariant higher=createReplacementVariant("UPI-"+UUID.randomUUID(),new BigDecimal("150.00"));
-  inventoryService.receiveStock(f.locationId(),higher.getId(),1,"MYSQL-EX-UPI-NEW-"+UUID.randomUUID(),null,"UPI exchange replacement stock");
+  inventoryService.receiveStockWithCost(f.locationId(),higher.getId(),1,"MYSQL-EX-UPI-NEW-"+UUID.randomUUID(),null,"UPI exchange replacement stock", new java.math.BigDecimal("10.0000"));
   PosSaleItemRequest replacement=new PosSaleItemRequest();
   replacement.setProductId(higher.getProduct().getId()); replacement.setVariantId(higher.getId()); replacement.setQuantity(1);
   PosPaymentRequest collection=new PosPaymentRequest();
@@ -153,8 +153,8 @@ class PosExchangeMySqlTest {
  @Test
  void partialPaymentExchangeUsesOnlyCollectedValueAsCreditAndRefundOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),1,
-   "MYSQL-EX-PARTIAL-PAID-OPEN-"+UUID.randomUUID(),null,"Partial-paid exchange original stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),1,
+   "MYSQL-EX-PARTIAL-PAID-OPEN-"+UUID.randomUUID(),null,"Partial-paid exchange original stock", new java.math.BigDecimal("10.0000"));
 
   PosCheckoutRequest originalRequest=new PosCheckoutRequest();
   originalRequest.setLocationId(f.locationId()); originalRequest.setShiftId(f.shiftId());
@@ -174,8 +174,8 @@ class PosExchangeMySqlTest {
 
   ProductVariant replacementVariant=createReplacementVariant(
    "PARTIAL-PAID-"+UUID.randomUUID(),new BigDecimal("30.00"));
-  inventoryService.receiveStock(f.locationId(),replacementVariant.getId(),1,
-   "MYSQL-EX-PARTIAL-PAID-NEW-"+UUID.randomUUID(),null,"Replacement stock for partial-paid exchange");
+  inventoryService.receiveStockWithCost(f.locationId(),replacementVariant.getId(),1,
+   "MYSQL-EX-PARTIAL-PAID-NEW-"+UUID.randomUUID(),null,"Replacement stock for partial-paid exchange", new java.math.BigDecimal("10.0000"));
   PosSaleItemRequest replacement=new PosSaleItemRequest();
   replacement.setProductId(replacementVariant.getProduct().getId());
   replacement.setVariantId(replacementVariant.getId()); replacement.setQuantity(1);
@@ -204,11 +204,11 @@ class PosExchangeMySqlTest {
  @Test
  void higherValueReplacementCollectsOnlyTheDifferenceOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-HIGH-OPEN-"+UUID.randomUUID(),null,"Higher exchange original stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-HIGH-OPEN-"+UUID.randomUUID(),null,"Higher exchange original stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-HIGH-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   ProductVariant higher=createReplacementVariant("HIGH-"+UUID.randomUUID(),new BigDecimal("150.00"));
-  inventoryService.receiveStock(f.locationId(),higher.getId(),1,"MYSQL-EX-HIGH-NEW-"+UUID.randomUUID(),null,"Higher exchange replacement stock");
+  inventoryService.receiveStockWithCost(f.locationId(),higher.getId(),1,"MYSQL-EX-HIGH-NEW-"+UUID.randomUUID(),null,"Higher exchange replacement stock", new java.math.BigDecimal("10.0000"));
   PosSaleItemRequest replacement=new PosSaleItemRequest();
   replacement.setProductId(higher.getProduct().getId()); replacement.setVariantId(higher.getId()); replacement.setQuantity(1);
   PosPaymentRequest collection=new PosPaymentRequest();
@@ -233,11 +233,11 @@ class PosExchangeMySqlTest {
  @Test
  void lowerValueReplacementRefundsOnlyTheDifferenceOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-LOW-OPEN-"+UUID.randomUUID(),null,"Lower exchange original stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-LOW-OPEN-"+UUID.randomUUID(),null,"Lower exchange original stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-LOW-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   ProductVariant lower=createReplacementVariant("LOW-"+UUID.randomUUID(),new BigDecimal("60.00"));
-  inventoryService.receiveStock(f.locationId(),lower.getId(),1,"MYSQL-EX-LOW-NEW-"+UUID.randomUUID(),null,"Lower exchange replacement stock");
+  inventoryService.receiveStockWithCost(f.locationId(),lower.getId(),1,"MYSQL-EX-LOW-NEW-"+UUID.randomUUID(),null,"Lower exchange replacement stock", new java.math.BigDecimal("10.0000"));
   PosSaleItemRequest replacement=new PosSaleItemRequest();
   replacement.setProductId(lower.getProduct().getId()); replacement.setVariantId(lower.getId()); replacement.setQuantity(1);
   PosExchangeRequest request=new PosExchangeRequest(f.shiftId(),"Lower value exchange","MYSQL-EX-LOW-KEY-"+UUID.randomUUID(),
@@ -263,7 +263,7 @@ class PosExchangeMySqlTest {
  @Test
  void partialExchangesAllocateOriginalSaleDiscountAndFinalRemainderOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),4,"MYSQL-EX-PARTIAL-OPEN-"+UUID.randomUUID(),null,"Partial exchange original stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),4,"MYSQL-EX-PARTIAL-OPEN-"+UUID.randomUUID(),null,"Partial exchange original stock", new java.math.BigDecimal("10.0000"));
   PosCheckoutRequest saleRequest=new PosCheckoutRequest();
   saleRequest.setLocationId(f.locationId()); saleRequest.setShiftId(f.shiftId());
   saleRequest.setIdempotencyKey("MYSQL-EX-PARTIAL-SALE-"+UUID.randomUUID());
@@ -277,7 +277,7 @@ class PosExchangeMySqlTest {
   PosSaleResponse original=checkoutService.checkout(saleRequest,f.username(),"MANAGER");
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   ProductVariant replacementVariant=createReplacementVariant("PARTIAL-"+UUID.randomUUID(),new BigDecimal("90.00"));
-  inventoryService.receiveStock(f.locationId(),replacementVariant.getId(),2,"MYSQL-EX-PARTIAL-NEW-"+UUID.randomUUID(),null,"Partial exchange replacement stock");
+  inventoryService.receiveStockWithCost(f.locationId(),replacementVariant.getId(),2,"MYSQL-EX-PARTIAL-NEW-"+UUID.randomUUID(),null,"Partial exchange replacement stock", new java.math.BigDecimal("10.0000"));
 
   PosExchangeResponse first=partialExchange(f,original.id(),originalLine,replacementVariant,"MYSQL-EX-PARTIAL-KEY-1-"+UUID.randomUUID());
   PosExchangeResponse second=partialExchange(f,original.id(),originalLine,replacementVariant,"MYSQL-EX-PARTIAL-KEY-2-"+UUID.randomUUID());
@@ -297,7 +297,7 @@ class PosExchangeMySqlTest {
  @Test
  void concurrentExchangesCannotReturnTheSameSoldUnitTwiceOnMySql() throws Exception {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-CONCURRENT-OPEN-"+UUID.randomUUID(),null,"Concurrent exchange opening stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-CONCURRENT-OPEN-"+UUID.randomUUID(),null,"Concurrent exchange opening stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-CONCURRENT-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   ExecutorService executor=Executors.newFixedThreadPool(2);
@@ -340,7 +340,7 @@ class PosExchangeMySqlTest {
  @Test
  void concurrentReturnAndExchangeCannotClaimTheSameSoldUnitOnMySql() throws Exception {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),2,"MYSQL-EX-CROSS-OPEN-"+UUID.randomUUID(),null,"Cross-operation concurrency opening stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),2,"MYSQL-EX-CROSS-OPEN-"+UUID.randomUUID(),null,"Cross-operation concurrency opening stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-CROSS-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   ExecutorService executor=Executors.newFixedThreadPool(2);
@@ -374,7 +374,7 @@ class PosExchangeMySqlTest {
  @Test
  void insufficientReplacementStockRollsBackExchangeOnMySql() {
   Fixture f=fixture();
-  inventoryService.receiveStock(f.locationId(),f.variantId(),1,"MYSQL-EX-ROLLBACK-OPEN-"+UUID.randomUUID(),null,"Exchange rollback opening stock");
+  inventoryService.receiveStockWithCost(f.locationId(),f.variantId(),1,"MYSQL-EX-ROLLBACK-OPEN-"+UUID.randomUUID(),null,"Exchange rollback opening stock", new java.math.BigDecimal("10.0000"));
   PosSaleResponse original=checkout(f,"MYSQL-EX-ROLLBACK-SALE-"+UUID.randomUUID());
   Long originalLine=saleItems.findBySaleId(original.id()).get(0).getId();
   PosSaleItemRequest replacement=new PosSaleItemRequest();
