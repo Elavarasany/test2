@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Comparator;
 import java.util.List;
 import java.util.LinkedHashSet;
@@ -72,6 +74,55 @@ public class InventoryService {
         if (actorAdminId == null || actorAdminId <= 0) throw new InvalidInventoryOperationException("A valid admin identity is required");
         return execute(locationId, variantId, quantity, idempotencyKey, null, actorAdminId,
                 reason, "RECEIPT", quantity, 0, true, referenceType, referenceId);
+    }
+
+    @Transactional
+    public InventoryBalance receiveStockByAdminWithCost(
+            Long locationId, Long variantId, int quantity, String idempotencyKey,
+            Long actorAdminId, String reason, String referenceType, Long referenceId,
+            BigDecimal unitCost
+    ) {
+        validateQuantity(quantity);
+        validateAdminActor(actorAdminId);
+        validateUnitCost(unitCost);
+        return execute(locationId, variantId, quantity, idempotencyKey,
+                null, actorAdminId, reason, "RECEIPT", quantity, 0, true,
+                referenceType, referenceId, unitCost);
+    }
+
+    @Transactional
+    public InventoryBalance restockCustomerReturnByAdminWithCost(
+            Long locationId, Long variantId, int quantity, String idempotencyKey,
+            Long actorAdminId, String reason, Long returnId, BigDecimal originalUnitCost
+    ) {
+        validateQuantity(quantity);
+        validateAdminActor(actorAdminId);
+        validateUnitCost(originalUnitCost);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500 || returnId == null || returnId <= 0) {
+            throw new InvalidInventoryOperationException("A valid return reference and reason are required");
+        }
+        return execute(locationId, variantId, quantity, idempotencyKey,
+                null, actorAdminId, reason.trim(), "CUSTOMER_RETURN_RESTOCK", quantity, 0,
+                false, "POS_RETURN", returnId, originalUnitCost);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal getAverageUnitCost(Long locationId, Long variantId) {
+        validateIds(locationId, variantId);
+        InventoryBalance balance = balanceRepository.findByLocationIdAndVariantId(locationId, variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory balance not found"));
+        if (!balance.getCostInitialized() || balance.getAverageUnitCost() == null) {
+            throw new InvalidInventoryOperationException(
+                    "Inventory cost is not initialized for this location and variant. An admin must reconcile opening cost before sale."
+            );
+        }
+        return balance.getAverageUnitCost();
+    }
+
+    private void validateUnitCost(BigDecimal unitCost) {
+        if (unitCost == null || unitCost.signum() <= 0 || unitCost.scale() > 4 || unitCost.precision() > 14) {
+            throw new InvalidInventoryOperationException("A positive unit cost with at most four decimal places is required");
+        }
     }
 
     @Transactional
@@ -668,6 +719,27 @@ public class InventoryService {
             String referenceType,
             Long referenceId
     ) {
+        return execute(locationId, variantId, quantity, idempotencyKey, actorStaffId,
+                actorAdminId, reason, movementType, quantityDelta, reservedDelta,
+                allowBalanceCreation, referenceType, referenceId, null);
+    }
+
+    private InventoryBalance execute(
+            Long locationId,
+            Long variantId,
+            int quantity,
+            String idempotencyKey,
+            Long actorStaffId,
+            Long actorAdminId,
+            String reason,
+            String movementType,
+            int quantityDelta,
+            int reservedDelta,
+            boolean allowBalanceCreation,
+            String referenceType,
+            Long referenceId,
+            BigDecimal movementUnitCost
+    ) {
         if (actorStaffId != null && actorAdminId != null) {
             throw new InvalidInventoryOperationException(
                     "A stock movement cannot have both staff and admin actors"
@@ -898,6 +970,35 @@ public class InventoryService {
             );
         }
 
+        BigDecimal valuationUnitCost = null;
+        if (quantityDelta > 0 && ("RECEIPT".equals(movementType)
+                || "CUSTOMER_RETURN_RESTOCK".equals(movementType))) {
+            validateUnitCost(movementUnitCost);
+            if (!balance.getCostInitialized()) {
+                if (currentOnHand > 0) {
+                    throw new InvalidInventoryOperationException(
+                            "Opening inventory cost must be initialized before receiving more stock for this variant"
+                    );
+                }
+                balance.setAverageUnitCost(movementUnitCost.setScale(4, RoundingMode.HALF_UP));
+                balance.setCostInitialized(true);
+            } else {
+                BigDecimal oldValue = balance.getAverageUnitCost().multiply(BigDecimal.valueOf(currentOnHand));
+                BigDecimal receivedValue = movementUnitCost.multiply(BigDecimal.valueOf(quantityDelta));
+                BigDecimal newAverage = oldValue.add(receivedValue)
+                        .divide(BigDecimal.valueOf(newOnHand), 4, RoundingMode.HALF_UP);
+                balance.setAverageUnitCost(newAverage);
+            }
+            valuationUnitCost = movementUnitCost.setScale(4, RoundingMode.HALF_UP);
+        } else if (quantityDelta < 0 && ("SALE".equals(movementType) || "ADJUSTMENT".equals(movementType))) {
+            if (!balance.getCostInitialized() || balance.getAverageUnitCost() == null) {
+                throw new InvalidInventoryOperationException(
+                        "Inventory cost is not initialized for this location and variant. Reconcile opening cost before removing stock."
+                );
+            }
+            valuationUnitCost = balance.getAverageUnitCost();
+        }
+
         balance.setOnHandQuantity(newOnHand);
         balance.setReservedQuantity(newReserved);
 
@@ -911,6 +1012,11 @@ public class InventoryService {
         movement.setReservedDelta(reservedDelta);
         movement.setOnHandAfter(newOnHand);
         movement.setReservedAfter(newReserved);
+        movement.setUnitCost(valuationUnitCost);
+        if (valuationUnitCost != null && quantityDelta != 0) {
+            movement.setInventoryValueDelta(valuationUnitCost.multiply(BigDecimal.valueOf(quantityDelta))
+                    .setScale(2, RoundingMode.HALF_UP));
+        }
         movement.setReferenceType(referenceType);
         movement.setReferenceId(referenceId);
         movement.setIdempotencyKey(normalizedKey);
