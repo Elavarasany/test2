@@ -865,7 +865,7 @@ public class OrderService {
                 || !"IN_PROGRESS".equalsIgnoreCase(order.getPaymentCreationStatus())
                 || !order.isStockReserved()
                 || order.getReservationExpiresAt() == null
-                || order.getReservationExpiresAt().isAfter(now)
+                || order.getReservationExpiresAt().isAfter(now.minusMinutes(10))
                 || order.getOrderDate() == null
                 || order.getOrderDate().isAfter(now.minusMinutes(10))
                 || (order.getRazorpayOrderId() != null && !order.getRazorpayOrderId().isBlank())
