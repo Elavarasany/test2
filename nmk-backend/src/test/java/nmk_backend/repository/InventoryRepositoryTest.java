@@ -358,6 +358,8 @@ class InventoryRepositoryTest {
         result.setOnHandQuantity(10);
         result.setReservedQuantity(0);
         result.setReorderLevel(2);
+        result.setAverageUnitCost(new java.math.BigDecimal("8.0000"));
+        result.setCostInitialized(true);
         return result;
     }
 
