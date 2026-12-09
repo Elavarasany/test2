@@ -160,6 +160,76 @@ class InventoryServiceTest {
     }
 
     @Test
+    void reconstructHistoricalCostUsesOnlyFullyReconciledReceiptsBeforeSales() {
+        stubLocation();
+        stubActiveProductAndVariant();
+        stubNewMovement();
+        stubExistingBalance();
+        balance.setId(44L);
+        balance.setOnHandQuantity(15);
+        balance.setAverageUnitCost(null);
+        balance.setCostInitialized(false);
+
+        StockMovement firstReceipt = historicalMovement("RECEIPT", 10, 10, "8.0000", 1L,
+                java.time.LocalDateTime.parse("2026-01-01T10:00:00"));
+        StockMovement secondReceipt = historicalMovement("RECEIPT", 10, 20, "10.0000", 2L,
+                java.time.LocalDateTime.parse("2026-01-02T10:00:00"));
+        StockMovement sale = historicalMovement("SALE", -5, 15, null, 3L,
+                java.time.LocalDateTime.parse("2026-01-03T10:00:00"));
+        when(movementRepository.findByLocationIdAndVariantIdOrderByCreatedAtDesc(1L, 2L))
+                .thenReturn(List.of(sale, secondReceipt, firstReceipt));
+
+        InventoryBalance result = inventoryService.reconstructHistoricalCostFromLedger(
+                1L, 2L, "RECONSTRUCT-TEST-001", 77L, "Verified receipt movement replay"
+        );
+
+        assertEquals(new java.math.BigDecimal("9.0000"), result.getAverageUnitCost());
+        assertTrue(result.getCostInitialized());
+        ArgumentCaptor<StockMovement> captor = ArgumentCaptor.forClass(StockMovement.class);
+        verify(movementRepository).saveAndFlush(captor.capture());
+        assertEquals("COST_RECONSTRUCTION", captor.getValue().getMovementType());
+        assertEquals(77L, captor.getValue().getActorAdminId());
+        assertEquals(new java.math.BigDecimal("135.00"), captor.getValue().getInventoryValueDelta());
+    }
+
+    @Test
+    void reconstructHistoricalCostRejectsUncostedPositiveAdjustment() {
+        stubLocation();
+        stubActiveProductAndVariant();
+        stubNewMovement();
+        stubExistingBalance();
+        balance.setAverageUnitCost(null);
+        balance.setCostInitialized(false);
+        StockMovement adjustment = historicalMovement("ADJUSTMENT", 10, 10, null, 1L,
+                java.time.LocalDateTime.parse("2026-01-01T10:00:00"));
+        when(movementRepository.findByLocationIdAndVariantIdOrderByCreatedAtDesc(1L, 2L))
+                .thenReturn(List.of(adjustment));
+
+        assertThrows(InvalidInventoryOperationException.class, () ->
+                inventoryService.reconstructHistoricalCostFromLedger(
+                        1L, 2L, "RECONSTRUCT-TEST-002", 77L, "Unverified legacy adjustment"
+                ));
+        verify(movementRepository, never()).saveAndFlush(any());
+        assertFalse(balance.getCostInitialized());
+    }
+
+    private StockMovement historicalMovement(String type, int delta, int onHandAfter,
+            String unitCost, long id, java.time.LocalDateTime createdAt) {
+        StockMovement movement = new StockMovement();
+        movement.setIdempotencyKey("HIST-" + id);
+        movement.setLocation(location);
+        movement.setVariant(variant);
+        movement.setMovementType(type);
+        movement.setQuantityDelta(delta);
+        movement.setOnHandAfter(onHandAfter);
+        movement.setReservedAfter(0);
+        movement.setUnitCost(unitCost == null ? null : new java.math.BigDecimal(unitCost));
+        ReflectionTestUtils.setField(movement, "id", id);
+        ReflectionTestUtils.setField(movement, "createdAt", createdAt);
+        return movement;
+    }
+
+    @Test
     void reserveStockIncreasesReservedWithoutReducingOnHand() {
         stubLocation();
         stubActiveProductAndVariant();
