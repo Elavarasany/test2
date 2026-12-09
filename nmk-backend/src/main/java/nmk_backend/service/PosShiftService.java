@@ -416,10 +416,6 @@ public class PosShiftService {
         if (amount == null || amount.compareTo(ZERO) <= 0) return;
         PosShift locked = shiftRepository.findByIdForUpdate(shift.getId())
                 .orElseThrow(() -> new InventoryNotFoundException("POS shift was not found"));
-        if (!"OPEN".equals(locked.getStatus())) {
-            throw new IllegalArgumentException("Cash refunds require an open shift");
-        }
-
         String key = normalizeKey(idempotencyKey);
         var previous = cashMovementRepository.findByIdempotencyKey(key);
         if (previous.isPresent()) {
@@ -433,6 +429,10 @@ public class PosShiftService {
                 throw new IllegalArgumentException("Cash refund idempotency key was reused with different details");
             }
             return;
+        }
+
+        if (!"OPEN".equals(locked.getStatus())) {
+            throw new IllegalArgumentException("Cash refunds require an open shift");
         }
 
         if (amount.compareTo(calculateExpectedCash(locked.getId())) > 0) {
