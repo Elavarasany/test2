@@ -257,6 +257,7 @@ public class PosReturnService {
             returnItem.setReturnRecord(returnRecord);
             returnItem.setSaleItem(saleItem);
             returnItem.setQuantity(itemRequest.quantity());
+            returnItem.setUnitCostSnapshot(saleItem.getUnitCostSnapshot());
             returnItem.setRefundAmount(lineRefund);
             returnItem.setUnitRefundAmount(
                     lineRefund.divide(BigDecimal.valueOf(itemRequest.quantity()), 2, RoundingMode.HALF_UP)
@@ -333,14 +334,18 @@ public class PosReturnService {
 
         for (PosReturnItem returnItem : returnRecord.getItems()) {
             if ("RESTOCK".equals(returnItem.getRestockDisposition())) {
-                inventoryService.restockCustomerReturnByAdmin(
+                if (returnItem.getUnitCostSnapshot() == null) {
+                    throw new IllegalArgumentException("Original sale cost is unavailable; this return cannot be restocked until reconciled.");
+                }
+                inventoryService.restockCustomerReturnByAdminWithCost(
                         sale.getLocationId(),
                         returnItem.getSaleItem().getVariantId(),
                         returnItem.getQuantity(),
                         "POS-RETURN-STOCK:" + key + ":" + returnItem.getSaleItem().getId(),
                         actor.getId(),
                         "Resaleable customer return " + returnRecord.getReturnNumber(),
-                        returnRecord.getId()
+                        returnRecord.getId(),
+                        returnItem.getUnitCostSnapshot()
                 );
             }
         }
