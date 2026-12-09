@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import nmk_backend.dto.InventoryBalanceResponse;
 import nmk_backend.dto.InventoryAdjustmentRequest;
 import nmk_backend.dto.InventoryReceiptRequest;
+import nmk_backend.dto.InventoryOpeningCostRequest;
 import nmk_backend.dto.InventoryReorderLevelRequest;
 import nmk_backend.dto.ProductRemovalRequest;
 import nmk_backend.exception.InventoryConflictException;
@@ -236,6 +237,47 @@ public class InventoryController {
         } catch (DataIntegrityViolationException exception) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("message", "Inventory changed during product removal. Refresh and try again."));
+        }
+    }
+
+    @PostMapping("/opening-cost")
+    public ResponseEntity<?> initializeOpeningCost(
+            @Valid @RequestBody InventoryOpeningCostRequest request,
+            @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
+            Authentication authentication
+    ) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Admin authentication is required"));
+        }
+        ResponseEntity<?> denied = locationAccessFailure(authentication, request.getLocationId());
+        if (denied != null) return denied;
+        try {
+            authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "INVENTORY_ADJUSTMENT");
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", exception.getMessage()));
+        }
+        Admin admin = adminRepository.findByUsername(authentication.getName()).orElse(null);
+        if (admin == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Authenticated admin account was not found"));
+        }
+        try {
+            var balance = inventoryService.initializeOpeningCost(
+                    request.getLocationId(), request.getVariantId(), request.getUnitCost(),
+                    request.getIdempotencyKey(), admin.getId(), request.getReason()
+            );
+            java.math.BigDecimal inventoryValue = balance.getAverageUnitCost()
+                    .multiply(java.math.BigDecimal.valueOf(balance.getOnHandQuantity()))
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+            return ResponseEntity.ok(Map.of(
+                    "balance", InventoryBalanceResponse.from(balance),
+                    "averageUnitCost", balance.getAverageUnitCost(),
+                    "inventoryValue", inventoryValue,
+                    "costInitialized", balance.getCostInitialized()
+            ));
+        } catch (DataIntegrityViolationException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "Opening-cost request conflicts with an existing operation"));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of("message", exception.getMessage()));
         }
     }
 
