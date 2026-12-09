@@ -1088,7 +1088,8 @@ public class InventoryService {
             }
             valuationUnitCost = effectiveUnitCost.setScale(4, RoundingMode.HALF_UP);
         } else if (quantityDelta < 0 && ("SALE".equals(movementType) || "ADJUSTMENT".equals(movementType)
-                || "SUPPLIER_RETURN".equals(movementType) || "COUNT_VARIANCE".equals(movementType))) {
+                || "SUPPLIER_RETURN".equals(movementType) || "COUNT_VARIANCE".equals(movementType)
+                || "CONSUMPTION".equals(movementType))) {
             if (!balance.getCostInitialized() || balance.getAverageUnitCost() == null) {
                 throw new InvalidInventoryOperationException(
                         "Inventory cost is not initialized for this location and variant. Reconcile opening cost before removing stock."
