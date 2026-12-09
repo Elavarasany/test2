@@ -616,4 +616,69 @@ class PosShiftServiceTest {
         ));
     }
 
+
+    @Test
+    void openingShiftAndOpeningFloatUseConfiguredBusinessTimezone() {
+        java.time.ZoneId zone = java.time.ZoneId.of("Pacific/Auckland");
+        PosShiftService configuredService = new PosShiftService(
+                locationRepository, registerRepository, shiftRepository, movementRepository,
+                null, zone.getId()
+        );
+        when(shiftRepository.findByIdempotencyKey("SHIFT-TZ-1")).thenReturn(Optional.empty());
+        when(registerRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(shift.getRegister()));
+        when(shiftRepository.findFirstByRegisterIdAndStatusOrderByOpenedAtDesc(3L, "OPEN"))
+                .thenReturn(Optional.empty());
+        when(shiftRepository.saveAndFlush(any(PosShift.class))).thenAnswer(invocation -> {
+            PosShift saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 10L);
+            return saved;
+        });
+        when(movementRepository.saveAndFlush(any(PosCashMovement.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(movementRepository.findByShiftIdOrderByCreatedAtAscIdAsc(10L)).thenReturn(List.of());
+
+        java.time.LocalDateTime before = java.time.LocalDateTime.now(zone).minusSeconds(2);
+        configuredService.openShift(
+                new nmk_backend.dto.PosShiftOpenRequest(3L, new BigDecimal("50.00"), "SHIFT-TZ-1"),
+                "cashier.one"
+        );
+        java.time.LocalDateTime after = java.time.LocalDateTime.now(zone).plusSeconds(2);
+
+        var shiftCaptor = org.mockito.ArgumentCaptor.forClass(PosShift.class);
+        verify(shiftRepository).saveAndFlush(shiftCaptor.capture());
+        assertTrue(!shiftCaptor.getValue().getOpenedAt().isBefore(before));
+        assertTrue(!shiftCaptor.getValue().getOpenedAt().isAfter(after));
+
+        var movementCaptor = org.mockito.ArgumentCaptor.forClass(PosCashMovement.class);
+        verify(movementRepository).saveAndFlush(movementCaptor.capture());
+        assertEquals("OPENING_FLOAT", movementCaptor.getValue().getMovementType());
+        assertTrue(!movementCaptor.getValue().getCreatedAt().isBefore(before));
+        assertTrue(!movementCaptor.getValue().getCreatedAt().isAfter(after));
+    }
+
+    @Test
+    void closingShiftUsesConfiguredBusinessTimezone() {
+        java.time.ZoneId zone = java.time.ZoneId.of("Pacific/Auckland");
+        PosShiftService configuredService = new PosShiftService(
+                locationRepository, registerRepository, shiftRepository, movementRepository,
+                null, zone.getId()
+        );
+        when(shiftRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(shift));
+        when(movementRepository.findByShiftIdOrderByCreatedAtAscIdAsc(9L)).thenReturn(List.of(
+                movement("OPENING_FLOAT", "IN", "100.00", shift)
+        ));
+        when(shiftRepository.saveAndFlush(any(PosShift.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        java.time.LocalDateTime before = java.time.LocalDateTime.now(zone).minusSeconds(2);
+        var result = configuredService.closeShift(
+                9L, new PosShiftCloseRequest(new BigDecimal("100.00"), null),
+                "cashier.one", "CASHIER"
+        );
+        java.time.LocalDateTime after = java.time.LocalDateTime.now(zone).plusSeconds(2);
+
+        assertTrue(!result.closedAt().isBefore(before));
+        assertTrue(!result.closedAt().isAfter(after));
+    }
+
 }
