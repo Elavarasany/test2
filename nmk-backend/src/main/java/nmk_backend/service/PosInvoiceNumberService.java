@@ -1,6 +1,7 @@
 package nmk_backend.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +17,7 @@ public class PosInvoiceNumberService {
     private final Clock clock;
     private final ZoneId businessZone;
 
+    @Autowired
     public PosInvoiceNumberService(
             JdbcTemplate jdbcTemplate,
             @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone
