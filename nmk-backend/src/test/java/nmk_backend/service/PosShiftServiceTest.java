@@ -453,6 +453,31 @@ class PosShiftServiceTest {
     }
 
     @Test
+    void supplierCashPaymentRetryRechecksCurrentLocationAuthorization() {
+        AdminLocationAccessService locationAccess = mock(AdminLocationAccessService.class);
+        PosShiftService securedService = new PosShiftService(
+                locationRepository, registerRepository, shiftRepository, movementRepository, locationAccess
+        );
+        PosCashMovement existing = movement("SUPPLIER_PAYMENT", "OUT", "40.00", shift);
+        existing.setReferenceType("SUPPLIER_PAYMENT");
+        existing.setReferenceId(701L);
+        existing.setActorUsername("cashier.one");
+        when(movementRepository.findByIdempotencyKey("SUP-PAY-RETRY"))
+                .thenReturn(Optional.of(existing));
+        doThrow(new IllegalArgumentException("You are not assigned to this inventory location"))
+                .when(locationAccess).assertCanAccess("cashier.one", "CASHIER", 1L);
+
+        assertThrows(IllegalArgumentException.class, () -> securedService.recordSupplierPayment(
+                9L, new BigDecimal("40.00"), "SUP-PAY-RETRY",
+                "cashier.one", "CASHIER", 701L, 1L
+        ));
+
+        verify(locationAccess).assertCanAccess("cashier.one", "CASHIER", 1L);
+        verify(shiftRepository, never()).findByIdForUpdate(any());
+        verify(movementRepository, never()).saveAndFlush(any(PosCashMovement.class));
+    }
+
+    @Test
     void supplierCashPaymentCannotOverdrawExpectedDrawerCash() {
         when(shiftRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(shift));
         when(movementRepository.findByIdempotencyKey("SUP-PAY-2"))
