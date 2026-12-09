@@ -72,7 +72,7 @@ class AdminMutationAuditInterceptorTest {
         interceptor.afterCompletion(failed, failedResponse, new Object(), null);
 
         MockHttpServletRequest read = new MockHttpServletRequest();
-        read.setRequestURI("/api/admin/pos/sales");
+        read.setRequestURI("/api/admin/pos/catalog");
         read.setMethod("GET");
         interceptor.afterCompletion(read, new MockHttpServletResponse(), new Object(), null);
 
