@@ -32,15 +32,15 @@ public class DirectSupplierReturnService {
         Object raw = request.get("items");
         if (!(raw instanceof List<?> items) || items.isEmpty()) throw new IllegalArgumentException("At least one return line is required");
         String fingerprint = returnFingerprint(receiptId, reason, items);
-        var prior = db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_supplier_returns WHERE idempotency_key=?", key);
-        if (!prior.isEmpty()) return replayReturn(prior.get(0), fingerprint);
+        var prior = db.queryForList("SELECT id,request_fingerprint AS requestFingerprint,created_by_username AS createdByUsername FROM direct_supplier_returns WHERE idempotency_key=?", key);
+        if (!prior.isEmpty()) return replayReturn(prior.get(0), fingerprint, actor.getUsername());
         var receipts = db.queryForList("SELECT * FROM direct_goods_receipts WHERE id=? FOR UPDATE", receiptId);
         if (receipts.isEmpty()) throw new IllegalArgumentException("Goods receipt was not found");
         Map<String,Object> receipt = receipts.get(0);
         if (!"CONFIRMED".equals(receipt.get("status"))) throw new IllegalArgumentException("Only a confirmed GRN can be returned");
         // Recheck after locking the GRN: concurrent retries for this receipt serialize here.
-        prior = db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_supplier_returns WHERE idempotency_key=?", key);
-        if (!prior.isEmpty()) return replayReturn(prior.get(0), fingerprint);
+        prior = db.queryForList("SELECT id,request_fingerprint AS requestFingerprint,created_by_username AS createdByUsername FROM direct_supplier_returns WHERE idempotency_key=?", key);
+        if (!prior.isEmpty()) return replayReturn(prior.get(0), fingerprint, actor.getUsername());
         Set<Long> seen = new HashSet<>();
         String number = "SRET-" + UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
         long supplierId = ((Number)receipt.get("supplier_id")).longValue();
@@ -94,9 +94,10 @@ public class DirectSupplierReturnService {
         return result;
     }
 
-    private Map<String,Object> replayReturn(Map<String,Object> prior, String fingerprint) {
+    private Map<String,Object> replayReturn(Map<String,Object> prior, String fingerprint, String actorUsername) {
         Object stored = prior.get("requestFingerprint");
-        if (stored == null || !fingerprint.equalsIgnoreCase(String.valueOf(stored))) {
+        if (!actorUsername.equals(String.valueOf(prior.get("createdByUsername")))
+                || stored == null || !fingerprint.equalsIgnoreCase(String.valueOf(stored))) {
             throw new IllegalArgumentException("Supplier return idempotency key was already used with different or unverifiable details");
         }
         return detail(((Number) prior.get("id")).longValue());
