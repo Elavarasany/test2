@@ -84,6 +84,24 @@ public class PosReportController {
             ));
         }
     }
+    @GetMapping("/costing")
+    public ResponseEntity<?> getCostingReport(
+            @RequestParam Long locationId,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            Authentication authentication
+    ) {
+        try {
+            return ResponseEntity.ok(reportService.getCostingReport(
+                    locationId, from, to, authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null ? "Invalid costing report request" : exception.getMessage()
+            ));
+        }
+    }
+
     private String role(Authentication authentication) {
         return authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
                 .filter(value -> value.startsWith("ROLE_")).map(value -> value.substring(5))
