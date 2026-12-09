@@ -41,11 +41,11 @@ class PosReturnMySqlConcurrencyTest {
     @Test
     void concurrentReturnsCannotReturnTheSameLastUnitTwiceOnMySql() throws Exception {
         Fixture fixture = createFixture();
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 fixture.locationId(), fixture.variantId(), 1,
                 "MYSQL-RETURN-OPENING-" + UUID.randomUUID(), null,
                 "Opening unit for concurrent return integration test"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         PosCheckoutRequest checkout = new PosCheckoutRequest();
         checkout.setLocationId(fixture.locationId());
@@ -119,11 +119,11 @@ class PosReturnMySqlConcurrencyTest {
     @Test
     void partialPaymentReturnRefundsOnlyCollectedAmountAndLeavesBalanceDueUnchangedOnMySql() {
         Fixture fixture = createFixture();
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 fixture.locationId(), fixture.variantId(), 1,
                 "MYSQL-PARTIAL-RETURN-OPEN-" + UUID.randomUUID(), null,
                 "Opening stock for partial-payment return test"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         PosCheckoutRequest checkout = new PosCheckoutRequest();
         checkout.setLocationId(fixture.locationId());
@@ -184,11 +184,11 @@ class PosReturnMySqlConcurrencyTest {
     @Test
     void shiftCloseAndCashRefundSerializeOnMySql() throws Exception {
         Fixture fixture = createFixture();
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 fixture.locationId(), fixture.variantId(), 1,
                 "MYSQL-CLOSE-REFUND-OPENING-" + UUID.randomUUID(), null,
                 "Opening unit for close/refund race test"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         PosCheckoutRequest checkout = new PosCheckoutRequest();
         checkout.setLocationId(fixture.locationId());
