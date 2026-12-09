@@ -90,6 +90,7 @@ public class PosShift {
     public String getIdempotencyKey() { return idempotencyKey; }
     public void setIdempotencyKey(String value) { this.idempotencyKey = value; }
     public LocalDateTime getOpenedAt() { return openedAt; }
+    public void setOpenedAt(LocalDateTime value) { this.openedAt = value; }
     public LocalDateTime getClosedAt() { return closedAt; }
     public void setClosedAt(LocalDateTime value) { this.closedAt = value; }
     public Long getVersion() { return version; }
