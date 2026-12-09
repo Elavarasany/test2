@@ -64,6 +64,12 @@ public class StockMovement {
     @Column(name = "reserved_after", nullable = false)
     private Integer reservedAfter;
 
+    @Column(name = "unit_cost", precision = 14, scale = 4)
+    private java.math.BigDecimal unitCost;
+
+    @Column(name = "inventory_value_delta", precision = 16, scale = 2)
+    private java.math.BigDecimal inventoryValueDelta;
+
     @Column(name = "reference_type", length = 40)
     private String referenceType;
 
@@ -141,6 +147,11 @@ public class StockMovement {
     public void setOnHandAfter(Integer onHandAfter) {
         this.onHandAfter = onHandAfter;
     }
+
+    public java.math.BigDecimal getUnitCost() { return unitCost; }
+    public void setUnitCost(java.math.BigDecimal value) { unitCost = value; }
+    public java.math.BigDecimal getInventoryValueDelta() { return inventoryValueDelta; }
+    public void setInventoryValueDelta(java.math.BigDecimal value) { inventoryValueDelta = value; }
 
     public Integer getReservedAfter() {
         return reservedAfter;
