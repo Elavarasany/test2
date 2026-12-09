@@ -849,6 +849,36 @@ public class OrderService {
         releaseReservationForOrder(order);
     }
 
+    /**
+     * Releases an expired IN_PROGRESS checkout only after an administrator has
+     * explicitly confirmed that no matching Razorpay order or payment exists.
+     * The row lock prevents racing a late checkout response or webhook.
+     */
+    @Transactional
+    public void cancelExpiredInProgressOrderAfterProviderAbsenceConfirmed(Long orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found."));
+
+        LocalDateTime now = LocalDateTime.now();
+        if (!"PENDING".equalsIgnoreCase(order.getOrderStatus())
+                || !"PENDING".equalsIgnoreCase(order.getPaymentStatus())
+                || !"IN_PROGRESS".equalsIgnoreCase(order.getPaymentCreationStatus())
+                || !order.isStockReserved()
+                || order.getReservationExpiresAt() == null
+                || order.getReservationExpiresAt().isAfter(now)
+                || order.getOrderDate() == null
+                || order.getOrderDate().isAfter(now.minusMinutes(10))
+                || (order.getRazorpayOrderId() != null && !order.getRazorpayOrderId().isBlank())
+                || (order.getRazorpayPaymentId() != null && !order.getRazorpayPaymentId().isBlank())) {
+            throw new IllegalStateException(
+                    "Order is not eligible for stale payment-creation recovery. No stock was released."
+            );
+        }
+
+        order.setPaymentCreationStatus("FAILED");
+        releaseReservationForOrder(order);
+    }
+
     private void releaseReservationForOrder(Order order) {
 
         if (!order.isStockReserved()) {
