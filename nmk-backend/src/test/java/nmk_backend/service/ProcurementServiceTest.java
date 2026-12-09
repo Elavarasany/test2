@@ -256,7 +256,7 @@ class ProcurementServiceTest {
         assertEquals("PARTIALLY_RECEIVED", order.getStatus());
         verify(inventoryService).receivePurchaseOrderStockByAdmin(
                 1L, 5L, 4, "GR:gr-key-1:200", 7L,
-                "Supplier delivery received and checked", 70L
+                "Supplier delivery received and checked", 70L, orderItem.getUnitCost()
         );
     }
 
@@ -293,7 +293,7 @@ class ProcurementServiceTest {
         verify(goodsReceiptRepository, times(1)).saveAndFlush(any(GoodsReceipt.class));
         verify(inventoryService, times(1)).receivePurchaseOrderStockByAdmin(
                 1L, 5L, 4, "GR:gr-retry-key:200", 7L,
-                "Supplier delivery received and checked", 71L
+                "Supplier delivery received and checked", 71L, orderItem.getUnitCost()
         );
     }
 
