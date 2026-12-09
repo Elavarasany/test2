@@ -29,6 +29,12 @@ public class RequestObservabilityFilter extends OncePerRequestFilter {
     private static final long SLOW_REQUEST_MILLIS = 3000L;
     private static final String REQUEST_ID_HEADER = "X-Request-Id";
 
+    private final OperationalAlertService alertService;
+
+    public RequestObservabilityFilter(OperationalAlertService alertService) {
+        this.alertService = alertService;
+    }
+
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
@@ -48,6 +54,8 @@ public class RequestObservabilityFilter extends OncePerRequestFilter {
         } catch (IOException | ServletException | RuntimeException exception) {
             log.error("http_request_exception requestId={} method={} path={}",
                     requestId, request.getMethod(), request.getRequestURI(), exception);
+            alertService.sendAlert("http_request_exception", "critical", requestId,
+                    request.getMethod(), request.getRequestURI(), 500, (System.nanoTime() - startedAt) / 1_000_000L);
             throw exception;
         } finally {
             long durationMillis = (System.nanoTime() - startedAt) / 1_000_000L;
@@ -55,9 +63,13 @@ public class RequestObservabilityFilter extends OncePerRequestFilter {
             if (status >= 500) {
                 log.error("http_server_error requestId={} method={} path={} status={} durationMs={}",
                         requestId, request.getMethod(), request.getRequestURI(), status, durationMillis);
+                alertService.sendAlert("http_server_error", "critical", requestId,
+                        request.getMethod(), request.getRequestURI(), status, durationMillis);
             } else if (durationMillis >= SLOW_REQUEST_MILLIS) {
                 log.warn("http_slow_request requestId={} method={} path={} status={} durationMs={}",
                         requestId, request.getMethod(), request.getRequestURI(), status, durationMillis);
+                alertService.sendAlert("http_slow_request", "warning", requestId,
+                        request.getMethod(), request.getRequestURI(), status, durationMillis);
             }
             MDC.remove("requestId");
         }
