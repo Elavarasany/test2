@@ -913,8 +913,8 @@ public class InventoryService {
                             existing.getReason(),
                             reason
                     )
-                            && Objects.equals(existing.getUnitCost(),
-                                movementUnitCost == null ? null : movementUnitCost.setScale(4, RoundingMode.HALF_UP));
+                            && (movementUnitCost == null || Objects.equals(existing.getUnitCost(),
+                                movementUnitCost.setScale(4, RoundingMode.HALF_UP)));
 
             if (!sameOperation) {
                 throw new InventoryConflictException(
