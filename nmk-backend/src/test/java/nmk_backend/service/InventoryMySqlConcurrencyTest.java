@@ -85,17 +85,17 @@ class InventoryMySqlConcurrencyTest {
 
         List<Boolean> results = runConcurrently(
                 () -> {
-                    inventoryService.receiveStock(
+                    inventoryService.receiveStockWithCost(
                             ids.locationId(), ids.variantId(),
                             5, key, null, "Concurrent duplicate test"
-                    );
+                    , new java.math.BigDecimal("10.0000"));
                     return true;
                 },
                 () -> {
-                    inventoryService.receiveStock(
+                    inventoryService.receiveStockWithCost(
                             ids.locationId(), ids.variantId(),
                             5, key, null, "Concurrent duplicate test"
-                    );
+                    , new java.math.BigDecimal("10.0000"));
                     return true;
                 }
         );
@@ -146,17 +146,17 @@ class InventoryMySqlConcurrencyTest {
 
         List<Boolean> results = runConcurrently(
                 () -> {
-                    inventoryService.receiveStock(
+                    inventoryService.receiveStockWithCost(
                             ids.locationId(), ids.variantId(), 3,
                             key1, null, "Concurrent first receipt A"
-                    );
+                    , new java.math.BigDecimal("10.0000"));
                     return true;
                 },
                 () -> {
-                    inventoryService.receiveStock(
+                    inventoryService.receiveStockWithCost(
                             ids.locationId(), ids.variantId(), 4,
                             key2, null, "Concurrent first receipt B"
-                    );
+                    , new java.math.BigDecimal("10.0000"));
                     return true;
                 }
         );
