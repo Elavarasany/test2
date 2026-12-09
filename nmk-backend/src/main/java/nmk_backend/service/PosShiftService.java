@@ -275,6 +275,7 @@ public class PosShiftService {
         shift.setRegister(register);
         shift.setOpenedByUsername(username);
         shift.setOpeningFloat(openingFloat);
+        shift.setOpenedAt(LocalDateTime.now(businessZone));
         shift.setStatus("OPEN");
         shift.setIdempotencyKey(key);
         shiftRepository.saveAndFlush(shift);
@@ -374,7 +375,7 @@ public class PosShiftService {
         shift.setClosingReason(reason);
         shift.setClosedByUsername(username);
         shift.setStatus("CLOSED");
-        shift.setClosedAt(java.time.LocalDateTime.now());
+        shift.setClosedAt(LocalDateTime.now(businessZone));
         return response(shiftRepository.saveAndFlush(shift));
     }
 
@@ -627,6 +628,7 @@ public class PosShiftService {
         movement.setIdempotencyKey(normalizeKey(key));
         movement.setActorUsername(username);
         movement.setReason(reason);
+        movement.setCreatedAt(LocalDateTime.now(businessZone));
         cashMovementRepository.saveAndFlush(movement);
     }
 
