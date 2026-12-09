@@ -84,7 +84,7 @@ class RazorpayWebhookReviewServiceTest {
         )).thenReturn(new PageImpl<>(List.of(event)));
 
         var item = new RazorpayWebhookReviewService(
-                repository, new ObjectMapper()
+                repository, new ObjectMapper(), actionRepository
         ).getManualReviewQueue(0, 25).getContent().get(0);
 
         assertEquals("evt_bad", item.eventId());
