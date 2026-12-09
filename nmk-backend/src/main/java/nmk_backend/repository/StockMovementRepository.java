@@ -63,6 +63,21 @@ public interface StockMovementRepository
             Pageable pageable
     );
 
+    @Query(value = """
+            SELECT COUNT(*) FROM stock_movements
+            WHERE location_id = :locationId AND variant_id = :variantId
+              AND created_at > :receiptCreatedAt
+              AND movement_type NOT IN ('RESERVATION','RELEASE')
+              AND NOT (reference_type = :receiptReferenceType AND reference_id = :receiptReferenceId)
+            """, nativeQuery = true)
+    long countStockChangingMovementsAfterReceipt(
+            @Param("locationId") Long locationId,
+            @Param("variantId") Long variantId,
+            @Param("receiptCreatedAt") java.time.LocalDateTime receiptCreatedAt,
+            @Param("receiptReferenceType") String receiptReferenceType,
+            @Param("receiptReferenceId") Long receiptReferenceId
+    );
+
     List<StockMovement> findByReferenceTypeAndReferenceId(
             String referenceType,
             Long referenceId
