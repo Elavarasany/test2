@@ -24,3 +24,8 @@ ALTER TABLE pos_return_items
     ADD COLUMN unit_cost_snapshot DECIMAL(14,4) NULL,
     ADD CONSTRAINT chk_pos_return_item_cost_snapshot
         CHECK (unit_cost_snapshot IS NULL OR unit_cost_snapshot >= 0);
+
+ALTER TABLE order_items
+    ADD COLUMN unit_cost_snapshot DECIMAL(14,4) NULL,
+    ADD CONSTRAINT chk_order_item_cost_snapshot
+        CHECK (unit_cost_snapshot IS NULL OR unit_cost_snapshot >= 0);
