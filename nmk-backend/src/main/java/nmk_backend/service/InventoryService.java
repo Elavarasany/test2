@@ -439,6 +439,36 @@ public class InventoryService {
         balance.setCostInitialized(true);
         balanceRepository.saveAndFlush(balance);
 
+        // All verified receipts were proven to precede every stock outflow above.
+        // Therefore the weighted average is stable for each historical sale in this
+        // location/variant, and missing snapshots can be backfilled without guessing.
+        if (jdbcTemplate != null) {
+            LocalDateTime firstReceiptAt = ledger.stream()
+                    .filter(m -> m.getQuantityDelta() != null && m.getQuantityDelta() > 0)
+                    .map(StockMovement::getCreatedAt)
+                    .min(Comparator.naturalOrder())
+                    .orElseThrow(() -> new InvalidInventoryOperationException("No verified receipt timestamp is available"));
+            jdbcTemplate.update("""
+                    UPDATE pos_sale_items
+                    SET unit_cost_snapshot = ?
+                    WHERE variant_id = ? AND unit_cost_snapshot IS NULL
+                      AND sale_id IN (
+                          SELECT id FROM pos_sales
+                          WHERE location_id = ? AND created_at >= ?
+                      )
+                    """, averageCost, variantId, locationId, firstReceiptAt);
+            jdbcTemplate.update("""
+                    UPDATE order_items
+                    SET unit_cost_snapshot = ?
+                    WHERE variant_id = ? AND unit_cost_snapshot IS NULL
+                      AND order_id IN (
+                          SELECT id FROM customer_orders
+                          WHERE inventory_location_id = ? AND order_date >= ?
+                            AND payment_status = 'PAID'
+                      )
+                    """, averageCost, variantId, locationId, firstReceiptAt);
+        }
+
         StockMovement audit = new StockMovement();
         audit.setLocation(location);
         audit.setVariant(variant);
