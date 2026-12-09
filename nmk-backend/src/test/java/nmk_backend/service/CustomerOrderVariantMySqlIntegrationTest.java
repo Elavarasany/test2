@@ -70,11 +70,11 @@ class CustomerOrderVariantMySqlIntegrationTest {
         entityManager.persist(variant);
         entityManager.flush();
 
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 location.getId(), variant.getId(), 5,
                 "TEST-RECEIPT-HIDDEN-WEBSITE-001", null,
                 "Integration test stock receipt"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         OrderItemRequest itemRequest = new OrderItemRequest();
         itemRequest.setProductId(product.getId());
@@ -132,11 +132,11 @@ class CustomerOrderVariantMySqlIntegrationTest {
         entityManager.persist(variant);
         entityManager.flush();
 
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 location.getId(), variant.getId(), 3,
                 "TEST-RECEIPT-PRESCRIPTION-REQUIRED-001", null,
                 "Integration test stock receipt"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         OrderItemRequest item = new OrderItemRequest();
         item.setProductId(product.getId());
@@ -196,11 +196,11 @@ class CustomerOrderVariantMySqlIntegrationTest {
         entityManager.persist(variant);
         entityManager.flush();
 
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 location.getId(), variant.getId(), 5,
                 "TEST-RECEIPT-CONTACT-BOXES-001", null,
                 "Integration test stock receipt"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         Map<String, Object> rightEye = Map.of(
                 "sph", "-1.00", "cyl", "", "axis", "", "boxes", 2
@@ -281,14 +281,14 @@ class CustomerOrderVariantMySqlIntegrationTest {
         entityManager.flush();
 
         // Receive five units for this exact variant.
-        inventoryService.receiveStock(
+        inventoryService.receiveStockWithCost(
                 location.getId(),
                 variant.getId(),
                 5,
                 "TEST-RECEIPT-CHECKOUT-VARIANT-001",
                 null,
                 "Integration test stock receipt"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         // Build the customer checkout request.
         OrderItemRequest itemRequest = new OrderItemRequest();
