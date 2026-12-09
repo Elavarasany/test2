@@ -48,7 +48,7 @@ public class DirectGoodsReceiptService {
    int missing=Math.max(0,expected-received);
    if(expected<1||received<0||received>expected||accepted<0||damaged<0||received!=accepted+damaged)
     throw new IllegalArgumentException("Expected quantity must be at least received; received must equal accepted + damaged");
-   BigDecimal cost=new BigDecimal(String.valueOf(m.containsKey("unitCost") ? m.get("unitCost") : "0"));if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");if(accepted>0&&cost.signum()<=0)throw new IllegalArgumentException("Accepted stock requires a positive unit cost so its supplier payable can be recorded");
+   BigDecimal cost=validatePurchaseUnitCost(new BigDecimal(String.valueOf(m.containsKey("unitCost") ? m.get("unitCost") : "0")),accepted);
    db.update("INSERT INTO direct_goods_receipt_items(receipt_id,variant_id,expected_quantity,received_quantity,accepted_quantity,damaged_quantity,missing_quantity,unit_cost,batch_number,serial_number) VALUES(?,?,?,?,?,?,?,?,?,?)",
     receipt,variant,expected,received,accepted,damaged,missing,cost,opt(m.get("batchNumber"),100),opt(m.get("serialNumber"),150));
   }
@@ -239,6 +239,18 @@ public class DirectGoodsReceiptService {
     VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP(6))
     """, billId, line.get("id"), line.get("variant_id"), accepted, unitCost, lineAmount);
   }
+ }
+ static BigDecimal validatePurchaseUnitCost(BigDecimal cost,int acceptedQuantity){
+  if(cost==null)throw new IllegalArgumentException("A purchase unit cost is required");
+  BigDecimal normalized=cost.stripTrailingZeros();
+  if(cost.signum()<0)throw new IllegalArgumentException("Unit cost cannot be negative");
+  // direct_goods_receipt_items.unit_cost is DECIMAL(12,2); reject excess
+  // precision instead of allowing MySQL to round the receipt after preview.
+  if(normalized.scale()>2 || normalized.precision()-normalized.scale()>10)
+   throw new IllegalArgumentException("Purchase unit cost must fit DECIMAL(12,2) with no more than two decimal places");
+  if(acceptedQuantity>0&&cost.signum()<=0)
+   throw new IllegalArgumentException("Accepted stock requires a positive unit cost so its supplier payable can be recorded");
+  return cost.setScale(2,java.math.RoundingMode.UNNECESSARY);
  }
  private Map<String,Object> replayReceipt(Map<String,Object> prior,String fingerprint,String actorUsername){
   Object stored=prior.get("requestFingerprint");
