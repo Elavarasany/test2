@@ -101,6 +101,9 @@ public class SecurityConfig {
                         // Stale payment-creation reservations expose payment/order identifiers; managers/admins only.
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/payments/stale-creation-review", "/api/admin/pos/payments/stale-creation-review/**")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                        // Stale payment-creation recovery releases reserved stock and is administrator-only.
+                        .requestMatchers(HttpMethod.POST, "/api/admin/pos/payments/stale-creation-review/*/recover-no-provider-order")
+                            .hasRole("ADMIN")
                         // Sales and refund reporting is manager/admin only.
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/reports/**")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
