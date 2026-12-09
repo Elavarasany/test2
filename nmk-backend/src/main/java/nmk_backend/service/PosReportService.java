@@ -238,6 +238,7 @@ public class PosReportService {
         Map<String, Object> returns = jdbcTemplate.queryForMap("""
                 SELECT COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' THEN quantity*unit_cost_snapshot ELSE 0 END),0) AS returnedStockCost,
                        COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' AND unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedRestockLines,
+                       COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' THEN 1 ELSE 0 END),0) AS restockedReturnLines,
                        COALESCE(SUM(refund_amount),0) AS refunds
                 FROM pos_return_items i JOIN pos_returns r ON r.id=i.return_id
                 WHERE r.location_id=? AND r.created_at>=? AND r.created_at<?
@@ -246,7 +247,7 @@ public class PosReportService {
         BigDecimal knownInventoryValue = new BigDecimal(String.valueOf(inventory.get("knownInventoryValue")));
         BigDecimal cogs = new BigDecimal(String.valueOf(sales.get("costOfGoodsSold")));
         BigDecimal returnedCost = new BigDecimal(String.valueOf(returns.get("returnedStockCost")));
-        BigDecimal netCogs = cogs.subtract(returnedCost).max(ZERO).setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal netCogs = cogs.subtract(returnedCost).setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal netSales = Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(grand_total),0) FROM pos_sales
                 WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?
@@ -272,7 +273,7 @@ public class PosReportService {
         result.put("saleLines", sales.get("saleLineCount"));
         result.put("uncostedSaleLines", uncostedSales);
         result.put("costOfGoodsSold", cogs.setScale(2, java.math.RoundingMode.HALF_UP));
-        result.put("restockedReturnLines", returns.get("uncostedRestockLines"));
+        result.put("restockedReturnLines", returns.get("restockedReturnLines"));
         result.put("uncostedRestockLines", uncostedReturns);
         result.put("returnedStockCost", returnedCost.setScale(2, java.math.RoundingMode.HALF_UP));
         result.put("netCostOfGoodsSold", netCogs);
