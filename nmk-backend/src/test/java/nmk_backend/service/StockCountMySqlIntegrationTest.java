@@ -65,8 +65,8 @@ class StockCountMySqlIntegrationTest {
         variant.setActive(true);
         variant = variants.saveAndFlush(variant);
 
-        inventory.receiveStock(location.getId(), variant.getId(), 4,
-                "MYSQL-STOCK-COUNT-OPENING-" + suffix, null, "Stock count integration fixture");
+        inventory.receiveStockWithCost(location.getId(), variant.getId(), 4,
+                "MYSQL-STOCK-COUNT-OPENING-" + suffix, null, "Stock count integration fixture", new java.math.BigDecimal("10.0000"));
 
         var started = stockCounts.start(
                 new StockCountStartRequest(location.getId(), "MySQL stock count posting integration test"),
@@ -159,10 +159,10 @@ class StockCountMySqlIntegrationTest {
         secondVariant.setActive(true);
         secondVariant = variants.saveAndFlush(secondVariant);
 
-        inventory.receiveStock(location.getId(), firstVariant.getId(), 4,
-                "MYSQL-COUNT-RB-RECEIVE-A-" + suffix, null, "Rollback fixture first stock");
-        inventory.receiveStock(location.getId(), secondVariant.getId(), 2,
-                "MYSQL-COUNT-RB-RECEIVE-B-" + suffix, null, "Rollback fixture second stock");
+        inventory.receiveStockWithCost(location.getId(), firstVariant.getId(), 4,
+                "MYSQL-COUNT-RB-RECEIVE-A-" + suffix, null, "Rollback fixture first stock", new java.math.BigDecimal("10.0000"));
+        inventory.receiveStockWithCost(location.getId(), secondVariant.getId(), 2,
+                "MYSQL-COUNT-RB-RECEIVE-B-" + suffix, null, "Rollback fixture second stock", new java.math.BigDecimal("10.0000"));
         var started = stockCounts.start(
                 new StockCountStartRequest(location.getId(), "Verify multi-line count rollback"),
                 counter
