@@ -248,8 +248,10 @@ public class PosReportService {
                        COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' AND unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedRestockLines,
                        COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' THEN 1 ELSE 0 END),0) AS restockedReturnLines,
                        COALESCE(SUM(refund_amount),0) AS refunds
-                FROM pos_return_items i JOIN pos_returns r ON r.id=i.return_id
-                WHERE r.location_id=? AND r.created_at>=? AND r.created_at<?
+                FROM pos_return_items i
+                JOIN pos_returns r ON r.id=i.return_id
+                JOIN pos_sales s ON s.id=r.sale_id
+                WHERE s.location_id=? AND r.created_at>=? AND r.created_at<?
                 """, locationId, start, end);
 
         BigDecimal onlineRefunds = Optional.ofNullable(jdbcTemplate.queryForObject("""
