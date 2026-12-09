@@ -190,6 +190,14 @@ public class PaymentVerificationService {
                     ORDER_REFERENCE,
                     order.getId()
             );
+            BigDecimal consumedUnitCost = inventoryService.getAverageUnitCost(
+                    order.getInventoryLocationId(), variantId
+            );
+            for (OrderItem item : order.getItems()) {
+                if (variantId.equals(item.getVariantId())) {
+                    item.setUnitCostSnapshot(consumedUnitCost);
+                }
+            }
         }
     }
 
