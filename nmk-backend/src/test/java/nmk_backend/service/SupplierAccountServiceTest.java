@@ -63,6 +63,7 @@ class SupplierAccountServiceTest {
         supplier.setActive(true);
 
         admin = new Admin();
+        admin.setId(7L);
         admin.setUsername("admin.one");
         admin.setRole("ADMIN");
         admin.setEnabled(true);
@@ -274,6 +275,7 @@ class SupplierAccountServiceTest {
         GoodsReceipt receipt = new GoodsReceipt();
         GoodsReceiptItem first = receiptItem(101L, 2, "100.00");
         GoodsReceiptItem second = receiptItem(102L, 1, "100.00");
+        receipt.setId(70L);
         receipt.setPurchaseOrder(order);
         ReflectionTestUtils.setField(receipt, "createdAt", java.time.LocalDateTime.of(2026, 11, 20, 10, 0));
         receipt.getItems().addAll(List.of(first, second));
