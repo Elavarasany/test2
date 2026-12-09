@@ -34,6 +34,9 @@ public class SupplierAccountService {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private InventoryService inventoryService;
+
     private final SupplierRepository supplierRepository;
     private final SupplierBillRepository billRepository;
     private final SupplierPaymentRepository paymentRepository;
@@ -178,8 +181,8 @@ public class SupplierAccountService {
         billRepository.saveAndFlush(bill);
 
         if ("LANDED_COST".equals(billType)) {
-            if (order != null) allocateLandedCost(bill, receiptItems);
-            else allocateDirectLandedCost(bill, request.directGoodsReceiptId());
+            if (order != null) allocateLandedCost(bill, receiptItems, actor);
+            else allocateDirectLandedCost(bill, request.directGoodsReceiptId(), actor);
         }
         return toBillResponse(bill);
     }
@@ -461,7 +464,7 @@ public class SupplierAccountService {
                 .stream().map(this::toAllocationResponse).toList();
     }
 
-    private void allocateLandedCost(SupplierBill bill, List<GoodsReceiptItem> receiptItems) {
+    private void allocateLandedCost(SupplierBill bill, List<GoodsReceiptItem> receiptItems, Admin actor) {
         BigDecimal totalBaseValue = receiptItems.stream()
                 .map(item -> item.getUnitCost().multiply(BigDecimal.valueOf(item.getQuantity())).setScale(2, RoundingMode.HALF_UP))
                 .reduce(ZERO, BigDecimal::add);
@@ -483,14 +486,26 @@ public class SupplierAccountService {
             row.setGoodsReceiptItem(item);
             row.setBaseGoodsValue(base);
             row.setAllocatedAmount(allocation);
-            allocationRepository.save(row);
+            allocationRepository.saveAndFlush(row);
+            GoodsReceipt receipt = item.getGoodsReceipt();
+            Long locationId = receipt.getPurchaseOrder().getLocation().getId();
+            Long variantId = item.getPurchaseOrderItem().getVariant().getId();
+            inventoryService.applyLandedCostAllocation(
+                    locationId, variantId, allocation,
+                    "LANDED-COST:" + bill.getId() + ":" + row.getId(),
+                    actor.getId(), "Landed-cost bill " + bill.getInvoiceNumber(),
+                    "GOODS_RECEIPT", receipt.getId(), receipt.getCreatedAt()
+            );
         }
-        allocationRepository.flush();
     }
 
-    private void allocateDirectLandedCost(SupplierBill bill, Long receiptId) {
+    private void allocateDirectLandedCost(SupplierBill bill, Long receiptId, Admin actor) {
+        Map<String,Object> receipt = jdbcTemplate.queryForMap(
+                "SELECT location_id, created_at FROM direct_goods_receipts WHERE id=? FOR UPDATE", receiptId);
+        Long locationId = ((Number) receipt.get("location_id")).longValue();
+        LocalDateTime receiptCreatedAt = ((java.sql.Timestamp) receipt.get("created_at")).toLocalDateTime();
         List<Map<String,Object>> items = jdbcTemplate.queryForList("""
-                SELECT id, accepted_quantity, unit_cost
+                SELECT id, variant_id, accepted_quantity, unit_cost
                 FROM direct_goods_receipt_items
                 WHERE receipt_id = ? AND accepted_quantity > 0 AND unit_cost > 0
                 ORDER BY id
@@ -521,9 +536,15 @@ public class SupplierAccountService {
             row.setDirectGoodsReceiptItemId(itemId);
             row.setBaseGoodsValue(base);
             row.setAllocatedAmount(allocation);
-            allocationRepository.save(row);
+            allocationRepository.saveAndFlush(row);
+            Long variantId = ((Number) item.get("variant_id")).longValue();
+            inventoryService.applyLandedCostAllocation(
+                    locationId, variantId, allocation,
+                    "LANDED-COST:" + bill.getId() + ":" + row.getId(),
+                    actor.getId(), "Landed-cost bill " + bill.getInvoiceNumber(),
+                    "DIRECT_GOODS_RECEIPT", receiptId, receiptCreatedAt
+            );
         }
-        allocationRepository.flush();
     }
 
     private SupplierBillResponse toBillResponse(SupplierBill bill) {
