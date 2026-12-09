@@ -4,6 +4,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import java.math.BigDecimal;
 
 public class InventoryReceiptRequest {
 
@@ -18,6 +21,11 @@ public class InventoryReceiptRequest {
     @NotNull
     @Positive
     private Integer quantity;
+
+    @NotNull
+    @DecimalMin(value = "0.0001")
+    @Digits(integer = 10, fraction = 4)
+    private BigDecimal unitCost;
 
     @NotBlank
     @Size(max = 150)
@@ -35,6 +43,9 @@ public class InventoryReceiptRequest {
 
     public Integer getQuantity() { return quantity; }
     public void setQuantity(Integer quantity) { this.quantity = quantity; }
+
+    public BigDecimal getUnitCost() { return unitCost; }
+    public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
 
     public String getIdempotencyKey() { return idempotencyKey; }
     public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
