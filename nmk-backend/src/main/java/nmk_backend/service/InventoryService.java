@@ -603,6 +603,7 @@ public class InventoryService {
         return value == null ? BigDecimal.ZERO : new BigDecimal(String.valueOf(value));
     }
 
+    @Transactional
     public InventoryBalance initializeOpeningCost(
             Long locationId, Long variantId, BigDecimal unitCost,
             String idempotencyKey, Long actorAdminId, String reason
