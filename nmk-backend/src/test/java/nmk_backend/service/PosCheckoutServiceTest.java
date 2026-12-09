@@ -52,6 +52,7 @@ class PosCheckoutServiceTest {
         locationRepository = mock(InventoryLocationRepository.class);
         adminRepository = mock(AdminRepository.class);
         inventoryService = mock(InventoryService.class);
+        when(inventoryService.getAverageUnitCost(anyLong(), anyLong())).thenReturn(new BigDecimal("40.0000"));
         shiftService = mock(PosShiftService.class);
         objectMapper = new ObjectMapper();
         locationAccessService = mock(AdminLocationAccessService.class);
