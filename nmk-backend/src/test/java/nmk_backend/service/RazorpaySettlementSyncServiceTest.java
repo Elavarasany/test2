@@ -67,4 +67,27 @@ class RazorpaySettlementSyncServiceTest {
 
         verifyNoInteractions(gateway, persistenceService);
     }
+    @Test
+    void conflictingDuplicateProviderRowsAbortTheEntireSettlementImport() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        LocalDateTime now = LocalDateTime.now();
+        RazorpaySettlementReconEntry first = new RazorpaySettlementReconEntry(
+                "pay_123", "payment", 0L, 9700L, 10000L, "INR",
+                300L, 0L, false, true, now, now, "setl_123",
+                "utr_123", "", "order_123", "card", "", "{}");
+        RazorpaySettlementReconEntry conflicting = new RazorpaySettlementReconEntry(
+                "pay_123", "payment", 0L, 9700L, 10000L, "INR",
+                300L, 0L, false, true, now, now, "setl_123",
+                "utr_123", "", "order_123", "card", "", "{\\"amount\\":10000}");
+
+        when(gateway.fetchReconPage(today.getYear(), today.getMonthValue(), null, 1000, 0))
+                .thenReturn(List.of(first, conflicting));
+
+        assertThrows(IllegalStateException.class,
+                () -> service().sync(today.getYear(), today.getMonthValue(), null));
+
+        verifyNoInteractions(persistenceService);
+        verify(gateway, never()).fetchSettlement(anyString());
+    }
+
 }
