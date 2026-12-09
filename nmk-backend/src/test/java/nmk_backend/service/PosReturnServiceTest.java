@@ -208,15 +208,15 @@ class PosReturnServiceTest {
         assertEquals("180.00", response.refundTotal().toPlainString());
         assertEquals(2, response.items().size());
         assertEquals(2, response.items().stream().mapToInt(PosReturnResponse.ItemResponse::quantity).sum());
-        verify(inventoryService).restockCustomerReturnByAdmin(
+        verify(inventoryService).restockCustomerReturnByAdminWithCost(
                 eq(1L), eq(101L), eq(1),
                 eq("POS-RETURN-STOCK:void-key-1:11"),
-                eq(7L), contains("RET-TEST-0001"), eq(50L)
+                eq(7L), contains("RET-TEST-0001"), eq(50L), eq(new BigDecimal("35.0000"))
         );
-        verify(inventoryService).restockCustomerReturnByAdmin(
+        verify(inventoryService).restockCustomerReturnByAdminWithCost(
                 eq(1L), eq(102L), eq(1),
                 eq("POS-RETURN-STOCK:void-key-1:12"),
-                eq(7L), contains("RET-TEST-0001"), eq(50L)
+                eq(7L), contains("RET-TEST-0001"), eq(50L), eq(new BigDecimal("45.0000"))
         );
         verify(shiftService).recordCashRefund(
                 same(shift), eq(new BigDecimal("180.00")),
