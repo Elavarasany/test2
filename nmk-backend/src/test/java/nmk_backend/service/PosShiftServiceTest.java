@@ -152,6 +152,25 @@ class PosShiftServiceTest {
     }
 
     @Test
+    void cashRefundRetryReplaysAfterTheShiftHasClosed() {
+        PosCashMovement existing = movement("CASH_REFUND", "OUT", "25.00", shift);
+        existing.setIdempotencyKey("POS-RETURN-CASH:closed-retry:0");
+        existing.setReferenceId(78L);
+        shift.setStatus("CLOSED");
+        shift.setExpectedCash(new BigDecimal("75.00"));
+
+        when(shiftRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(shift));
+        when(movementRepository.findByIdempotencyKey("POS-RETURN-CASH:closed-retry:0"))
+                .thenReturn(Optional.of(existing));
+
+        assertDoesNotThrow(() -> service.recordCashRefund(
+                shift, new BigDecimal("25.00"), "POS-RETURN-CASH:closed-retry:0",
+                "cashier.one", 78L
+        ));
+        verify(movementRepository, never()).saveAndFlush(any(PosCashMovement.class));
+    }
+
+    @Test
     void concurrentCashMovementRetryReplaysAfterTheShiftHasClosed() {
         PosCashMovement existing = movement("CASH_OUT", "OUT", "25.00", shift);
         existing.setIdempotencyKey("CASH-OUT-RACE");
