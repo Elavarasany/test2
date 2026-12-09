@@ -200,4 +200,27 @@ class RazorpaySettlementPersistenceServiceTest {
         assertEquals(1, saved.getManualReviewEntries());
         assertTrue(saved.isTotalsBalanced());
     }
+    @Test
+    void settlementFeeMismatchCannotBeMarkedProviderReconciled() {
+        stubPersistence();
+        LocalDateTime now = LocalDateTime.now();
+        RazorpaySettlementProviderSummary summary = new RazorpaySettlementProviderSummary(
+                "setl_123", 97100L, "processed", 2800L, 0L,
+                "INR", "utr_123", now, "{}");
+        RazorpaySettlementReconEntry payment = new RazorpaySettlementReconEntry(
+                "pay_unmatched", "payment", 0L, 97100L, 100000L, "INR",
+                2900L, 0L, false, true, now, now, "setl_123",
+                "utr_123", "", "order_missing", "card", "", "{}");
+
+        service().persist(List.of(summary), List.of(payment), 1, 0);
+
+        ArgumentCaptor<RazorpaySettlement> captor = ArgumentCaptor.forClass(RazorpaySettlement.class);
+        verify(settlementRepository, atLeastOnce()).save(captor.capture());
+        RazorpaySettlement saved = captor.getAllValues().getLast();
+        assertFalse(saved.isTotalsBalanced(),
+                "Provider summary fees must reconcile to the sum of provider entry fees");
+        assertEquals("REVIEW_REQUIRED", saved.getReconciliationStatus());
+        assertEquals(2900L, saved.getFeesPaise());
+    }
+
 }
