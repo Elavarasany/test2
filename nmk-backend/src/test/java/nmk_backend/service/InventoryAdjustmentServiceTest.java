@@ -58,6 +58,8 @@ class InventoryAdjustmentServiceTest {
         balance.setOnHandQuantity(12);
         balance.setReservedQuantity(3);
         balance.setReorderLevel(0);
+        balance.setAverageUnitCost(new java.math.BigDecimal("8.0000"));
+        balance.setCostInitialized(true);
 
         when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
         when(variantRepository.findProductIdByVariantId(20L)).thenReturn(Optional.of(10L));
