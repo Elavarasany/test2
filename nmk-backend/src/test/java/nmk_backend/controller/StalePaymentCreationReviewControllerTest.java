@@ -80,7 +80,7 @@ class StalePaymentCreationReviewControllerTest {
         when(reviewService.getProviderStatus(42L))
                 .thenThrow(new StalePaymentCreationReviewService.ProviderStatusUnavailableException());
 
-        var controller = new StalePaymentCreationReviewController(reviewService, auditService);
+        var controller = new StalePaymentCreationReviewController(reviewService, orderService, authorizationService, auditService);
         ResponseEntity<?> response = controller.getProviderStatus(42L, request);
 
         assertEquals(502, response.getStatusCode().value());
