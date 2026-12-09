@@ -75,6 +75,8 @@ class InventoryServiceTest {
         balance.setOnHandQuantity(10);
         balance.setReservedQuantity(2);
         balance.setReorderLevel(1);
+        balance.setAverageUnitCost(new java.math.BigDecimal("8.0000"));
+        balance.setCostInitialized(true);
     }
 
     private void stubActiveProductAndVariant() {
