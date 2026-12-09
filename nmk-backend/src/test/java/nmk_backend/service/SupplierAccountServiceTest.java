@@ -32,6 +32,7 @@ class SupplierAccountServiceTest {
     private GoodsReceiptRepository goodsReceiptRepository;
     private AdminRepository adminRepository;
     private PosShiftService posShiftService;
+    private InventoryService inventoryService;
     private SupplierAccountService service;
     private Supplier supplier;
     private Admin admin;
@@ -48,11 +49,13 @@ class SupplierAccountServiceTest {
         goodsReceiptRepository = mock(GoodsReceiptRepository.class);
         adminRepository = mock(AdminRepository.class);
         posShiftService = mock(PosShiftService.class);
+        inventoryService = mock(InventoryService.class);
         service = new SupplierAccountService(
                 supplierRepository, billRepository, paymentRepository, creditNoteRepository, supplierReturnRepository,
                 allocationRepository, purchaseOrderRepository, goodsReceiptRepository, adminRepository, posShiftService,
                 new ObjectMapper().findAndRegisterModules()
         );
+        ReflectionTestUtils.setField(service, "inventoryService", inventoryService);
 
         supplier = new Supplier();
         ReflectionTestUtils.setField(supplier, "id", 7L);
@@ -271,7 +274,17 @@ class SupplierAccountServiceTest {
         GoodsReceipt receipt = new GoodsReceipt();
         GoodsReceiptItem first = receiptItem(101L, 2, "100.00");
         GoodsReceiptItem second = receiptItem(102L, 1, "100.00");
+        receipt.setPurchaseOrder(order);
+        ReflectionTestUtils.setField(receipt, "createdAt", java.time.LocalDateTime.of(2026, 11, 20, 10, 0));
         receipt.getItems().addAll(List.of(first, second));
+        first.setGoodsReceipt(receipt);
+        second.setGoodsReceipt(receipt);
+        ProductVariant firstVariant = new ProductVariant(); firstVariant.setId(501L);
+        ProductVariant secondVariant = new ProductVariant(); secondVariant.setId(502L);
+        PurchaseOrderItem firstOrderItem = new PurchaseOrderItem(); firstOrderItem.setOrder(order); firstOrderItem.setVariant(firstVariant);
+        PurchaseOrderItem secondOrderItem = new PurchaseOrderItem(); secondOrderItem.setOrder(order); secondOrderItem.setVariant(secondVariant);
+        first.setPurchaseOrderItem(firstOrderItem);
+        second.setPurchaseOrderItem(secondOrderItem);
 
         when(supplierRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(supplier));
         when(billRepository.findByIdempotencyKey("LC-31")).thenReturn(Optional.empty(), Optional.empty());
@@ -286,8 +299,13 @@ class SupplierAccountServiceTest {
             ReflectionTestUtils.setField(bill, "id", 41L);
             return bill;
         });
-        when(allocationRepository.save(any(SupplierBillLandedCostAllocation.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        java.util.concurrent.atomic.AtomicLong allocationIds = new java.util.concurrent.atomic.AtomicLong(600L);
+        when(allocationRepository.saveAndFlush(any(SupplierBillLandedCostAllocation.class)))
+                .thenAnswer(invocation -> {
+                    SupplierBillLandedCostAllocation row = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(row, "id", allocationIds.getAndIncrement());
+                    return row;
+                });
         when(allocationRepository.sumAllocatedAmountByBillId(41L)).thenReturn(new BigDecimal("30.00"));
         when(allocationRepository.findByBillIdOrderByIdAsc(41L)).thenAnswer(invocation ->
                 List.of(
@@ -309,7 +327,9 @@ class SupplierAccountServiceTest {
         assertEquals(2, result.landedCostAllocationCount());
         assertEquals(new BigDecimal("30.00"), result.landedCostAllocatedAmount());
         var captor = org.mockito.ArgumentCaptor.forClass(SupplierBillLandedCostAllocation.class);
-        verify(allocationRepository, times(2)).save(captor.capture());
+        verify(allocationRepository, times(2)).saveAndFlush(captor.capture());
+        verify(inventoryService, times(2)).applyLandedCostAllocation(anyLong(), anyLong(), any(), anyString(),
+                eq(admin.getId()), anyString(), eq("GOODS_RECEIPT"), anyLong(), any());
         assertEquals(new BigDecimal("20.00"), captor.getAllValues().get(0).getAllocatedAmount());
         assertEquals(new BigDecimal("10.00"), captor.getAllValues().get(1).getAllocatedAmount());
     }
