@@ -410,6 +410,17 @@ public class SupplierAccountService {
     }
 
     @Transactional(readOnly = true)
+    public Page<SupplierBillResponse> getAllBills(int page, int size, String username) {
+        requireActor(username);
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Valid page and size are required");
+        }
+        return billRepository.findAllByOrderByInvoiceDateDescCreatedAtDesc(
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"))
+        ).map(this::toBillResponse);
+    }
+
+    @Transactional(readOnly = true)
     public List<Map<String,Object>> getBillItems(Long billId, String username) {
         requireActor(username);
         if (!billRepository.existsById(billId)) {
