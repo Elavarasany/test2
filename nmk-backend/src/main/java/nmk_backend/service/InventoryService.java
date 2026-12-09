@@ -455,6 +455,16 @@ public class InventoryService {
             String idempotencyKey, Long actorAdminId, String reason,
             Long goodsReceiptId
     ) {
+        return receivePurchaseOrderStockByAdmin(locationId, variantId, quantity,
+                idempotencyKey, actorAdminId, reason, goodsReceiptId, null);
+    }
+
+    @Transactional
+    public InventoryBalance receivePurchaseOrderStockByAdmin(
+            Long locationId, Long variantId, int quantity,
+            String idempotencyKey, Long actorAdminId, String reason,
+            Long goodsReceiptId, BigDecimal unitCost
+    ) {
         validateQuantity(quantity);
         validateAdminActor(actorAdminId);
         if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
@@ -463,9 +473,10 @@ public class InventoryService {
         if (goodsReceiptId == null || goodsReceiptId <= 0) {
             throw new InvalidInventoryOperationException("A valid goods receipt reference is required");
         }
+        validateUnitCost(unitCost);
         return execute(locationId, variantId, quantity, idempotencyKey,
                 null, actorAdminId, reason.trim(), "RECEIPT", quantity, 0,
-                true, "GOODS_RECEIPT", goodsReceiptId);
+                true, "GOODS_RECEIPT", goodsReceiptId, unitCost);
     }
 
     @Transactional
