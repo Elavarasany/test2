@@ -567,16 +567,9 @@ public class PosShiftService {
         String key = normalizeKey(idempotencyKey);
         var previous = cashMovementRepository.findByIdempotencyKey(key);
         if (previous.isPresent()) {
-            PosCashMovement movement = previous.get();
-            if (!"SUPPLIER_PAYMENT".equals(movement.getMovementType())
-                    || !"OUT".equals(movement.getDirection())
-                    || !shiftId.equals(movement.getShift().getId())
-                    || !paymentId.equals(movement.getReferenceId())
-                    || !"SUPPLIER_PAYMENT".equals(movement.getReferenceType())
-                    || !username.equals(movement.getActorUsername())
-                    || movement.getAmount().compareTo(value) != 0) {
-                throw new IllegalArgumentException("Supplier payment cash movement key was reused with different details");
-            }
+            assertSupplierPaymentReplayMatches(
+                    previous.get(), shiftId, paymentId, value, username, role, locationId
+            );
             return;
         }
 
@@ -594,13 +587,9 @@ public class PosShiftService {
         }
         var raced = cashMovementRepository.findByIdempotencyKey(key);
         if (raced.isPresent()) {
-            PosCashMovement movement = raced.get();
-            if (!"SUPPLIER_PAYMENT".equals(movement.getMovementType())
-                    || !shiftId.equals(movement.getShift().getId())
-                    || !paymentId.equals(movement.getReferenceId())
-                    || movement.getAmount().compareTo(value) != 0) {
-                throw new IllegalArgumentException("Supplier payment cash movement key was reused with different details");
-            }
+            assertSupplierPaymentReplayMatches(
+                    raced.get(), shiftId, paymentId, value, username, role, locationId
+            );
             return;
         }
         if (value.compareTo(calculateExpectedCash(shiftId)) > 0) {
@@ -611,6 +600,28 @@ public class PosShiftService {
                 "SUPPLIER_PAYMENT", paymentId, key, username,
                 "Supplier payment #" + paymentId
         );
+    }
+
+    private void assertSupplierPaymentReplayMatches(
+            PosCashMovement movement, Long shiftId, Long paymentId, BigDecimal amount,
+            String username, String role, Long requestedLocationId
+    ) {
+        PosShift existingShift = movement.getShift();
+        Long existingLocationId = existingShift.getRegister().getLocation().getId();
+        // A replay is still an access to the original location's financial record.
+        // Revalidate current assignment even when the original request already succeeded.
+        assertLocationAccess(username, role, existingLocationId);
+        if (!Objects.equals(requestedLocationId, existingLocationId)
+                || !Objects.equals(shiftId, existingShift.getId())
+                || !Objects.equals(paymentId, movement.getReferenceId())
+                || !"SUPPLIER_PAYMENT".equals(movement.getMovementType())
+                || !"OUT".equals(movement.getDirection())
+                || !"SUPPLIER_PAYMENT".equals(movement.getReferenceType())
+                || movement.getActorUsername() == null
+                || !username.equalsIgnoreCase(movement.getActorUsername())
+                || movement.getAmount().compareTo(amount) != 0) {
+            throw new IllegalArgumentException("Supplier payment cash movement key was reused with different details");
+        }
     }
 
     private void saveCashMovement(
