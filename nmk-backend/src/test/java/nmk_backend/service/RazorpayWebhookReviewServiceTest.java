@@ -1,7 +1,9 @@
 package nmk_backend.service;
 
 import nmk_backend.entity.RazorpayWebhookEvent;
+import nmk_backend.entity.RazorpayWebhookReviewAction;
 import nmk_backend.repository.RazorpayWebhookEventRepository;
+import nmk_backend.repository.RazorpayWebhookReviewActionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -21,6 +23,9 @@ class RazorpayWebhookReviewServiceTest {
 
     @Mock
     private RazorpayWebhookEventRepository repository;
+
+    @Mock
+    private RazorpayWebhookReviewActionRepository actionRepository;
 
     @Test
     void reviewQueueExposesRefundIdentifiersButNotRawPayload() {
@@ -48,7 +53,7 @@ class RazorpayWebhookReviewServiceTest {
         )).thenReturn(new PageImpl<>(List.of(event)));
 
         var result = new RazorpayWebhookReviewService(
-                repository, new ObjectMapper()
+                repository, new ObjectMapper(), actionRepository
         ).getManualReviewQueue(0, 25);
 
         assertEquals(1, result.getTotalElements());
@@ -91,7 +96,7 @@ class RazorpayWebhookReviewServiceTest {
     @Test
     void invalidPaginationIsRejected() {
         var service = new RazorpayWebhookReviewService(
-                repository, new ObjectMapper()
+                repository, new ObjectMapper(), actionRepository
         );
 
         assertThrows(IllegalArgumentException.class,
@@ -100,4 +105,66 @@ class RazorpayWebhookReviewServiceTest {
                 () -> service.getManualReviewQueue(0, 101));
         verifyNoInteractions(repository);
     }
+    @Test
+    void managerRetrySchedulesOnlyManualReviewEventAndPersistsReason() {
+        RazorpayWebhookEvent event = new RazorpayWebhookEvent();
+        event.setEventId("evt_manual");
+        event.setStatus("MANUAL_REVIEW");
+        event.setAttemptCount(8);
+        event.setProcessingError("Provider amount mismatch");
+        event.setClaimToken(null);
+
+        when(repository.findByIdForUpdate(42L)).thenReturn(java.util.Optional.of(event));
+        when(actionRepository.saveAndFlush(any(RazorpayWebhookReviewAction.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = new RazorpayWebhookReviewService(
+                repository, new ObjectMapper(), actionRepository
+        ).retry(42L, "manager.one", "Verified provider status and corrected mapping");
+
+        assertEquals(42L, result.webhookEventId());
+        assertEquals("RETRY", result.status());
+        assertEquals("manager.one", result.reviewedBy());
+        assertEquals(0, event.getAttemptCount());
+        assertNotNull(event.getNextAttemptAt());
+        assertNull(event.getClaimToken());
+        assertNull(event.getProcessingStartedAt());
+
+        var actionCaptor = org.mockito.ArgumentCaptor.forClass(RazorpayWebhookReviewAction.class);
+        verify(actionRepository).saveAndFlush(actionCaptor.capture());
+        assertEquals(42L, actionCaptor.getValue().getWebhookEventId());
+        assertEquals("manager.one", actionCaptor.getValue().getActorUsername());
+        assertEquals("RETRY_REQUESTED", actionCaptor.getValue().getAction());
+        assertEquals("Verified provider status and corrected mapping", actionCaptor.getValue().getReason());
+        verify(repository).saveAndFlush(event);
+    }
+
+    @Test
+    void retryCannotBeUsedToResolveAnEventOutsideManualReview() {
+        RazorpayWebhookEvent event = new RazorpayWebhookEvent();
+        event.setStatus("PROCESSED");
+        when(repository.findByIdForUpdate(9L)).thenReturn(java.util.Optional.of(event));
+
+        var service = new RazorpayWebhookReviewService(
+                repository, new ObjectMapper(), actionRepository
+        );
+        assertThrows(IllegalStateException.class,
+                () -> service.retry(9L, "admin.one", "Investigated provider status"));
+        verifyNoInteractions(actionRepository);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void retryRequiresReviewerAndMeaningfulReason() {
+        var service = new RazorpayWebhookReviewService(
+                repository, new ObjectMapper(), actionRepository
+        );
+        assertThrows(IllegalArgumentException.class,
+                () -> service.retry(1L, " ", "Reason long enough"));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.retry(1L, "admin.one", "short"));
+        verifyNoInteractions(repository, actionRepository);
+    }
+
+
 }
