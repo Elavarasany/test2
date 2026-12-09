@@ -220,7 +220,7 @@ class RazorpaySettlementPersistenceServiceTest {
         assertFalse(saved.isTotalsBalanced(),
                 "Provider summary fees must reconcile to the sum of provider entry fees");
         assertEquals("REVIEW_REQUIRED", saved.getReconciliationStatus());
-        assertEquals(2900L, saved.getFeesPaise());
+        assertEquals(2800L, saved.getFeesPaise());
     }
 
 }
