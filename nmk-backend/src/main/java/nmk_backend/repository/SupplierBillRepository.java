@@ -19,6 +19,9 @@ public interface SupplierBillRepository extends JpaRepository<SupplierBill, Long
     @EntityGraph(attributePaths = {"supplier", "purchaseOrder", "purchaseOrder.supplier"})
     Page<SupplierBill> findBySupplierIdOrderByInvoiceDateDescCreatedAtDesc(Long supplierId, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"supplier", "purchaseOrder", "purchaseOrder.supplier"})
+    Page<SupplierBill> findAllByOrderByInvoiceDateDescCreatedAtDesc(Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from SupplierBill b where b.id = :id")
     Optional<SupplierBill> findByIdForUpdate(@Param("id") Long id);
