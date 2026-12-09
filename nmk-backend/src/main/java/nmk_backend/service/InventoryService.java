@@ -580,7 +580,12 @@ public class InventoryService {
                     share = adjustments.multiply(baseLine).divide(goodsSubtotal, 8, RoundingMode.HALF_UP);
                     allocated = allocated.add(share);
                 }
-                BigDecimal landedUnit = baseLine.add(share).divide(BigDecimal.valueOf(accepted), 4, RoundingMode.HALF_UP);
+                Long receiptItemId = ((Number) line.get("id")).longValue();
+                BigDecimal laterAllocation = jdbcTemplate.queryForObject(
+                        "SELECT COALESCE(SUM(allocated_amount),0) FROM supplier_bill_landed_cost_allocations WHERE direct_goods_receipt_item_id = ?",
+                        BigDecimal.class, receiptItemId);
+                BigDecimal landedUnit = baseLine.add(share).add(decimal(laterAllocation))
+                        .divide(BigDecimal.valueOf(accepted), 4, RoundingMode.HALF_UP);
                 if (((Number) line.get("variant_id")).longValue() == variantId) {
                     if (accepted != movementQuantity || landedUnit.signum() <= 0) {
                         throw new InvalidInventoryOperationException("Direct goods receipt quantity or landed cost is invalid");
