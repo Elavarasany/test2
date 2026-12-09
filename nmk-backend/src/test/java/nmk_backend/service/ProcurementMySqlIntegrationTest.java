@@ -28,6 +28,7 @@ class ProcurementMySqlIntegrationTest {
     @Autowired private InventoryBalanceRepository balances;
     @Autowired private SupplierRepository suppliers;
     @Autowired private DirectGoodsReceiptService directGoodsReceipts;
+    @Autowired private DirectSupplierReturnService directSupplierReturns;
     @Autowired private JdbcTemplate jdbcTemplate;
 
     @Test
@@ -372,7 +373,17 @@ class ProcurementMySqlIntegrationTest {
         jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS direct_supplier_returns (
                     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    direct_goods_receipt_id BIGINT NULL
+                    return_number VARCHAR(40) NOT NULL,
+                    direct_goods_receipt_id BIGINT NOT NULL,
+                    supplier_id BIGINT NOT NULL,
+                    location_id BIGINT NOT NULL,
+                    reason VARCHAR(500) NOT NULL,
+                    idempotency_key VARCHAR(100) NOT NULL,
+                    request_fingerprint CHAR(64) NULL,
+                    created_by_username VARCHAR(100) NOT NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'CONFIRMED',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE KEY uk_test_direct_supplier_return_key (idempotency_key)
                 ) ENGINE=InnoDB
                 """);
         jdbcTemplate.execute("""
@@ -380,7 +391,8 @@ class ProcurementMySqlIntegrationTest {
                     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
                     return_id BIGINT NOT NULL,
                     variant_id BIGINT NOT NULL,
-                    quantity INT NOT NULL
+                    quantity INT NOT NULL,
+                    unit_cost DECIMAL(12,2) NOT NULL DEFAULT 0.00
                 ) ENGINE=InnoDB
                 """);
         jdbcTemplate.execute("""
@@ -455,6 +467,48 @@ class ProcurementMySqlIntegrationTest {
         Map<String, Object> confirmedLine = (Map<String, Object>) ((List<?>) confirmed.get("items")).get(0);
         assertEquals(new BigDecimal("599.00"), confirmedLine.get("sellingPrice"));
         assertEquals(new BigDecimal("100.00"), confirmedLine.get("unitCost"));
+
+         // Idempotency keys belong to the staff member who created the operation.
+         assertEquals(receiptId, ((Number) directGoodsReceipts.create(request, username).get("id")).longValue());
+         String otherUsername = "mysql-direct-grn-other-" + suffix;
+         Admin otherAdmin = new Admin();
+         otherAdmin.setUsername(otherUsername);
+         otherAdmin.setPassword("test-only-password");
+         otherAdmin.setRole("ADMIN");
+         otherAdmin.setEnabled(true);
+         admins.saveAndFlush(otherAdmin);
+         assertThrows(IllegalArgumentException.class,
+                 () -> directGoodsReceipts.create(request, otherUsername),
+                 "Another administrator must not replay the original direct-GRN idempotency key");
+
+         Map<String, Object> returnRequest = Map.of(
+                 "directGoodsReceiptId", receiptId,
+                 "reason", "Return two accepted units to supplier",
+                 "idempotencyKey", "DRET-TEST-" + suffix,
+                 "items", List.of(Map.of("variantId", variant.getId(), "quantity", 2))
+         );
+         Map<String, Object> firstReturn = directSupplierReturns.create(returnRequest, username);
+         long returnId = ((Number) firstReturn.get("id")).longValue();
+         Map<String, Object> replayedReturn = directSupplierReturns.create(returnRequest, username);
+         assertEquals(returnId, ((Number) replayedReturn.get("id")).longValue());
+         assertEquals(5, balances.findByLocationIdAndVariantId(location.getId(), variant.getId())
+                 .orElseThrow().getOnHandQuantity(),
+                 "A retried supplier return must not deduct stock twice");
+         assertThrows(IllegalArgumentException.class,
+                 () -> directSupplierReturns.create(returnRequest, otherUsername),
+                 "Another administrator must not replay the original supplier-return idempotency key");
+
+         Map<String, Object> excessiveReturn = Map.of(
+                 "directGoodsReceiptId", receiptId,
+                 "reason", "Attempt to return more than the remaining accepted quantity",
+                 "idempotencyKey", "DRET-EXCESS-" + suffix,
+                 "items", List.of(Map.of("variantId", variant.getId(), "quantity", 6))
+         );
+         assertThrows(IllegalArgumentException.class,
+                 () -> directSupplierReturns.create(excessiveReturn, username));
+         assertEquals(5, balances.findByLocationIdAndVariantId(location.getId(), variant.getId())
+                 .orElseThrow().getOnHandQuantity(),
+                 "An over-return must not change stock");
     }
 
 }
