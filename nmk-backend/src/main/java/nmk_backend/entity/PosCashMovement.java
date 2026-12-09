@@ -76,4 +76,5 @@ public class PosCashMovement {
     public String getReason() { return reason; }
     public void setReason(String value) { this.reason = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime value) { this.createdAt = value; }
 }
