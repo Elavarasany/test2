@@ -377,9 +377,7 @@ public class PosCheckoutService {
             ).setScale(2);
             subtotal = subtotal.add(lineTotal);
 
-            BigDecimal unitCostSnapshot = inventoryService.getAverageUnitCost(sale.getLocationId(), variant.getId());
             PosSaleItem saleItem = new PosSaleItem();
-            saleItem.setUnitCostSnapshot(unitCostSnapshot);
             saleItem.setSale(sale);
             saleItem.setProductId(product.getId());
             saleItem.setVariantId(variant.getId());
@@ -436,6 +434,14 @@ public class PosCheckoutService {
         sale.setBalanceDue(balanceDue);
         sale.setWalletAmountEarned(walletEarned);
         sale.setWalletAmountRedeemed(walletRedeem);
+
+        // Capture the verified location-specific weighted-average cost only after
+        // all request/payment validation has succeeded.
+        for (PosSaleItem saleItem : sale.getItems()) {
+            saleItem.setUnitCostSnapshot(
+                    inventoryService.getAverageUnitCost(sale.getLocationId(), saleItem.getVariantId())
+            );
+        }
 
         // Allocate the statutory series number in the same transaction as the sale.
         // Unit tests and legacy standalone constructions may omit the optional allocator.
