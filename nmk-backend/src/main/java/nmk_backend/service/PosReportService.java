@@ -239,8 +239,8 @@ public class PosReportService {
                 SELECT COUNT(*) AS onlineSaleLineCount,
                        COALESCE(SUM(quantity*unit_cost_snapshot),0) AS onlineCostOfGoodsSold,
                        COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedOnlineSaleLines
-                FROM order_items i JOIN orders o ON o.id=i.order_id
-                WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.created_at>=? AND o.created_at<?
+                FROM order_items i JOIN customer_orders o ON o.id=i.order_id
+                WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
                 """, locationId, start, end);
 
         Map<String, Object> returns = jdbcTemplate.queryForMap("""
@@ -254,7 +254,7 @@ public class PosReportService {
 
         BigDecimal onlineRefunds = Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(r.amount_paise),0) / 100.0
-                FROM order_refunds r JOIN orders o ON o.id=r.order_id
+                FROM order_refunds r JOIN customer_orders o ON o.id=r.order_id
                 WHERE o.inventory_location_id=? AND r.status='PROCESSED'
                   AND r.created_at>=? AND r.created_at<?
                 """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
@@ -269,8 +269,8 @@ public class PosReportService {
                 WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?
                 """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
         BigDecimal onlineNetSales = Optional.ofNullable(jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(total_amount),0) FROM orders
-                WHERE inventory_location_id=? AND payment_status='PAID' AND created_at>=? AND created_at<?
+                SELECT COALESCE(SUM(total_amount),0) FROM customer_orders
+                WHERE inventory_location_id=? AND payment_status='PAID' AND order_date>=? AND order_date<?
                 """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
         BigDecimal netSales = posNetSales.add(onlineNetSales);
         BigDecimal refunds = new BigDecimal(String.valueOf(returns.get("refunds"))).add(onlineRefunds);
