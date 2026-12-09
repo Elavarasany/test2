@@ -436,6 +436,9 @@ jobs:
           CREATE TABLE pos_return_items (
             id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
           ) ENGINE=InnoDB;
+          CREATE TABLE order_items (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
+          ) ENGINE=InnoDB;
           SQL
 
           mysql -h 127.0.0.1 -uroot -proot nmk_cost_migration_ci < "nmk-backend/src/main/resources/db/manual/046-add-weighted-average-inventory-costing.sql"
