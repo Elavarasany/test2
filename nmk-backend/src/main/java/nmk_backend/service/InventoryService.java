@@ -1040,23 +1040,27 @@ public class InventoryService {
         BigDecimal valuationUnitCost = null;
         if (quantityDelta > 0 && ("RECEIPT".equals(movementType)
                 || "CUSTOMER_RETURN_RESTOCK".equals(movementType))) {
-            validateUnitCost(movementUnitCost);
+            BigDecimal effectiveUnitCost = movementUnitCost;
+            if (effectiveUnitCost == null && balance.getCostInitialized()) {
+                effectiveUnitCost = balance.getAverageUnitCost();
+            }
+            validateUnitCost(effectiveUnitCost);
             if (!balance.getCostInitialized()) {
                 if (currentOnHand > 0) {
                     throw new InvalidInventoryOperationException(
                             "Opening inventory cost must be initialized before receiving more stock for this variant"
                     );
                 }
-                balance.setAverageUnitCost(movementUnitCost.setScale(4, RoundingMode.HALF_UP));
+                balance.setAverageUnitCost(effectiveUnitCost.setScale(4, RoundingMode.HALF_UP));
                 balance.setCostInitialized(true);
             } else {
                 BigDecimal oldValue = balance.getAverageUnitCost().multiply(BigDecimal.valueOf(currentOnHand));
-                BigDecimal receivedValue = movementUnitCost.multiply(BigDecimal.valueOf(quantityDelta));
+                BigDecimal receivedValue = effectiveUnitCost.multiply(BigDecimal.valueOf(quantityDelta));
                 BigDecimal newAverage = oldValue.add(receivedValue)
                         .divide(BigDecimal.valueOf(newOnHand), 4, RoundingMode.HALF_UP);
                 balance.setAverageUnitCost(newAverage);
             }
-            valuationUnitCost = movementUnitCost.setScale(4, RoundingMode.HALF_UP);
+            valuationUnitCost = effectiveUnitCost.setScale(4, RoundingMode.HALF_UP);
         } else if (quantityDelta < 0 && ("SALE".equals(movementType) || "ADJUSTMENT".equals(movementType)
                 || "SUPPLIER_RETURN".equals(movementType) || "COUNT_VARIANCE".equals(movementType))) {
             if (!balance.getCostInitialized() || balance.getAverageUnitCost() == null) {
