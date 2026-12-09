@@ -240,6 +240,52 @@ public class InventoryController {
         }
     }
 
+    @PostMapping("/reconstruct-cost")
+    public ResponseEntity<?> reconstructHistoricalCost(
+            @RequestParam Long locationId,
+            @RequestParam Long variantId,
+            @RequestParam String idempotencyKey,
+            @RequestParam String reason,
+            @RequestHeader(value = "X-Admin-Action-Authorization", required = false) String authorizationToken,
+            Authentication authentication
+    ) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Admin authentication is required"));
+        }
+        ResponseEntity<?> denied = locationAccessFailure(authentication, locationId);
+        if (denied != null) return denied;
+        try {
+            authorizationService.consumeAuthorization(authentication.getName(), authorizationToken, "INVENTORY_ADJUSTMENT");
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", exception.getMessage()));
+        }
+        Admin admin = adminRepository.findByUsername(authentication.getName()).orElse(null);
+        if (admin == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Authenticated admin account was not found"));
+        }
+        try {
+            var balance = inventoryService.reconstructHistoricalCostFromLedger(
+                    locationId, variantId, idempotencyKey, admin.getId(), reason
+            );
+            java.math.BigDecimal inventoryValue = balance.getAverageUnitCost()
+                    .multiply(java.math.BigDecimal.valueOf(balance.getOnHandQuantity()))
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+            return ResponseEntity.ok(Map.of(
+                    "balance", InventoryBalanceResponse.from(balance),
+                    "averageUnitCost", balance.getAverageUnitCost(),
+                    "inventoryValue", inventoryValue,
+                    "costInitialized", balance.getCostInitialized(),
+                    "method", "VERIFIED_MOVEMENT_LEDGER"
+            ));
+        } catch (DataIntegrityViolationException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "message", "Cost reconstruction conflicts with an existing operation"
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of("message", exception.getMessage()));
+        }
+    }
+
     @PostMapping("/opening-cost")
     public ResponseEntity<?> initializeOpeningCost(
             @Valid @RequestBody InventoryOpeningCostRequest request,
