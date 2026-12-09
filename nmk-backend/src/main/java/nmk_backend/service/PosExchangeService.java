@@ -99,6 +99,7 @@ public class PosExchangeService {
    BigDecimal already=Optional.ofNullable(returnItems.sumRefundedAmountBySaleItemId(sold.getId())).orElse(ZERO);
    BigDecimal value=PosReturnPricing.refundForQuantity(net,sold.getQuantity(),remaining,line.quantity(),already);
    PosReturnItem ri=new PosReturnItem(); ri.setReturnRecord(ret); ri.setSaleItem(sold); ri.setQuantity(line.quantity());
+   ri.setUnitCostSnapshot(sold.getUnitCostSnapshot());
    ri.setRefundAmount(value); ri.setUnitRefundAmount(value.divide(BigDecimal.valueOf(line.quantity()),2,RoundingMode.HALF_UP));
    ri.setRestockDisposition(disposition); ri.setDispositionReason(why); ret.getItems().add(ri); returned=returned.add(value);
   }
@@ -121,7 +122,8 @@ public class PosExchangeService {
    BigDecimal price=money(variant.getSellingPriceOverride()!=null?variant.getSellingPriceOverride():product.getPrice(),"Replacement unit price");
    if(price.signum()<=0) throw new IllegalArgumentException("Replacement product has no valid selling price");
    BigDecimal total=price.multiply(BigDecimal.valueOf(line.getQuantity())).setScale(2,RoundingMode.UNNECESSARY); subtotal=subtotal.add(total);
-   PosSaleItem item=new PosSaleItem(); item.setSale(replacement); item.setProductId(product.getId()); item.setVariantId(variant.getId());
+   BigDecimal costSnapshot=inventory.getAverageUnitCost(location.getId(),variant.getId());
+   PosSaleItem item=new PosSaleItem(); item.setSale(replacement); item.setUnitCostSnapshot(costSnapshot); item.setProductId(product.getId()); item.setVariantId(variant.getId());
    item.setSku(variant.getSku()); item.setProductName(product.getName()); item.setVariantName(variant.getVariantName());
    try { item.setVariantAttributesJson(mapper.writeValueAsString(variant.getAttributes())); }
    catch(JsonProcessingException ex) { throw new IllegalStateException("Unable to snapshot replacement variant",ex); }
@@ -140,9 +142,11 @@ public class PosExchangeService {
   replacement.setSubtotal(subtotal.setScale(2,RoundingMode.HALF_UP)); replacement.setGrandTotal(replacementValue);
   sales.saveAndFlush(replacement);
 
-  for(PosReturnItem item:ret.getItems()) if("RESTOCK".equals(item.getRestockDisposition()))
-   inventory.restockCustomerReturnByAdmin(location.getId(),item.getSaleItem().getVariantId(),item.getQuantity(),
-    "POS-EXCHANGE-RETURN-STOCK:"+key+":"+item.getSaleItem().getId(),actor.getId(),"Exchange return "+ret.getReturnNumber(),ret.getId());
+  for(PosReturnItem item:ret.getItems()) if("RESTOCK".equals(item.getRestockDisposition())) {
+   if(item.getUnitCostSnapshot()==null) throw new IllegalArgumentException("Original sale cost is unavailable; this exchange return cannot be restocked until reconciled.");
+   inventory.restockCustomerReturnByAdminWithCost(location.getId(),item.getSaleItem().getVariantId(),item.getQuantity(),
+    "POS-EXCHANGE-RETURN-STOCK:"+key+":"+item.getSaleItem().getId(),actor.getId(),"Exchange return "+ret.getReturnNumber(),ret.getId(),item.getUnitCostSnapshot());
+  }
   for(PosSaleItem item:replacement.getItems())
    inventory.sellStockByAdmin(location.getId(),item.getVariantId(),item.getQuantity(),"POS-EXCHANGE-SALE-STOCK:"+key+":"+item.getVariantId(),
     actor.getId(),"Exchange replacement "+replacement.getInvoiceNumber(),"POS_SALE",replacement.getId());
