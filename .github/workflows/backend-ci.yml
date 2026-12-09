@@ -375,11 +375,12 @@ jobs:
           table_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='nmk_migration_ci' AND table_name='razorpay_webhook_review_actions'")
           reviewer_column_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='nmk_migration_ci' AND table_name='razorpay_webhook_review_actions' AND column_name IN ('webhook_event_id','actor_username','action','reason','created_at')")
           review_fk_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema='nmk_migration_ci' AND table_name='razorpay_webhook_review_actions' AND constraint_name='fk_webhook_review_action_event' AND constraint_type='FOREIGN KEY'")
-          review_index_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='nmk_migration_ci' AND table_name='razorpay_webhook_review_actions' AND index_name='idx_webhook_review_event_created'")
+          review_index_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema='nmk_migration_ci' AND table_name='razorpay_webhook_review_actions' AND index_name='idx_webhook_review_event_created'")
 
           test "$table_count" = "1"
           test "$reviewer_column_count" = "5"
           test "$review_fk_count" = "1"
+          echo "webhook review migration checks: table=$table_count columns=$reviewer_column_count fk=$review_fk_count index=$review_index_count"
           test "$review_index_count" = "1"
 
           mysql -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "INSERT INTO razorpay_webhook_events(id) VALUES (1)"
