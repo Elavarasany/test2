@@ -23,6 +23,13 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
     private static final Pattern SAFE_REQUEST_ID = Pattern.compile("[A-Za-z0-9._:-]{1,100}");
     private static final Pattern PRESCRIPTION_ACCESS_PATH = Pattern.compile(
             "^/api/admin/(?:orders|pos/sales)/[0-9]+/items/[0-9]+/prescription$");
+    private static final Pattern SHIFT_READ_PATH = Pattern.compile(
+            "^/api/admin/pos/shifts(?:/[0-9]+/(?:cash-movements)?|/history|/current)?$");
+    private static final Pattern SALES_READ_PATH = Pattern.compile(
+            "^/api/admin/pos/sales(?:/[0-9]+)?$");
+    private static final String[] SAFE_CONTEXT_PARAMETERS = {
+            "locationId", "registerId", "shiftId", "saleId", "billId", "supplierId"
+    };
     private final AdminAuditEventService auditService;
 
     public AdminMutationAuditInterceptor(AdminAuditEventService auditService) {
@@ -47,7 +54,7 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
                     .collect(Collectors.joining(",")));
         }
         event.setHttpMethod(method);
-        event.setRequestPath(limit(path, 500));
+        event.setRequestPath(limit(withSafeBusinessContext(path, request), 500));
         event.setResponseStatus(response.getStatus());
         event.setOutcome(exception == null && response.getStatus() < 400 ? "SUCCESS" : "FAILURE");
         event.setRemoteAddress(limit(request.getRemoteAddr(), 64));
@@ -68,12 +75,25 @@ public class AdminMutationAuditInterceptor implements HandlerInterceptor {
     private static boolean isAuditedRequest(String method, String path) {
         return isMutation(method)
                 || ("GET".equals(method) && (isPrescriptionAccessPath(path)
+                || SHIFT_READ_PATH.matcher(path).matches()
+                || SALES_READ_PATH.matcher(path).matches()
                 || "/api/admin/pos/customers/history".equals(path)
                 || "/api/admin/pos/customers/online-history".equals(path)));
     }
 
     public static boolean isPrescriptionAccessPath(String path) {
         return path != null && PRESCRIPTION_ACCESS_PATH.matcher(path).matches();
+    }
+
+    private static String withSafeBusinessContext(String path, HttpServletRequest request) {
+        StringBuilder context = new StringBuilder();
+        for (String parameter : SAFE_CONTEXT_PARAMETERS) {
+            String value = request.getParameter(parameter);
+            if (value == null || !value.matches("[1-9][0-9]{0,17}")) continue;
+            if (context.length() > 0) context.append('&');
+            context.append(parameter).append('=').append(value);
+        }
+        return context.length() == 0 ? path : path + " [" + context + "]";
     }
 
     private static boolean isMutation(String method) {
