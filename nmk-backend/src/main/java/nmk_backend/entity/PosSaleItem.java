@@ -51,6 +51,9 @@ public class PosSaleItem {
     @Column(name = "line_total", nullable = false, precision = 12, scale = 2)
     private BigDecimal lineTotal;
 
+    @Column(name = "unit_cost_snapshot", precision = 14, scale = 4)
+    private BigDecimal unitCostSnapshot;
+
     @Column(name = "prescription_type", length = 50)
     private String prescriptionType;
 
@@ -138,6 +141,9 @@ public class PosSaleItem {
     public void setUnitPrice(BigDecimal unitPrice) {
         this.unitPrice = unitPrice;
     }
+
+    public BigDecimal getUnitCostSnapshot() { return unitCostSnapshot; }
+    public void setUnitCostSnapshot(BigDecimal value) { unitCostSnapshot = value; }
 
     public BigDecimal getLineTotal() {
         return lineTotal;
