@@ -71,6 +71,7 @@ class PosReturnServiceTest {
         line.setQuantity(1);
         line.setUnitPrice(new BigDecimal("100.00"));
         line.setLineTotal(new BigDecimal("100.00"));
+        line.setUnitCostSnapshot(new BigDecimal("35.0000"));
         sale.getItems().add(line);
 
         PosSaleItem second = new PosSaleItem();
@@ -80,6 +81,7 @@ class PosReturnServiceTest {
         second.setQuantity(1);
         second.setUnitPrice(new BigDecimal("100.00"));
         second.setLineTotal(new BigDecimal("100.00"));
+        second.setUnitCostSnapshot(new BigDecimal("45.0000"));
         sale.getItems().add(second);
 
         InventoryLocation location = new InventoryLocation();
@@ -134,10 +136,10 @@ class PosReturnServiceTest {
         assertEquals(1, response.items().size());
         assertEquals("RESTOCK", response.items().get(0).restockDisposition());
 
-        verify(inventoryService).restockCustomerReturnByAdmin(
+        verify(inventoryService).restockCustomerReturnByAdminWithCost(
                 eq(1L), eq(101L), eq(1),
                 eq("POS-RETURN-STOCK:return-key-1:11"),
-                eq(7L), contains("RET-TEST-0001"), eq(50L)
+                eq(7L), contains("RET-TEST-0001"), eq(50L), eq(new BigDecimal("35.0000"))
         );
         verify(shiftService).recordCashRefund(
                 same(shift), eq(new BigDecimal("90.00")),
