@@ -6,6 +6,8 @@ import nmk_backend.exception.*;
 import nmk_backend.repository.*;
 
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
@@ -25,6 +27,9 @@ public class InventoryService {
     private final ProductVariantRepository variantRepository;
     private final InventoryBalanceRepository balanceRepository;
     private final StockMovementRepository movementRepository;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
 
     public InventoryService(
             InventoryLocationRepository locationRepository,
@@ -386,15 +391,23 @@ public class InventoryService {
             int delta = movement.getQuantityDelta();
             String type = movement.getMovementType();
             if (delta > 0) {
-                if (!"RECEIPT".equals(type) || stockOutflowStarted
-                        || movement.getUnitCost() == null || movement.getUnitCost().signum() <= 0) {
+                if (!"RECEIPT".equals(type) || stockOutflowStarted) {
                     throw new InvalidInventoryOperationException(
-                            "Ledger contains an unverified receipt, positive adjustment, return, or receipt after stock was issued; use admin opening-cost reconciliation"
+                            "Ledger contains a positive adjustment, return, or receipt after stock was issued; use admin opening-cost reconciliation"
+                    );
+                }
+                BigDecimal verifiedReceiptCost = movement.getUnitCost();
+                if (verifiedReceiptCost == null || verifiedReceiptCost.signum() <= 0) {
+                    verifiedReceiptCost = resolveVerifiedLegacyReceiptCost(movement, delta);
+                }
+                if (verifiedReceiptCost == null || verifiedReceiptCost.signum() <= 0) {
+                    throw new InvalidInventoryOperationException(
+                            "Receipt cost cannot be proven from its source document and landed-cost allocation; use admin opening-cost reconciliation"
                     );
                 }
                 totalReceiptQuantity = Math.addExact(totalReceiptQuantity, delta);
                 totalReceiptValue = totalReceiptValue.add(
-                        movement.getUnitCost().multiply(BigDecimal.valueOf(delta))
+                        verifiedReceiptCost.multiply(BigDecimal.valueOf(delta))
                 );
             } else if (delta < 0) {
                 stockOutflowStarted = true;
@@ -447,6 +460,114 @@ public class InventoryService {
     }
 
     @Transactional
+
+    /**
+     * Recover a missing movement unit cost only from its immutable source receipt.
+     * Inconsistent quantities, cancelled receipts, and unreconciled bill adjustments
+     * are rejected rather than silently guessed.
+     */
+    private BigDecimal resolveVerifiedLegacyReceiptCost(StockMovement movement, int movementQuantity) {
+        if (jdbcTemplate == null || movement.getReferenceId() == null) {
+            throw new InvalidInventoryOperationException("Legacy receipt source cannot be inspected; use admin opening-cost reconciliation");
+        }
+        Long variantId = movement.getVariant().getId();
+        Long locationId = movement.getLocation().getId();
+        if ("GOODS_RECEIPT".equals(movement.getReferenceType())) {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                    SELECT gri.id AS item_id, gri.quantity, gri.unit_cost,
+                           po.id AS purchase_order_id, po.location_id
+                    FROM goods_receipt_items gri
+                    JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                    JOIN purchase_orders po ON po.id = gr.purchase_order_id
+                    JOIN purchase_order_items poi ON poi.id = gri.purchase_order_item_id
+                    WHERE gr.id = ? AND poi.variant_id = ?
+                    """, movement.getReferenceId(), variantId);
+            if (rows.size() != 1) throw new InvalidInventoryOperationException("Purchase receipt does not identify exactly one matching variant line");
+            Map<String, Object> row = rows.get(0);
+            int quantity = ((Number) row.get("quantity")).intValue();
+            if (quantity != movementQuantity || ((Number) row.get("location_id")).longValue() != locationId) {
+                throw new InvalidInventoryOperationException("Purchase receipt quantity or location does not match the stock ledger");
+            }
+            BigDecimal baseCost = decimal(row.get("unit_cost"));
+            if (baseCost.signum() <= 0) throw new InvalidInventoryOperationException("Purchase receipt has no verified positive unit cost");
+            long purchaseOrderId = ((Number) row.get("purchase_order_id")).longValue();
+            List<Map<String, Object>> bills = jdbcTemplate.queryForList("""
+                    SELECT b.id, b.cgst, b.sgst, b.igst, b.discount, b.charges,
+                           COALESCE(SUM(a.allocated_amount), 0) AS allocated_amount
+                    FROM supplier_bills b
+                    LEFT JOIN supplier_bill_landed_cost_allocations a ON a.supplier_bill_id = b.id
+                    WHERE b.purchase_order_id = ? AND b.status = 'POSTED'
+                    GROUP BY b.id, b.cgst, b.sgst, b.igst, b.discount, b.charges
+                    """, purchaseOrderId);
+            for (Map<String, Object> bill : bills) {
+                BigDecimal adjustment = decimal(bill.get("cgst")).add(decimal(bill.get("sgst")))
+                        .add(decimal(bill.get("igst")).add(decimal(bill.get("charges")))
+                        .subtract(decimal(bill.get("discount")));
+                if (adjustment.compareTo(decimal(bill.get("allocated_amount"))) != 0) {
+                    throw new InvalidInventoryOperationException("A supplier bill has unallocated or unreconciled landed costs; use admin opening-cost reconciliation");
+                }
+            }
+            Long itemId = ((Number) row.get("item_id")).longValue();
+            BigDecimal allocation = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(allocated_amount),0) FROM supplier_bill_landed_cost_allocations WHERE goods_receipt_item_id = ?",
+                    BigDecimal.class, itemId);
+            return baseCost.add(decimal(allocation).divide(BigDecimal.valueOf(quantity), 4, RoundingMode.HALF_UP))
+                    .setScale(4, RoundingMode.HALF_UP);
+        }
+        if ("DIRECT_GOODS_RECEIPT".equals(movement.getReferenceType())) {
+            List<Map<String, Object>> headers = jdbcTemplate.queryForList("""
+                    SELECT location_id, status, cgst, sgst, igst, discount, charges
+                    FROM direct_goods_receipts WHERE id = ?
+                    """, movement.getReferenceId());
+            if (headers.size() != 1 || !"CONFIRMED".equals(String.valueOf(headers.get(0).get("status")))
+                    || ((Number) headers.get(0).get("location_id")).longValue() != locationId) {
+                throw new InvalidInventoryOperationException("Direct goods receipt is missing, unconfirmed, or belongs to another location");
+            }
+            List<Map<String, Object>> lines = jdbcTemplate.queryForList(
+                    "SELECT id, variant_id, accepted_quantity, unit_cost FROM direct_goods_receipt_items WHERE receipt_id = ? ORDER BY id",
+                    movement.getReferenceId());
+            BigDecimal goodsSubtotal = BigDecimal.ZERO;
+            for (Map<String, Object> line : lines) {
+                int accepted = ((Number) line.get("accepted_quantity")).intValue();
+                if (accepted > 0) goodsSubtotal = goodsSubtotal.add(decimal(line.get("unit_cost")).multiply(BigDecimal.valueOf(accepted)));
+            }
+            if (goodsSubtotal.signum() <= 0) throw new InvalidInventoryOperationException("Direct goods receipt has no accepted goods value");
+            Map<String, Object> header = headers.get(0);
+            BigDecimal adjustments = decimal(header.get("cgst")).add(decimal(header.get("sgst")))
+                    .add(decimal(header.get("igst")).add(decimal(header.get("charges")))
+                    .subtract(decimal(header.get("discount")));
+            List<Map<String, Object>> acceptedLines = lines.stream()
+                    .filter(line -> ((Number) line.get("accepted_quantity")).intValue() > 0).toList();
+            BigDecimal allocated = BigDecimal.ZERO;
+            BigDecimal matchingCost = null;
+            for (int index = 0; index < acceptedLines.size(); index++) {
+                Map<String, Object> line = acceptedLines.get(index);
+                int accepted = ((Number) line.get("accepted_quantity")).intValue();
+                BigDecimal baseLine = decimal(line.get("unit_cost")).multiply(BigDecimal.valueOf(accepted));
+                BigDecimal share;
+                if (index == acceptedLines.size() - 1) share = adjustments.subtract(allocated);
+                else {
+                    share = adjustments.multiply(baseLine).divide(goodsSubtotal, 8, RoundingMode.HALF_UP);
+                    allocated = allocated.add(share);
+                }
+                BigDecimal landedUnit = baseLine.add(share).divide(BigDecimal.valueOf(accepted), 4, RoundingMode.HALF_UP);
+                if (((Number) line.get("variant_id")).longValue() == variantId) {
+                    if (accepted != movementQuantity || landedUnit.signum() <= 0) {
+                        throw new InvalidInventoryOperationException("Direct goods receipt quantity or landed cost is invalid");
+                    }
+                    matchingCost = landedUnit;
+                }
+            }
+            if (matchingCost == null) throw new InvalidInventoryOperationException("Direct goods receipt has no matching accepted variant line");
+            return matchingCost;
+        }
+        throw new InvalidInventoryOperationException("Legacy receipt movement has no supported source document; use admin opening-cost reconciliation");
+    }
+
+    private BigDecimal decimal(Object value) {
+        return value == null ? BigDecimal.ZERO : new BigDecimal(String.valueOf(value));
+    }
+
     public InventoryBalance initializeOpeningCost(
             Long locationId, Long variantId, BigDecimal unitCost,
             String idempotencyKey, Long actorAdminId, String reason
