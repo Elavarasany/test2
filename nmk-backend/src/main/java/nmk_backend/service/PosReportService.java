@@ -235,6 +235,14 @@ public class PosReportService {
                 WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
                 """, locationId, start, end);
 
+        Map<String, Object> onlineSales = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS onlineSaleLineCount,
+                       COALESCE(SUM(quantity*unit_cost_snapshot),0) AS onlineCostOfGoodsSold,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedOnlineSaleLines
+                FROM order_items i JOIN orders o ON o.id=i.order_id
+                WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.created_at>=? AND o.created_at<?
+                """, locationId, start, end);
+
         Map<String, Object> returns = jdbcTemplate.queryForMap("""
                 SELECT COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' THEN quantity*unit_cost_snapshot ELSE 0 END),0) AS returnedStockCost,
                        COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' AND unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedRestockLines,
@@ -245,16 +253,23 @@ public class PosReportService {
                 """, locationId, start, end);
 
         BigDecimal knownInventoryValue = new BigDecimal(String.valueOf(inventory.get("knownInventoryValue")));
-        BigDecimal cogs = new BigDecimal(String.valueOf(sales.get("costOfGoodsSold")));
+        BigDecimal cogs = new BigDecimal(String.valueOf(sales.get("costOfGoodsSold")))
+                .add(new BigDecimal(String.valueOf(onlineSales.get("onlineCostOfGoodsSold"))));
         BigDecimal returnedCost = new BigDecimal(String.valueOf(returns.get("returnedStockCost")));
         BigDecimal netCogs = cogs.subtract(returnedCost).setScale(2, java.math.RoundingMode.HALF_UP);
-        BigDecimal netSales = Optional.ofNullable(jdbcTemplate.queryForObject("""
+        BigDecimal posNetSales = Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(grand_total),0) FROM pos_sales
                 WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?
                 """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
+        BigDecimal onlineNetSales = Optional.ofNullable(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(total_amount),0) FROM orders
+                WHERE inventory_location_id=? AND payment_status='PAID' AND created_at>=? AND created_at<?
+                """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
+        BigDecimal netSales = posNetSales.add(onlineNetSales);
         BigDecimal refunds = new BigDecimal(String.valueOf(returns.get("refunds")));
         long uncostedInventory = ((Number) inventory.get("uncostedVariants")).longValue();
-        long uncostedSales = ((Number) sales.get("uncostedSaleLines")).longValue();
+        long uncostedSales = ((Number) sales.get("uncostedSaleLines")).longValue()
+                + ((Number) onlineSales.get("uncostedOnlineSaleLines")).longValue();
         long uncostedReturns = ((Number) returns.get("uncostedRestockLines")).longValue();
         boolean inventoryComplete = uncostedInventory == 0;
         boolean profitabilityComplete = uncostedSales == 0 && uncostedReturns == 0;
@@ -270,9 +285,14 @@ public class PosReportService {
         result.put("knownInventoryValue", knownInventoryValue.setScale(2, java.math.RoundingMode.HALF_UP));
         result.put("inventoryValuationComplete", inventoryComplete);
         result.put("inventoryValue", inventoryComplete ? knownInventoryValue.setScale(2, java.math.RoundingMode.HALF_UP) : null);
-        result.put("saleLines", sales.get("saleLineCount"));
+        result.put("saleLines", ((Number) sales.get("saleLineCount")).longValue()
+                + ((Number) onlineSales.get("onlineSaleLineCount")).longValue());
+        result.put("onlineSaleLines", onlineSales.get("onlineSaleLineCount"));
+        result.put("onlineSales", onlineNetSales.setScale(2, java.math.RoundingMode.HALF_UP));
         result.put("uncostedSaleLines", uncostedSales);
         result.put("costOfGoodsSold", cogs.setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("posCostOfGoodsSold", new BigDecimal(String.valueOf(sales.get("costOfGoodsSold"))).setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("onlineCostOfGoodsSold", new BigDecimal(String.valueOf(onlineSales.get("onlineCostOfGoodsSold"))).setScale(2, java.math.RoundingMode.HALF_UP));
         result.put("restockedReturnLines", returns.get("restockedReturnLines"));
         result.put("uncostedRestockLines", uncostedReturns);
         result.put("returnedStockCost", returnedCost.setScale(2, java.math.RoundingMode.HALF_UP));
