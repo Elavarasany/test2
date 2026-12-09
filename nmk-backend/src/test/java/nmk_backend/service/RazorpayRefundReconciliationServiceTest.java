@@ -202,4 +202,53 @@ class RazorpayRefundReconciliationServiceTest {
         verifyNoInteractions(refundRepository);
         verify(orderRepository, never()).save(any(Order.class));
     }
+    @Test
+    void lateCreatedWebhookCannotRegressAProcessedRefund() {
+        Order order = paidOrder();
+        OrderRefund processed = new OrderRefund();
+        processed.setOrder(order);
+        processed.setRazorpayRefundId("rfnd_123");
+        processed.setRazorpayPaymentId("pay_123");
+        processed.setAmountPaise(5000L);
+        processed.setCurrency("INR");
+        processed.setStatus("PROCESSED");
+
+        when(orderRepository.findByRazorpayPaymentIdForUpdate("pay_123"))
+                .thenReturn(Optional.of(order));
+        when(refundRepository.findByRazorpayRefundIdForUpdate("rfnd_123"))
+                .thenReturn(Optional.of(processed));
+
+        service().reconcile("evt_late_created", "refund.created", "rfnd_123",
+                "pay_123", 5000L, "INR", "pending");
+
+        assertEquals("PROCESSED", processed.getStatus());
+        verify(refundRepository, never()).saveAndFlush(any(OrderRefund.class));
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void processedRefundCannotBeReversedByALaterFailedWebhook() {
+        Order order = paidOrder();
+        OrderRefund processed = new OrderRefund();
+        processed.setOrder(order);
+        processed.setRazorpayRefundId("rfnd_123");
+        processed.setRazorpayPaymentId("pay_123");
+        processed.setAmountPaise(5000L);
+        processed.setCurrency("INR");
+        processed.setStatus("PROCESSED");
+
+        when(orderRepository.findByRazorpayPaymentIdForUpdate("pay_123"))
+                .thenReturn(Optional.of(order));
+        when(refundRepository.findByRazorpayRefundIdForUpdate("rfnd_123"))
+                .thenReturn(Optional.of(processed));
+
+        assertThrows(IllegalArgumentException.class, () ->
+                service().reconcile("evt_late_failed", "refund.failed", "rfnd_123",
+                        "pay_123", 5000L, "INR", "failed"));
+
+        assertEquals("PROCESSED", processed.getStatus());
+        verify(refundRepository, never()).saveAndFlush(any(OrderRefund.class));
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
 }
