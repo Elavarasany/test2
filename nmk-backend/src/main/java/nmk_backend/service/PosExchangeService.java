@@ -147,9 +147,11 @@ public class PosExchangeService {
    inventory.restockCustomerReturnByAdminWithCost(location.getId(),item.getSaleItem().getVariantId(),item.getQuantity(),
     "POS-EXCHANGE-RETURN-STOCK:"+key+":"+item.getSaleItem().getId(),actor.getId(),"Exchange return "+ret.getReturnNumber(),ret.getId(),item.getUnitCostSnapshot());
   }
-  for(PosSaleItem item:replacement.getItems())
+  for(PosSaleItem item:replacement.getItems()) {
    inventory.sellStockByAdmin(location.getId(),item.getVariantId(),item.getQuantity(),"POS-EXCHANGE-SALE-STOCK:"+key+":"+item.getVariantId(),
     actor.getId(),"Exchange replacement "+replacement.getInvoiceNumber(),"POS_SALE",replacement.getId());
+   item.setUnitCostSnapshot(inventory.getAverageUnitCost(location.getId(),item.getVariantId()));
+  }
 
   PosExchange exchange=new PosExchange(); exchange.setOriginalSale(original); exchange.setReturnRecord(ret);
   exchange.setReplacementSale(replacement); exchange.setShift(shift); exchange.setProcessedByUsername(username);
