@@ -3,6 +3,8 @@ package nmk_backend.controller;
 import jakarta.servlet.http.HttpServletRequest;
 import nmk_backend.dto.StalePaymentProviderReviewResponse;
 import nmk_backend.service.AdminAuditEventService;
+import nmk_backend.service.AdminActionAuthorizationService;
+import nmk_backend.service.OrderService;
 import nmk_backend.service.StalePaymentCreationReviewService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,12 @@ class StalePaymentCreationReviewControllerTest {
     private AdminAuditEventService auditService;
 
     @Mock
+    private OrderService orderService;
+
+    @Mock
+    private AdminActionAuthorizationService authorizationService;
+
+    @Mock
     private HttpServletRequest request;
 
     @AfterEach
@@ -50,7 +58,7 @@ class StalePaymentCreationReviewControllerTest {
                 )
         );
 
-        var controller = new StalePaymentCreationReviewController(reviewService, auditService);
+        var controller = new StalePaymentCreationReviewController(reviewService, orderService, authorizationService, auditService);
         ResponseEntity<?> response = controller.getProviderStatus(42L, request);
 
         assertEquals(200, response.getStatusCode().value());
