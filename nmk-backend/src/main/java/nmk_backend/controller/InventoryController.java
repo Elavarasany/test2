@@ -365,7 +365,7 @@ public class InventoryController {
                     request.getIdempotencyKey(),
                     admin.getId(),
                     request.getReason().trim(),
-                    "MANUAL_RECEIPT",
+                    null,
                     null,
                     request.getUnitCost()
             );
