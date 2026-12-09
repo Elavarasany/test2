@@ -119,6 +119,8 @@ class InventoryServiceTest {
         assertEquals(15, result.getOnHandQuantity());
         assertEquals(2, result.getReservedQuantity());
         assertEquals(13, result.getAvailableQuantity());
+        assertEquals(new java.math.BigDecimal("8.6667"), result.getAverageUnitCost());
+        assertTrue(result.getCostInitialized());
 
         ArgumentCaptor<StockMovement> captor =
                 ArgumentCaptor.forClass(StockMovement.class);
@@ -127,6 +129,8 @@ class InventoryServiceTest {
 
         assertEquals("RECEIPT", captor.getValue().getMovementType());
         assertEquals(5, captor.getValue().getQuantityDelta());
+        assertEquals(new java.math.BigDecimal("10.0000"), captor.getValue().getUnitCost());
+        assertEquals(new java.math.BigDecimal("50.00"), captor.getValue().getInventoryValueDelta());
         assertEquals(0, captor.getValue().getReservedDelta());
         assertEquals(15, captor.getValue().getOnHandAfter());
     }
