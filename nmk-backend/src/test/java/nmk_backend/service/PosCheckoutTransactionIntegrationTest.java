@@ -187,6 +187,8 @@ class PosCheckoutTransactionIntegrationTest {
         balance.setOnHandQuantity(0);
         balance.setReservedQuantity(0);
         balance.setReorderLevel(0);
+        balance.setAverageUnitCost(new BigDecimal("25.0000"));
+        balance.setCostInitialized(true);
         balanceRepository.saveAndFlush(balance);
     }
 
