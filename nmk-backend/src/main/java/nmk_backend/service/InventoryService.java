@@ -77,6 +77,21 @@ public class InventoryService {
     }
 
     @Transactional
+    public InventoryBalance receiveStockWithCost(
+            Long locationId, Long variantId, int quantity, String idempotencyKey,
+            Long actorStaffId, String reason, BigDecimal unitCost
+    ) {
+        validateQuantity(quantity);
+        if (actorStaffId != null && actorStaffId <= 0) {
+            throw new InvalidInventoryOperationException("A valid staff actor is required");
+        }
+        validateUnitCost(unitCost);
+        return execute(locationId, variantId, quantity, idempotencyKey,
+                actorStaffId, null, reason, "RECEIPT", quantity, 0, true,
+                "MANUAL_RECEIPT", null, unitCost);
+    }
+
+    @Transactional
     public InventoryBalance receiveStockByAdminWithCost(
             Long locationId, Long variantId, int quantity, String idempotencyKey,
             Long actorAdminId, String reason, String referenceType, Long referenceId,
