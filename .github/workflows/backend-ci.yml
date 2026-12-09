@@ -414,3 +414,43 @@ jobs:
           next_year=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_migration_ci -e "SELECT last_number FROM pos_invoice_sequences WHERE financial_year='2027-28'")
           test "$first" = "2"
           test "$next_year" = "1"
+
+      - name: Validate weighted-average costing migration
+        run: |
+          set -e
+          mysql -h 127.0.0.1 -uroot -proot <<'SQL'
+          CREATE DATABASE nmk_cost_migration_ci;
+          USE nmk_cost_migration_ci;
+          CREATE TABLE inventory_balances (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            on_hand_quantity INT NOT NULL DEFAULT 0,
+            reserved_quantity INT NOT NULL DEFAULT 0,
+            reorder_level INT NOT NULL DEFAULT 0
+          ) ENGINE=InnoDB;
+          CREATE TABLE stock_movements (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
+          ) ENGINE=InnoDB;
+          CREATE TABLE pos_sale_items (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
+          ) ENGINE=InnoDB;
+          CREATE TABLE pos_return_items (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY
+          ) ENGINE=InnoDB;
+          SQL
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_cost_migration_ci < "nmk-backend/src/main/resources/db/manual/046-add-weighted-average-inventory-costing.sql"
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_cost_migration_ci <<'SQL'
+          INSERT INTO inventory_balances(on_hand_quantity) VALUES (8);
+          INSERT INTO inventory_balances(on_hand_quantity, average_unit_cost, cost_initialized) VALUES (4, 12.5000, 1);
+          INSERT INTO stock_movements(unit_cost, inventory_value_delta) VALUES (12.5000, 50.00);
+          INSERT INTO pos_sale_items(unit_cost_snapshot) VALUES (12.5000);
+          INSERT INTO pos_return_items(unit_cost_snapshot) VALUES (12.5000);
+          SQL
+
+          uninitialized=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_cost_migration_ci -e "SELECT COUNT(*) FROM inventory_balances WHERE on_hand_quantity=8 AND cost_initialized=0 AND average_unit_cost IS NULL")
+          initialized=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_cost_migration_ci -e "SELECT COUNT(*) FROM inventory_balances WHERE on_hand_quantity=4 AND cost_initialized=1 AND average_unit_cost=12.5000")
+          sale_snapshot=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_cost_migration_ci -e "SELECT COUNT(*) FROM pos_sale_items WHERE unit_cost_snapshot=12.5000")
+          test "$uninitialized" = "1"
+          test "$initialized" = "1"
+          test "$sale_snapshot" = "1"
