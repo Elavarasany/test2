@@ -81,6 +81,10 @@ jobs:
       - name: Make Maven wrapper executable
         run: chmod +x ./mvnw
 
+      - name: Apply POS invoice sequence schema required by integration tests
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot nmk_pos_ci < "src/main/resources/db/manual/045-create-pos-invoice-sequences.sql"
+
       - name: Run MySQL integration and concurrency tests
         env:
           SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/nmk_pos_ci?allowPublicKeyRetrieval=true&useSSL=false
