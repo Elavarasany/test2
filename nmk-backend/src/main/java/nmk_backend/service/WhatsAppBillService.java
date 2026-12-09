@@ -234,14 +234,16 @@ public class WhatsAppBillService {
         String stage = "IMAGE_UPLOAD";
         try {
             Map<String,Object> data = jdbc.query("""
-                SELECT recipient_phone, invoice_image
-                FROM whatsapp_bill_outbox
-                WHERE id=?
+                SELECT o.recipient_phone, o.invoice_image, s.invoice_number
+                FROM whatsapp_bill_outbox o
+                JOIN pos_sales s ON s.id = o.sale_id
+                WHERE o.id=?
                 """, rs -> {
                     if (!rs.next()) throw new IllegalStateException("WhatsApp invoice outbox record was not found");
                     Map<String,Object> m = new LinkedHashMap<>();
                     m.put("phone", rs.getString("recipient_phone"));
                     m.put("invoiceImage", rs.getBytes("invoice_image"));
+                    m.put("invoiceNumber", rs.getString("invoice_number"));
                     return m;
                 }, outboxId);
             if (!(data.get("invoiceImage") instanceof byte[] exactReceipt) || exactReceipt.length == 0) {
@@ -252,7 +254,11 @@ public class WhatsAppBillService {
             byte[] invoiceImage = exactReceipt;
             String mediaId = uploadImage(invoiceImage);
             stage = "TEMPLATE_SEND";
-            String wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId);
+            String wamid = sendInvoiceTemplate(
+                    String.valueOf(data.get("phone")),
+                    mediaId,
+                    String.valueOf(data.get("invoiceNumber"))
+            );
             jdbc.update("""
                 UPDATE whatsapp_bill_outbox
                 SET status='SENT', provider_message_id=?, sent_at=NOW(), last_error=NULL, updated_at=NOW()
@@ -381,12 +387,17 @@ public class WhatsAppBillService {
                 && image[offset + 3] == type.charAt(3);
     }
 
-    private String sendInvoiceTemplate(String to, String mediaId) throws Exception {
+    private String sendInvoiceTemplate(String to, String mediaId, String invoiceNumber) throws Exception {
+        if (isBlank(invoiceNumber)) {
+            throw new IllegalStateException("POS invoice number is missing; refusing to send an incomplete invoice template.");
+        }
         Map<String,Object> image = Map.of("id", mediaId);
         Map<String,Object> headerParameter = Map.of("type", "image", "image", image);
         Map<String,Object> header = Map.of("type", "header", "parameters", List.of(headerParameter));
+        Map<String,Object> bodyParameter = Map.of("type", "text", "text", invoiceNumber);
+        Map<String,Object> body = Map.of("type", "body", "parameters", List.of(bodyParameter));
         Map<String,Object> template = Map.of("name", templateName, "language", Map.of("code", templateLanguage),
-                "components", List.of(header));
+                "components", List.of(header, body));
         Map<String,Object> message = Map.of("messaging_product", "whatsapp", "to", to,
                 "type", "template", "template", template);
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://graph.facebook.com/" + apiVersion + "/" + phoneNumberId + "/messages"))
