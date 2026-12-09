@@ -484,7 +484,8 @@ public class ProcurementService {
                     "GR:" + key + ":" + item.getPurchaseOrderItem().getId(),
                     actor.getId(),
                     request.reason().trim(),
-                    receipt.getId()
+                    receipt.getId(),
+                    item.getUnitCost()
             );
         }
 
