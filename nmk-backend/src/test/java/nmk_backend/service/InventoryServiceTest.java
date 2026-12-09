@@ -112,9 +112,9 @@ class InventoryServiceTest {
         stubNewMovement();
         stubExistingBalance();
 
-        InventoryBalance result = inventoryService.receiveStock(
+        InventoryBalance result = inventoryService.receiveStockWithCost(
                 1L, 2L, 5, "RECEIVE-001", 10L, "New stock"
-        );
+        , new java.math.BigDecimal("10.0000"));
 
         assertEquals(15, result.getOnHandQuantity());
         assertEquals(2, result.getReservedQuantity());
@@ -575,16 +575,16 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(existing));
 
         assertThrows(InventoryConflictException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 5, "RECEIPT-AUDIT-KEY", 10L,
                         "Different supplier delivery reason"
-                ));
+                , new java.math.BigDecimal("10.0000")));
 
         assertThrows(InventoryConflictException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 5, "RECEIPT-AUDIT-KEY", 11L,
                         "Supplier delivery"
-                ));
+                , new java.math.BigDecimal("10.0000")));
 
         verify(balanceRepository, never()).saveAndFlush(any());
         verify(movementRepository, never()).saveAndFlush(any());
@@ -620,9 +620,9 @@ class InventoryServiceTest {
     void zeroQuantityIsRejected() {
         assertThrows(
                 InvalidInventoryOperationException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 0, "ZERO-001", null, "Invalid"
-                )
+                , new java.math.BigDecimal("10.0000"))
         );
 
         verifyNoInteractions(
@@ -666,9 +666,9 @@ class InventoryServiceTest {
 
         assertThrows(
                 InvalidInventoryOperationException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 1, "OVERFLOW-001", null, "Overflow test"
-                )
+                , new java.math.BigDecimal("10.0000"))
         );
 
         verify(balanceRepository, never()).saveAndFlush(any());
@@ -686,10 +686,10 @@ class InventoryServiceTest {
 
         assertThrows(
                 InvalidInventoryOperationException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 5,
                         "INACTIVE-PRODUCT-001", 10L, "Test"
-                )
+                , new java.math.BigDecimal("10.0000"))
         );
 
         verify(balanceRepository, never()).saveAndFlush(any());
@@ -706,10 +706,10 @@ class InventoryServiceTest {
 
         assertThrows(
                 InvalidInventoryOperationException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 5,
                         "INACTIVE-VARIANT-001", 10L, "Test"
-                )
+                , new java.math.BigDecimal("10.0000"))
         );
 
         verify(balanceRepository, never()).saveAndFlush(any());
@@ -726,10 +726,10 @@ class InventoryServiceTest {
 
         assertThrows(
                 InvalidInventoryOperationException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 5,
                         "INACTIVE-LOCATION-001", 10L, "Test"
-                )
+                , new java.math.BigDecimal("10.0000"))
         );
 
         verify(balanceRepository, never()).saveAndFlush(any());
@@ -749,10 +749,10 @@ class InventoryServiceTest {
 
         assertThrows(
                 InventoryNotFoundException.class,
-                () -> inventoryService.receiveStock(
+                () -> inventoryService.receiveStockWithCost(
                         1L, 2L, 5,
                         "MISSING-PRODUCT-001", 10L, "Test"
-                )
+                , new java.math.BigDecimal("10.0000"))
         );
 
         verify(variantRepository, never()).findByIdForUpdate(2L);
