@@ -133,6 +133,49 @@ class AdminMutationAuditInterceptorTest {
     }
 
     @Test
+    void auditsSensitiveShiftAndSalesReadsWithOnlyWhitelistedBusinessContext() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("manager", "n/a",
+                        List.of(new SimpleGrantedAuthority("ROLE_MANAGER")))
+        );
+        AdminMutationAuditInterceptor interceptor = new AdminMutationAuditInterceptor(auditService);
+        MockHttpServletRequest shiftHistory = new MockHttpServletRequest();
+        shiftHistory.setRequestURI("/api/admin/pos/shifts/history");
+        shiftHistory.setMethod("GET");
+        shiftHistory.addParameter("locationId", "12");
+        shiftHistory.addParameter("registerId", "4");
+        shiftHistory.addParameter("token", "must-not-be-recorded");
+        interceptor.afterCompletion(shiftHistory, new MockHttpServletResponse(), new Object(), null);
+        MockHttpServletRequest saleDetail = new MockHttpServletRequest();
+        saleDetail.setRequestURI("/api/admin/pos/sales/81");
+        saleDetail.setMethod("GET");
+        saleDetail.addParameter("locationId", "12");
+        interceptor.afterCompletion(saleDetail, new MockHttpServletResponse(), new Object(), null);
+        ArgumentCaptor<AdminAuditEvent> captor = ArgumentCaptor.forClass(AdminAuditEvent.class);
+        verify(auditService, times(2)).record(captor.capture());
+        List<AdminAuditEvent> events = captor.getAllValues();
+        assertTrue(events.get(0).getRequestPath().contains("locationId=12"));
+        assertTrue(events.get(0).getRequestPath().contains("registerId=4"));
+        assertFalse(events.get(0).getRequestPath().contains("must-not-be-recorded"));
+        assertTrue(events.get(1).getRequestPath().contains("/sales/81"));
+        assertTrue(events.get(1).getRequestPath().contains("locationId=12"));
+    }
+
+    @Test
+    void doesNotAuditOrdinaryPosReadsOrUnrelatedShiftLikePaths() throws Exception {
+        AdminMutationAuditInterceptor interceptor = new AdminMutationAuditInterceptor(auditService);
+        MockHttpServletRequest catalog = new MockHttpServletRequest();
+        catalog.setRequestURI("/api/admin/pos/catalog");
+        catalog.setMethod("GET");
+        interceptor.afterCompletion(catalog, new MockHttpServletResponse(), new Object(), null);
+        MockHttpServletRequest unrelated = new MockHttpServletRequest();
+        unrelated.setRequestURI("/api/admin/pos/shifts/123/unrelated");
+        unrelated.setMethod("GET");
+        interceptor.afterCompletion(unrelated, new MockHttpServletResponse(), new Object(), null);
+        verifyNoInteractions(auditService);
+    }
+
+    @Test
     void rejectsUntrustedRequestId() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRequestURI("/api/admin/pos/shifts/open");
