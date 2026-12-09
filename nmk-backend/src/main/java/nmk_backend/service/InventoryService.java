@@ -320,6 +320,132 @@ public class InventoryService {
         return balance;
     }
 
+    /**
+     * Reconstructs a legacy balance only when the complete movement ledger proves
+     * that every positive stock movement is a costed receipt, all receipts precede
+     * every stock outflow, and the ledger quantity exactly reconciles to on-hand.
+     * Ambiguous legacy adjustments/returns are deliberately rejected.
+     */
+    @Transactional
+    public InventoryBalance reconstructHistoricalCostFromLedger(
+            Long locationId, Long variantId, String idempotencyKey,
+            Long actorAdminId, String reason
+    ) {
+        validateIds(locationId, variantId);
+        validateAdminActor(actorAdminId);
+        String key = validateAndNormalizeIdempotencyKey(idempotencyKey);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new InvalidInventoryOperationException("A historical cost reconstruction reason is required");
+        }
+
+        InventoryLocation location = locationRepository.findByIdForUpdate(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location not found"));
+        Long productId = variantRepository.findProductIdByVariantId(variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Product variant not found"));
+        productRepository.findByIdForUpdate(productId)
+                .orElseThrow(() -> new InventoryNotFoundException("Parent product not found"));
+        ProductVariant variant = variantRepository.findByIdForUpdate(variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Product variant not found"));
+        InventoryBalance balance = balanceRepository.findByLocationAndVariantForUpdate(locationId, variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory balance not found"));
+
+        var previous = movementRepository.findByIdempotencyKey(key);
+        if (previous.isPresent()) {
+            StockMovement movement = previous.get();
+            if (!"COST_RECONSTRUCTION".equals(movement.getMovementType())
+                    || !Objects.equals(movement.getLocation().getId(), locationId)
+                    || !Objects.equals(movement.getVariant().getId(), variantId)
+                    || !Objects.equals(movement.getReason(), reason.trim())) {
+                throw new InventoryConflictException("Cost reconstruction idempotency key was already used for another operation");
+            }
+            return balance;
+        }
+        if (balance.getCostInitialized()) {
+            throw new InventoryConflictException("Inventory cost is already initialized");
+        }
+        if (balance.getOnHandQuantity() == null || balance.getOnHandQuantity() <= 0) {
+            throw new InvalidInventoryOperationException("Historical reconstruction requires positive on-hand stock");
+        }
+
+        List<StockMovement> ledger = new java.util.ArrayList<>(
+                movementRepository.findByLocationIdAndVariantIdOrderByCreatedAtDesc(locationId, variantId)
+        );
+        ledger.sort(Comparator
+                .comparing(StockMovement::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(StockMovement::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+        if (ledger.isEmpty() || ledger.stream().anyMatch(m -> m.getCreatedAt() == null
+                || m.getQuantityDelta() == null || m.getOnHandAfter() == null)) {
+            throw new InvalidInventoryOperationException("Historical stock ledger is incomplete; enter a verified opening cost manually");
+        }
+
+        int replayedOnHand = 0;
+        int totalReceiptQuantity = 0;
+        BigDecimal totalReceiptValue = BigDecimal.ZERO;
+        boolean stockOutflowStarted = false;
+        for (StockMovement movement : ledger) {
+            int delta = movement.getQuantityDelta();
+            String type = movement.getMovementType();
+            if (delta > 0) {
+                if (!"RECEIPT".equals(type) || stockOutflowStarted
+                        || movement.getUnitCost() == null || movement.getUnitCost().signum() <= 0) {
+                    throw new InvalidInventoryOperationException(
+                            "Ledger contains an unverified receipt, positive adjustment, return, or receipt after stock was issued; use admin opening-cost reconciliation"
+                    );
+                }
+                totalReceiptQuantity = Math.addExact(totalReceiptQuantity, delta);
+                totalReceiptValue = totalReceiptValue.add(
+                        movement.getUnitCost().multiply(BigDecimal.valueOf(delta))
+                );
+            } else if (delta < 0) {
+                stockOutflowStarted = true;
+                if (!List.of("SALE", "CONSUMPTION", "SUPPLIER_RETURN", "COUNT_VARIANCE", "ADJUSTMENT")
+                        .contains(type)) {
+                    throw new InvalidInventoryOperationException(
+                            "Ledger contains an unsupported stock decrease; use admin opening-cost reconciliation"
+                    );
+                }
+            }
+            replayedOnHand = Math.addExact(replayedOnHand, delta);
+            if (replayedOnHand < 0 || replayedOnHand != movement.getOnHandAfter()) {
+                throw new InvalidInventoryOperationException(
+                        "Historical movement quantities do not reconcile; use admin opening-cost reconciliation"
+                );
+            }
+        }
+        if (totalReceiptQuantity <= 0 || replayedOnHand != balance.getOnHandQuantity()) {
+            throw new InvalidInventoryOperationException(
+                    "Historical receipt quantities do not reconcile to current on-hand stock; use admin opening-cost reconciliation"
+            );
+        }
+
+        BigDecimal averageCost = totalReceiptValue.divide(
+                BigDecimal.valueOf(totalReceiptQuantity), 4, RoundingMode.HALF_UP
+        );
+        validateUnitCost(averageCost);
+        balance.setAverageUnitCost(averageCost);
+        balance.setCostInitialized(true);
+        balanceRepository.saveAndFlush(balance);
+
+        StockMovement audit = new StockMovement();
+        audit.setLocation(location);
+        audit.setVariant(variant);
+        audit.setMovementType("COST_RECONSTRUCTION");
+        audit.setQuantityDelta(0);
+        audit.setReservedDelta(0);
+        audit.setOnHandAfter(balance.getOnHandQuantity());
+        audit.setReservedAfter(balance.getReservedQuantity());
+        audit.setUnitCost(averageCost);
+        audit.setInventoryValueDelta(averageCost.multiply(BigDecimal.valueOf(balance.getOnHandQuantity()))
+                .setScale(2, RoundingMode.HALF_UP));
+        audit.setReferenceType("COST_RECONSTRUCTION");
+        audit.setReferenceId(balance.getId());
+        audit.setIdempotencyKey(key);
+        audit.setActorAdminId(actorAdminId);
+        audit.setReason(reason.trim());
+        movementRepository.saveAndFlush(audit);
+        return balance;
+    }
+
     @Transactional
     public InventoryBalance initializeOpeningCost(
             Long locationId, Long variantId, BigDecimal unitCost,
