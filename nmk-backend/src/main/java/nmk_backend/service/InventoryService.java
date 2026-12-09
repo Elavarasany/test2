@@ -85,10 +85,9 @@ public class InventoryService {
         if (actorStaffId != null && actorStaffId <= 0) {
             throw new InvalidInventoryOperationException("A valid staff actor is required");
         }
-        validateUnitCost(unitCost);
         return execute(locationId, variantId, quantity, idempotencyKey,
                 actorStaffId, null, reason, "RECEIPT", quantity, 0, true,
-                "MANUAL_RECEIPT", null, unitCost);
+                null, null, unitCost);
     }
 
     @Transactional
