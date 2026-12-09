@@ -24,6 +24,9 @@ public class OrderItem {
 
     private BigDecimal price;
 
+    @Column(name = "unit_cost_snapshot", precision = 14, scale = 4)
+    private BigDecimal unitCostSnapshot;
+
     private String prescriptionType;
 
     private String lensType;
@@ -84,6 +87,9 @@ public class OrderItem {
     public void setQuantity(Integer quantity) {
         this.quantity = quantity;
     }
+
+    public BigDecimal getUnitCostSnapshot() { return unitCostSnapshot; }
+    public void setUnitCostSnapshot(BigDecimal value) { unitCostSnapshot = value; }
 
     public BigDecimal getPrice() {
         return price;
