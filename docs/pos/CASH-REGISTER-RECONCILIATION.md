@@ -53,7 +53,7 @@ An open shift contributes its current expected cash but has no counted cash or c
 
 ## 5. Timezone release requirement
 
-The current POS entities store LocalDateTime values without a timezone offset. The daily report interprets the supplied date as the shop's local wall-clock business date. Production must therefore run the application with the shop timezone set to **Asia/Kolkata** (including the JVM default timezone) and keep database/session timestamp conventions consistent. Verify this against the actual deployment before enabling the daily report. Do not reinterpret historical timestamps or change timezone settings on a live database without a migration/reconciliation review.
+The POS shift and cash-movement write paths explicitly create their LocalDateTime values using the configured `app.business.time-zone`; production must keep this set to **Asia/Kolkata**. The daily report interprets the supplied date as the shop's local wall-clock business date. Older rows created before this explicit timezone handling may still reflect the JVM default timezone. Verify historical timestamp conventions against the actual deployment before relying on past-day reconciliation. Do not rewrite historical timestamps or change live database/session timezone settings without a migration and reconciliation review.
 
 ## 6. Remaining owner decisions
 
