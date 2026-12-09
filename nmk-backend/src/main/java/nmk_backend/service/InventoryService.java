@@ -241,6 +241,87 @@ public class InventoryService {
     }
 
     @Transactional
+    public InventoryBalance applyLandedCostAllocation(
+            Long locationId, Long variantId, BigDecimal allocatedAmount,
+            String idempotencyKey, Long actorAdminId, String reason,
+            String receiptReferenceType, Long receiptId,
+            java.time.LocalDateTime receiptCreatedAt
+    ) {
+        validateIds(locationId, variantId);
+        validateAdminActor(actorAdminId);
+        if (allocatedAmount == null || allocatedAmount.signum() <= 0 || allocatedAmount.scale() > 2) {
+            throw new InvalidInventoryOperationException("Allocated landed cost must be a positive amount with at most two decimals");
+        }
+        String key = validateAndNormalizeIdempotencyKey(idempotencyKey);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500
+                || receiptId == null || receiptId <= 0 || receiptCreatedAt == null
+                || !List.of("GOODS_RECEIPT", "DIRECT_GOODS_RECEIPT").contains(receiptReferenceType)) {
+            throw new InvalidInventoryOperationException("A valid receipt reference and reason are required");
+        }
+
+        InventoryLocation location = locationRepository.findByIdForUpdate(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location not found"));
+        Long productId = variantRepository.findProductIdByVariantId(variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Product variant not found"));
+        productRepository.findByIdForUpdate(productId)
+                .orElseThrow(() -> new InventoryNotFoundException("Parent product not found"));
+        ProductVariant variant = variantRepository.findByIdForUpdate(variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Product variant not found"));
+        InventoryBalance balance = balanceRepository.findByLocationAndVariantForUpdate(locationId, variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory balance not found"));
+
+        var previous = movementRepository.findByIdempotencyKey(key);
+        if (previous.isPresent()) {
+            StockMovement movement = previous.get();
+            if (!"LANDED_COST_ADJUSTMENT".equals(movement.getMovementType())
+                    || !Objects.equals(movement.getLocation().getId(), locationId)
+                    || !Objects.equals(movement.getVariant().getId(), variantId)
+                    || movement.getInventoryValueDelta() == null
+                    || movement.getInventoryValueDelta().compareTo(allocatedAmount.setScale(2, RoundingMode.HALF_UP)) != 0
+                    || !Objects.equals(movement.getReferenceType(), "LANDED_COST_ALLOCATION")) {
+                throw new InventoryConflictException("Landed-cost idempotency key was already used for another operation");
+            }
+            return balance;
+        }
+        if (balance.getOnHandQuantity() <= 0 || !balance.getCostInitialized()
+                || balance.getAverageUnitCost() == null) {
+            throw new InvalidInventoryOperationException("Landed cost cannot be capitalized until the receipt stock has a verified opening cost");
+        }
+        long subsequentMovements = movementRepository.countStockChangingMovementsAfterReceipt(
+                locationId, variantId, receiptCreatedAt, receiptReferenceType, receiptId
+        );
+        if (subsequentMovements > 0) {
+            throw new InventoryConflictException(
+                    "Landed cost must be allocated before this variant is sold, returned, adjusted, or received again. Reconcile the historical cost impact before posting this bill."
+            );
+        }
+
+        BigDecimal perUnitIncrease = allocatedAmount.divide(
+                BigDecimal.valueOf(balance.getOnHandQuantity()), 4, RoundingMode.HALF_UP
+        );
+        balance.setAverageUnitCost(balance.getAverageUnitCost().add(perUnitIncrease).setScale(4, RoundingMode.HALF_UP));
+        balanceRepository.saveAndFlush(balance);
+
+        StockMovement movement = new StockMovement();
+        movement.setLocation(location);
+        movement.setVariant(variant);
+        movement.setMovementType("LANDED_COST_ADJUSTMENT");
+        movement.setQuantityDelta(0);
+        movement.setReservedDelta(0);
+        movement.setOnHandAfter(balance.getOnHandQuantity());
+        movement.setReservedAfter(balance.getReservedQuantity());
+        movement.setReferenceType("LANDED_COST_ALLOCATION");
+        movement.setReferenceId(receiptId);
+        movement.setIdempotencyKey(key);
+        movement.setActorAdminId(actorAdminId);
+        movement.setReason(reason.trim());
+        movement.setUnitCost(perUnitIncrease);
+        movement.setInventoryValueDelta(allocatedAmount.setScale(2, RoundingMode.HALF_UP));
+        movementRepository.saveAndFlush(movement);
+        return balance;
+    }
+
+    @Transactional
     public InventoryBalance initializeOpeningCost(
             Long locationId, Long variantId, BigDecimal unitCost,
             String idempotencyKey, Long actorAdminId, String reason
