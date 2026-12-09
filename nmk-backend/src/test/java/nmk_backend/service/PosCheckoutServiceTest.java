@@ -722,4 +722,17 @@ class PosCheckoutServiceTest {
         request.setPayments(List.of(payment));
         return request;
     }
+    @Test
+    void checkoutUsesFinancialYearInvoiceNumberAllocatorWhenConfigured() {
+        PosInvoiceNumberService allocator = mock(PosInvoiceNumberService.class);
+        when(allocator.nextInvoiceNumber()).thenReturn("NMK/2026-27/000001");
+        ReflectionTestUtils.setField(service, "invoiceNumberService", allocator);
+
+        var response = service.checkout(validRequest(), "admin");
+
+        assertEquals("NMK/2026-27/000001", response.invoiceNumber());
+        verify(allocator).nextInvoiceNumber();
+    }
+
+
 }
