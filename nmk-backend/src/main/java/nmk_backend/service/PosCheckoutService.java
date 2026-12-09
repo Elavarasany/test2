@@ -61,6 +61,9 @@ public class PosCheckoutService {
     @Autowired
     private CustomerIdentityService customerIdentityService;
 
+    @Autowired(required = false)
+    private PosInvoiceNumberService invoiceNumberService;
+
     @Autowired
     public PosCheckoutService(
             PosSaleRepository saleRepository, ProductRepository productRepository,
@@ -431,6 +434,12 @@ public class PosCheckoutService {
         sale.setBalanceDue(balanceDue);
         sale.setWalletAmountEarned(walletEarned);
         sale.setWalletAmountRedeemed(walletRedeem);
+
+        // Allocate the statutory series number in the same transaction as the sale.
+        // Unit tests and legacy standalone constructions may omit the optional allocator.
+        if (invoiceNumberService != null) {
+            sale.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
+        }
 
         // Flush first to obtain the immutable sale ID used by the stock movement audit trail.
         saleRepository.saveAndFlush(sale);
