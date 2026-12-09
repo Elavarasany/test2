@@ -381,6 +381,8 @@ class InventoryMySqlConcurrencyTest {
         balance.setLocation(location);
         balance.setVariant(variant);
         balance.setOnHandQuantity(1);
+        balance.setAverageUnitCost(new BigDecimal("10.0000"));
+        balance.setCostInitialized(true);
         balance.setReservedQuantity(0);
         balance.setReorderLevel(0);
         balanceRepository.saveAndFlush(balance);
@@ -738,6 +740,8 @@ class InventoryMySqlConcurrencyTest {
             balance.setLocation(location);
             balance.setVariant(variant);
             balance.setOnHandQuantity(initialStock);
+            balance.setAverageUnitCost(new BigDecimal("10.0000"));
+            balance.setCostInitialized(true);
             balance.setReservedQuantity(0);
             balance.setReorderLevel(0);
             balanceRepository.saveAndFlush(balance);
