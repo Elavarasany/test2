@@ -25,10 +25,11 @@ The migration intentionally leaves existing balances uninitialized. It does not 
 For every positive on-hand balance at each location:
 
 1. Reconcile supplier receipt/purchase records and any posted landed-cost allocations.
-2. Use a verified historical weighted-average cost when the source records reconcile.
-3. If the source history is incomplete or contradictory, an ADMIN must enter the verified opening unit cost in POS → Inventory → Opening Cost Setup.
-4. Use the supplier invoice / purchase records as the source and record the reason. Never use the retail selling price.
-5. The operation is location-and-variant specific, admin-authorized, idempotent, and written to the stock movement audit ledger. An initialized cost cannot be overwritten through the opening-cost action.
+2. Use the admin-authorized “Reconstruct from history” action when the movement ledger and source receipt documents reconcile. It supports legacy purchase-order goods receipts and direct GRNs, verifies receipt quantities and location, includes supplier-bill landed-cost allocations, and rejects unallocated or contradictory adjustments.
+3. When every verified receipt predates every stock outflow, the resulting average is stable across those sales. The reconstruction backfills missing POS sale-line and paid online order-line cost snapshots only in that proven case.
+4. If the source history is incomplete or contradictory, an ADMIN must enter the verified opening unit cost in POS → Inventory → Opening Cost Setup.
+5. Use the supplier invoice / purchase records as the source and record the reason. Never use the retail selling price.
+6. Both reconstruction and opening-cost initialization are location-and-variant specific, admin-authorized, idempotent, and written to the stock movement audit ledger. An initialized cost cannot be overwritten through the opening-cost action.
 
 The application blocks stock removal from an uncosted positive balance. This is deliberate: a sale with unknown COGS must not silently create a false profit figure.
 
@@ -48,4 +49,4 @@ The costing report includes inventory valuation, POS and paid online sales COGS,
 
 ## Verification
 
-The current CI checks cover Java/Maven tests, MySQL 8.4 integration and concurrency tests, migration validation, frontend build/lint, and Playwright browser tests. CI passing does not apply the manual migration or deploy either application.
+The CI checks cover Java/Maven tests, MySQL 8.4 integration and concurrency tests, migration validation, frontend build/lint, and Playwright browser flows for POS checkout, RESTOCK returns, DAMAGED returns, exchanges, and financial reports. CI passing does not apply the manual migration or deploy either application.
