@@ -828,6 +828,27 @@ public class OrderService {
         }
     }
 
+    /**
+     * Called only after the scheduler has checked Razorpay and found no captured,
+     * authorized, pending, or otherwise ambiguous payment attempt.
+     */
+    @Transactional
+    public void cancelExpiredCreatedOrder(Long orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found."));
+
+        if (!"PENDING".equalsIgnoreCase(order.getOrderStatus())
+                || !"PENDING".equalsIgnoreCase(order.getPaymentStatus())
+                || !"CREATED".equalsIgnoreCase(order.getPaymentCreationStatus())
+                || !order.isStockReserved()
+                || order.getReservationExpiresAt() == null
+                || order.getReservationExpiresAt().isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("Order is no longer eligible for expired checkout release.");
+        }
+
+        releaseReservationForOrder(order);
+    }
+
     private void releaseReservationForOrder(Order order) {
 
         if (!order.isStockReserved()) {
