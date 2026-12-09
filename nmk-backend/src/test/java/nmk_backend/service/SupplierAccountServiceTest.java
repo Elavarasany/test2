@@ -281,8 +281,8 @@ class SupplierAccountServiceTest {
         second.setGoodsReceipt(receipt);
         ProductVariant firstVariant = new ProductVariant(); firstVariant.setId(501L);
         ProductVariant secondVariant = new ProductVariant(); secondVariant.setId(502L);
-        PurchaseOrderItem firstOrderItem = new PurchaseOrderItem(); firstOrderItem.setOrder(order); firstOrderItem.setVariant(firstVariant);
-        PurchaseOrderItem secondOrderItem = new PurchaseOrderItem(); secondOrderItem.setOrder(order); secondOrderItem.setVariant(secondVariant);
+        PurchaseOrderItem firstOrderItem = new PurchaseOrderItem(); firstOrderItem.setPurchaseOrder(order); firstOrderItem.setVariant(firstVariant);
+        PurchaseOrderItem secondOrderItem = new PurchaseOrderItem(); secondOrderItem.setPurchaseOrder(order); secondOrderItem.setVariant(secondVariant);
         first.setPurchaseOrderItem(firstOrderItem);
         second.setPurchaseOrderItem(secondOrderItem);
 
