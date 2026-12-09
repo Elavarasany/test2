@@ -68,7 +68,8 @@ public interface StockMovementRepository
             WHERE location_id = :locationId AND variant_id = :variantId
               AND created_at >= :receiptCreatedAt
               AND movement_type NOT IN ('RESERVATION','RELEASE')
-              AND NOT (reference_type = :receiptReferenceType AND reference_id = :receiptReferenceId)
+              AND NOT ((reference_type = :receiptReferenceType AND reference_id = :receiptReferenceId)
+                       OR (reference_type = 'LANDED_COST_ALLOCATION' AND reference_id = :receiptReferenceId))
             """, nativeQuery = true)
     long countStockChangingMovementsAfterReceipt(
             @Param("locationId") Long locationId,
