@@ -65,13 +65,15 @@ public class DirectGoodsReceiptService {
    .orElseThrow(()->new IllegalArgumentException("Receipt inventory location was not found"));
   if(!location.isActive())throw new IllegalArgumentException("The receipt inventory location is inactive");
   var lines=db.queryForList("SELECT * FROM direct_goods_receipt_items WHERE receipt_id=? ORDER BY id FOR UPDATE",id);
+  Map<Long,BigDecimal> landedUnitCosts = calculateLandedUnitCosts(h, lines);
   for(var line:lines){
    long variantId=((Number)line.get("variant_id")).longValue();
    if(variants.findById(variantId).filter(v->v.isActive() && v.getProduct().isActive() && v.getProduct().getArchivedAt()==null).isEmpty())
     throw new IllegalArgumentException("A receipt product or variant is no longer active. Reconcile the draft before confirming");
    int accepted=((Number)line.get("accepted_quantity")).intValue();if(accepted>0){
-   inventory.receiveStockByAdmin(((Number)h.get("location_id")).longValue(),((Number)line.get("variant_id")).longValue(),accepted,
-    "DGRN:"+id+":"+line.get("id")+":"+h.get("idempotency_key"),actor.getId(),String.valueOf(h.get("reason")),"DIRECT_GOODS_RECEIPT",id);
+   BigDecimal landedUnitCost = landedUnitCosts.get(((Number)line.get("id")).longValue());
+   inventory.receiveStockByAdminWithCost(((Number)h.get("location_id")).longValue(),((Number)line.get("variant_id")).longValue(),accepted,
+    "DGRN:"+id+":"+line.get("id")+":"+h.get("idempotency_key"),actor.getId(),String.valueOf(h.get("reason")),"DIRECT_GOODS_RECEIPT",id,landedUnitCost);
   }}
   createAcceptedGoodsSupplierBill(id, h, lines, actor);
   db.update("UPDATE direct_goods_receipts SET status='CONFIRMED',confirmed_by_username=?,confirmed_at=CURRENT_TIMESTAMP WHERE id=?",actor.getUsername(),id);
@@ -149,6 +151,38 @@ public class DirectGoodsReceiptService {
   result.put("supplierBill", payable.isEmpty() ? null : payable.get(0));
   return result;
  }
+ private Map<Long,BigDecimal> calculateLandedUnitCosts(Map<String,Object> header,List<Map<String,Object>> lines) {
+  BigDecimal goodsSubtotal=BigDecimal.ZERO;
+  for(Map<String,Object> line:lines) {
+   int accepted=((Number)line.get("accepted_quantity")).intValue();
+   if(accepted>0) goodsSubtotal=goodsSubtotal.add(new BigDecimal(String.valueOf(line.get("unit_cost"))).multiply(BigDecimal.valueOf(accepted)));
+  }
+  if(goodsSubtotal.signum()<=0) return Map.of();
+  BigDecimal adjustments=money(header,"cgst").add(money(header,"sgst")).add(money(header,"igst"))
+   .add(money(header,"charges")).subtract(money(header,"discount"));
+  Map<Long,BigDecimal> result=new LinkedHashMap<>();
+  BigDecimal allocated=BigDecimal.ZERO;
+  List<Map<String,Object>> acceptedLines=lines.stream()
+   .filter(line->((Number)line.get("accepted_quantity")).intValue()>0).toList();
+  for(int index=0;index<acceptedLines.size();index++) {
+   Map<String,Object> line=acceptedLines.get(index);
+   int quantity=((Number)line.get("accepted_quantity")).intValue();
+   BigDecimal baseUnitCost=new BigDecimal(String.valueOf(line.get("unit_cost")));
+   BigDecimal baseLine=baseUnitCost.multiply(BigDecimal.valueOf(quantity));
+   BigDecimal share;
+   if(index==acceptedLines.size()-1) share=adjustments.subtract(allocated);
+   else {
+    share=adjustments.multiply(baseLine).divide(goodsSubtotal,8,java.math.RoundingMode.HALF_UP);
+    allocated=allocated.add(share);
+   }
+   BigDecimal landedLine=baseLine.add(share);
+   if(landedLine.signum()<=0) throw new IllegalArgumentException("Landed cost allocation produced a non-positive stock cost");
+   BigDecimal landedUnit=landedLine.divide(BigDecimal.valueOf(quantity),4,java.math.RoundingMode.HALF_UP);
+   result.put(((Number)line.get("id")).longValue(),landedUnit);
+  }
+  return result;
+ }
+
  private void createAcceptedGoodsSupplierBill(long receiptId, Map<String,Object> header,
       List<Map<String,Object>> lines, Admin actor) {
   Long existing = db.query(
