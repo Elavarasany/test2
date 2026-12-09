@@ -16,7 +16,10 @@ public record InventoryBalanceResponse(
         int onHandQuantity,
         int reservedQuantity,
         int availableQuantity,
-        int reorderLevel
+        int reorderLevel,
+        java.math.BigDecimal averageUnitCost,
+        boolean costInitialized,
+        java.math.BigDecimal inventoryValue
 ) {
     public static InventoryBalanceResponse from(InventoryBalance balance) {
         Product product = balance.getVariant().getProduct();
@@ -34,7 +37,13 @@ public record InventoryBalanceResponse(
                 balance.getOnHandQuantity(),
                 balance.getReservedQuantity(),
                 balance.getAvailableQuantity(),
-                balance.getReorderLevel()
+                balance.getReorderLevel(),
+                balance.getAverageUnitCost(),
+                balance.getCostInitialized(),
+                balance.getCostInitialized() && balance.getAverageUnitCost() != null
+                        ? balance.getAverageUnitCost().multiply(java.math.BigDecimal.valueOf(balance.getOnHandQuantity()))
+                            .setScale(2, java.math.RoundingMode.HALF_UP)
+                        : null
         );
     }
 }
