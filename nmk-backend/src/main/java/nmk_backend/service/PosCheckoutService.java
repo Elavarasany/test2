@@ -435,15 +435,7 @@ public class PosCheckoutService {
         sale.setWalletAmountEarned(walletEarned);
         sale.setWalletAmountRedeemed(walletRedeem);
 
-        // Capture the verified location-specific weighted-average cost only after
-        // all request/payment validation has succeeded.
-        for (PosSaleItem saleItem : sale.getItems()) {
-            saleItem.setUnitCostSnapshot(
-                    inventoryService.getAverageUnitCost(sale.getLocationId(), saleItem.getVariantId())
-            );
-        }
-
-        // Allocate the statutory series number in the same transaction as the sale.
+        // Allocate the business invoice series number in the same transaction as the sale.
         // Unit tests and legacy standalone constructions may omit the optional allocator.
         if (invoiceNumberService != null) {
             sale.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
@@ -488,6 +480,13 @@ public class PosCheckoutService {
                     "POS sale " + sale.getInvoiceNumber(),
                     "POS_SALE",
                     sale.getId()
+            );
+            // Read the cost only after the inventory service has acquired the
+            // location/product/variant/balance locks and committed the movement
+            // in this transaction. This avoids stale pre-lock entity snapshots
+            // when online checkout and POS race for the same final unit.
+            item.setUnitCostSnapshot(
+                    inventoryService.getAverageUnitCost(location.getId(), item.getVariantId())
             );
         }
 
