@@ -136,6 +136,30 @@ class InventoryServiceTest {
     }
 
     @Test
+    void initializeOpeningCostRecordsAuditedVerifiedUnitCost() {
+        stubLocation();
+        stubActiveProductAndVariant();
+        stubNewMovement();
+        stubExistingBalance();
+        balance.setAverageUnitCost(null);
+        balance.setCostInitialized(false);
+
+        InventoryBalance result = inventoryService.initializeOpeningCost(
+                1L, 2L, new java.math.BigDecimal("12.5000"),
+                "OPENING-COST-TEST-001", 77L, "Verified supplier invoice history"
+        );
+
+        assertEquals(new java.math.BigDecimal("12.5000"), result.getAverageUnitCost());
+        assertTrue(result.getCostInitialized());
+        ArgumentCaptor<StockMovement> captor = ArgumentCaptor.forClass(StockMovement.class);
+        verify(movementRepository).saveAndFlush(captor.capture());
+        assertEquals("COST_INITIALIZATION", captor.getValue().getMovementType());
+        assertEquals(0, captor.getValue().getQuantityDelta());
+        assertEquals(77L, captor.getValue().getActorAdminId());
+        assertEquals(new java.math.BigDecimal("125.00"), captor.getValue().getInventoryValueDelta());
+    }
+
+    @Test
     void reserveStockIncreasesReservedWithoutReducingOnHand() {
         stubLocation();
         stubActiveProductAndVariant();
