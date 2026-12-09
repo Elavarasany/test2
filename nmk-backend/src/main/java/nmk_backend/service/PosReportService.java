@@ -252,6 +252,13 @@ public class PosReportService {
                 WHERE r.location_id=? AND r.created_at>=? AND r.created_at<?
                 """, locationId, start, end);
 
+        BigDecimal onlineRefunds = Optional.ofNullable(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(r.amount_paise),0) / 100.0
+                FROM order_refunds r JOIN orders o ON o.id=r.order_id
+                WHERE o.inventory_location_id=? AND r.status='PROCESSED'
+                  AND r.created_at>=? AND r.created_at<?
+                """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
+
         BigDecimal knownInventoryValue = new BigDecimal(String.valueOf(inventory.get("knownInventoryValue")));
         BigDecimal cogs = new BigDecimal(String.valueOf(sales.get("costOfGoodsSold")))
                 .add(new BigDecimal(String.valueOf(onlineSales.get("onlineCostOfGoodsSold"))));
@@ -266,7 +273,7 @@ public class PosReportService {
                 WHERE inventory_location_id=? AND payment_status='PAID' AND created_at>=? AND created_at<?
                 """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
         BigDecimal netSales = posNetSales.add(onlineNetSales);
-        BigDecimal refunds = new BigDecimal(String.valueOf(returns.get("refunds")));
+        BigDecimal refunds = new BigDecimal(String.valueOf(returns.get("refunds"))).add(onlineRefunds);
         long uncostedInventory = ((Number) inventory.get("uncostedVariants")).longValue();
         long uncostedSales = ((Number) sales.get("uncostedSaleLines")).longValue()
                 + ((Number) onlineSales.get("uncostedOnlineSaleLines")).longValue();
@@ -299,6 +306,7 @@ public class PosReportService {
         result.put("netCostOfGoodsSold", netCogs);
         result.put("netSales", netSales.subtract(refunds).setScale(2, java.math.RoundingMode.HALF_UP));
         result.put("refunds", refunds.setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("onlineRefunds", onlineRefunds.setScale(2, java.math.RoundingMode.HALF_UP));
         result.put("grossProfit", profitabilityComplete
                 ? netSales.subtract(refunds).subtract(netCogs).setScale(2, java.math.RoundingMode.HALF_UP)
                 : null);
