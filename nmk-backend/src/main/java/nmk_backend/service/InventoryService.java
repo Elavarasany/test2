@@ -226,6 +226,71 @@ public class InventoryService {
     }
 
     @Transactional
+    public InventoryBalance initializeOpeningCost(
+            Long locationId, Long variantId, BigDecimal unitCost,
+            String idempotencyKey, Long actorAdminId, String reason
+    ) {
+        validateIds(locationId, variantId);
+        validateAdminActor(actorAdminId);
+        validateUnitCost(unitCost);
+        String key = validateAndNormalizeIdempotencyKey(idempotencyKey);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new InvalidInventoryOperationException("An opening-cost reconciliation reason is required");
+        }
+        InventoryLocation location = locationRepository.findByIdForUpdate(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location not found"));
+        Long productId = variantRepository.findProductIdByVariantId(variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Product variant not found"));
+        productRepository.findByIdForUpdate(productId)
+                .orElseThrow(() -> new InventoryNotFoundException("Parent product not found"));
+        ProductVariant variant = variantRepository.findByIdForUpdate(variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Product variant not found"));
+        InventoryBalance balance = balanceRepository.findByLocationAndVariantForUpdate(locationId, variantId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory balance not found"));
+        var previous = movementRepository.findByIdempotencyKey(key);
+        if (previous.isPresent()) {
+            StockMovement movement = previous.get();
+            if (!"COST_INITIALIZATION".equals(movement.getMovementType())
+                    || !Objects.equals(movement.getLocation().getId(), locationId)
+                    || !Objects.equals(movement.getVariant().getId(), variantId)
+                    || movement.getUnitCost() == null
+                    || movement.getUnitCost().compareTo(unitCost.setScale(4, RoundingMode.HALF_UP)) != 0
+                    || !Objects.equals(movement.getReason(), reason.trim())) {
+                throw new InventoryConflictException("Opening-cost idempotency key was already used for another operation");
+            }
+            return balance;
+        }
+        if (balance.getOnHandQuantity() <= 0) {
+            throw new InvalidInventoryOperationException("Opening cost can only be initialized for a positive on-hand balance");
+        }
+        if (balance.getCostInitialized()) {
+            throw new InventoryConflictException("Opening cost is already initialized; use an audited cost correction workflow");
+        }
+        balance.setAverageUnitCost(unitCost.setScale(4, RoundingMode.HALF_UP));
+        balance.setCostInitialized(true);
+        balanceRepository.saveAndFlush(balance);
+
+        StockMovement movement = new StockMovement();
+        movement.setLocation(location);
+        movement.setVariant(variant);
+        movement.setMovementType("COST_INITIALIZATION");
+        movement.setQuantityDelta(0);
+        movement.setReservedDelta(0);
+        movement.setOnHandAfter(balance.getOnHandQuantity());
+        movement.setReservedAfter(balance.getReservedQuantity());
+        movement.setReferenceType("OPENING_COST");
+        movement.setReferenceId(balance.getId());
+        movement.setIdempotencyKey(key);
+        movement.setActorAdminId(actorAdminId);
+        movement.setReason(reason.trim());
+        movement.setUnitCost(balance.getAverageUnitCost());
+        movement.setInventoryValueDelta(balance.getAverageUnitCost()
+                .multiply(BigDecimal.valueOf(balance.getOnHandQuantity())).setScale(2, RoundingMode.HALF_UP));
+        movementRepository.saveAndFlush(movement);
+        return balance;
+    }
+
+    @Transactional
     public InventoryBalance updateReorderLevel(
             Long locationId, Long variantId, int reorderLevel,
             String actorUsername
