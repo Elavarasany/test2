@@ -29,12 +29,12 @@ public class DirectGoodsReceiptService {
   if(igst.signum()>0&&(cgst.signum()>0||sgst.signum()>0))throw new IllegalArgumentException("Use either IGST or CGST + SGST, not both");
   if((cgst.signum()>0)!=(sgst.signum()>0))throw new IllegalArgumentException("Enter both CGST and SGST, or use IGST");
   String fingerprint=receiptFingerprint(supplier,location,reason,items,cgst,sgst,igst,discount,charges);
-  var prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
-  if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
+  var prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint,created_by_username AS createdByUsername FROM direct_goods_receipts WHERE idempotency_key=?",key);
+  if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint,actor.getUsername());
   var registeredSupplier=suppliers.findByIdForUpdate(supplier).orElseThrow(()->new IllegalArgumentException("Supplier not found"));
   if(!registeredSupplier.isActive())throw new IllegalArgumentException("Select an active registered supplier");
-  prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint FROM direct_goods_receipts WHERE idempotency_key=?",key);
-  if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint);
+  prior=db.queryForList("SELECT id,request_fingerprint AS requestFingerprint,created_by_username AS createdByUsername FROM direct_goods_receipts WHERE idempotency_key=?",key);
+  if(!prior.isEmpty())return replayReceipt(prior.get(0),fingerprint,actor.getUsername());
   String no="GRN-"+UUID.randomUUID().toString().substring(0,12).toUpperCase(Locale.ROOT);
   db.update("INSERT INTO direct_goods_receipts(receipt_number,supplier_id,location_id,status,reason,idempotency_key,request_fingerprint,created_by_username,cgst,sgst,igst,discount,charges) VALUES(?,?,?,'DRAFT',?,?,?,?,?,?,?,?,?)",no,supplier,location,reason,key,fingerprint,actor.getUsername(),cgst,sgst,igst,discount,charges);
   long receipt=db.queryForObject("SELECT id FROM direct_goods_receipts WHERE idempotency_key=?",Long.class,key);
@@ -206,9 +206,9 @@ public class DirectGoodsReceiptService {
     """, billId, line.get("id"), line.get("variant_id"), accepted, unitCost, lineAmount);
   }
  }
- private Map<String,Object> replayReceipt(Map<String,Object> prior,String fingerprint){
+ private Map<String,Object> replayReceipt(Map<String,Object> prior,String fingerprint,String actorUsername){
   Object stored=prior.get("requestFingerprint");
-  if(stored==null||!fingerprint.equalsIgnoreCase(String.valueOf(stored)))
+  if(!actorUsername.equals(String.valueOf(prior.get("createdByUsername"))) || stored==null||!fingerprint.equalsIgnoreCase(String.valueOf(stored)))
    throw new IllegalArgumentException("Goods receipt idempotency key was already used with different or unverifiable details");
   return detail(((Number)prior.get("id")).longValue());
  }
