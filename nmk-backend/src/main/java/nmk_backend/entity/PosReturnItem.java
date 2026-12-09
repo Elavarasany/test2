@@ -35,6 +35,9 @@ public class PosReturnItem {
     @Column(name = "refund_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal refundAmount;
 
+    @Column(name = "unit_cost_snapshot", precision = 14, scale = 4)
+    private BigDecimal unitCostSnapshot;
+
     @Column(name = "restock_disposition", nullable = false, length = 20)
     private String restockDisposition;
 
@@ -50,6 +53,8 @@ public class PosReturnItem {
     public void setQuantity(Integer value) { this.quantity = value; }
     public BigDecimal getUnitRefundAmount() { return unitRefundAmount; }
     public void setUnitRefundAmount(BigDecimal value) { this.unitRefundAmount = value; }
+    public BigDecimal getUnitCostSnapshot() { return unitCostSnapshot; }
+    public void setUnitCostSnapshot(BigDecimal value) { unitCostSnapshot = value; }
     public BigDecimal getRefundAmount() { return refundAmount; }
     public void setRefundAmount(BigDecimal value) { this.refundAmount = value; }
     public String getRestockDisposition() { return restockDisposition; }
