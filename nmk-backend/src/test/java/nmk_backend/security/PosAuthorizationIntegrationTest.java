@@ -410,7 +410,7 @@ class PosAuthorizationIntegrationTest {
                 .header("Authorization", "Bearer " + managerToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                  {"locationId":1,"variantId":1,"quantity":1,"idempotencyKey":"test-receive-auth","reason":"test"}
+                  {"locationId":1,"variantId":1,"quantity":1,"unitCost":10.00,"idempotencyKey":"test-receive-auth","reason":"test"}
                   """))
                 .andExpect(status().isForbidden());
     }
