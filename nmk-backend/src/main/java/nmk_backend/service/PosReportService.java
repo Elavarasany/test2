@@ -14,6 +14,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +40,9 @@ public class PosReportService {
 
     @PersistenceContext
     private EntityManager entityManager;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     public PosReportService(
             PosSaleRepository saleRepository,
@@ -194,6 +199,90 @@ public class PosReportService {
         } while (returnPage.hasNext());
 
         return totals.toResponse(locationId, from, to, exchangeCreditApplied);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getCostingReport(
+            Long locationId, LocalDate from, LocalDate to, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || from == null || to == null || to.isBefore(from)) {
+            throw new IllegalArgumentException("Location and a valid date range are required");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new IllegalArgumentException("Costing report date range cannot exceed 367 calendar days");
+        }
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+        var start = from.atStartOfDay();
+        var end = to.plusDays(1).atStartOfDay();
+
+        Map<String, Object> inventory = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS variantCount,
+                       COALESCE(SUM(on_hand_quantity),0) AS onHandQuantity,
+                       COALESCE(SUM(reserved_quantity),0) AS reservedQuantity,
+                       COALESCE(SUM(CASE WHEN cost_initialized=1 THEN 1 ELSE 0 END),0) AS costedVariants,
+                       COALESCE(SUM(CASE WHEN on_hand_quantity>0 AND cost_initialized=0 THEN 1 ELSE 0 END),0) AS uncostedVariants,
+                       COALESCE(SUM(CASE WHEN cost_initialized=1 THEN on_hand_quantity*average_unit_cost ELSE 0 END),0) AS knownInventoryValue
+                FROM inventory_balances WHERE location_id=?
+                """, locationId);
+
+        Map<String, Object> sales = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS saleLineCount,
+                       COALESCE(SUM(quantity*unit_cost_snapshot),0) AS costOfGoodsSold,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedSaleLines
+                FROM pos_sale_items i JOIN pos_sales s ON s.id=i.sale_id
+                WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
+                """, locationId, start, end);
+
+        Map<String, Object> returns = jdbcTemplate.queryForMap("""
+                SELECT COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' THEN quantity*unit_cost_snapshot ELSE 0 END),0) AS returnedStockCost,
+                       COALESCE(SUM(CASE WHEN restock_disposition='RESTOCK' AND unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedRestockLines,
+                       COALESCE(SUM(refund_amount),0) AS refunds
+                FROM pos_return_items i JOIN pos_returns r ON r.id=i.return_id
+                WHERE r.location_id=? AND r.created_at>=? AND r.created_at<?
+                """, locationId, start, end);
+
+        BigDecimal knownInventoryValue = new BigDecimal(String.valueOf(inventory.get("knownInventoryValue")));
+        BigDecimal cogs = new BigDecimal(String.valueOf(sales.get("costOfGoodsSold")));
+        BigDecimal returnedCost = new BigDecimal(String.valueOf(returns.get("returnedStockCost")));
+        BigDecimal netCogs = cogs.subtract(returnedCost).max(ZERO).setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal netSales = Optional.ofNullable(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(grand_total),0) FROM pos_sales
+                WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?
+                """, BigDecimal.class, locationId, start, end)).orElse(ZERO);
+        BigDecimal refunds = new BigDecimal(String.valueOf(returns.get("refunds")));
+        long uncostedInventory = ((Number) inventory.get("uncostedVariants")).longValue();
+        long uncostedSales = ((Number) sales.get("uncostedSaleLines")).longValue();
+        long uncostedReturns = ((Number) returns.get("uncostedRestockLines")).longValue();
+        boolean inventoryComplete = uncostedInventory == 0;
+        boolean profitabilityComplete = uncostedSales == 0 && uncostedReturns == 0;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("locationId", locationId);
+        result.put("from", from);
+        result.put("to", to);
+        result.put("variantCount", inventory.get("variantCount"));
+        result.put("onHandQuantity", inventory.get("onHandQuantity"));
+        result.put("reservedQuantity", inventory.get("reservedQuantity"));
+        result.put("costedVariants", inventory.get("costedVariants"));
+        result.put("uncostedVariants", uncostedInventory);
+        result.put("knownInventoryValue", knownInventoryValue.setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("inventoryValuationComplete", inventoryComplete);
+        result.put("inventoryValue", inventoryComplete ? knownInventoryValue.setScale(2, java.math.RoundingMode.HALF_UP) : null);
+        result.put("saleLines", sales.get("saleLineCount"));
+        result.put("uncostedSaleLines", uncostedSales);
+        result.put("costOfGoodsSold", cogs.setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("restockedReturnLines", returns.get("uncostedRestockLines"));
+        result.put("uncostedRestockLines", uncostedReturns);
+        result.put("returnedStockCost", returnedCost.setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("netCostOfGoodsSold", netCogs);
+        result.put("netSales", netSales.subtract(refunds).setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("refunds", refunds.setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("grossProfit", profitabilityComplete
+                ? netSales.subtract(refunds).subtract(netCogs).setScale(2, java.math.RoundingMode.HALF_UP)
+                : null);
+        result.put("profitabilityComplete", profitabilityComplete);
+        return result;
     }
 
     private static class ReportAccumulator {
