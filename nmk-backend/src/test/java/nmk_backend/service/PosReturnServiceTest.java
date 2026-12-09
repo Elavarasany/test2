@@ -278,4 +278,36 @@ class PosReturnServiceTest {
     }
 
 
+    @Test
+    void damagedAndDiscardedReturnsRequireReasonsAndNeverRestockSellableStock() {
+        PosReturnRequest damagedWithoutReason = new PosReturnRequest(
+                99L, "Customer returned damaged item", "return-damaged-no-reason",
+                List.of(new PosReturnItemRequest(11L, 1, "DAMAGED", null)),
+                List.of(new PosRefundPaymentRequest("CASH", new BigDecimal("90.00"), null))
+        );
+        assertThrows(IllegalArgumentException.class,
+                () -> service.processReturn(1L, damagedWithoutReason, "manager.one"));
+        verify(returnRepository, never()).saveAndFlush(any());
+
+        PosReturnRequest damaged = new PosReturnRequest(
+                99L, "Customer returned damaged item", "return-damaged",
+                List.of(new PosReturnItemRequest(11L, 1, "DAMAGED", "Lens coating scratched")),
+                List.of(new PosRefundPaymentRequest("CASH", new BigDecimal("90.00"), null))
+        );
+        PosReturnResponse damagedResponse = service.processReturn(1L, damaged, "manager.one");
+        assertEquals("DAMAGED", damagedResponse.items().get(0).restockDisposition());
+        assertEquals("Lens coating scratched", damagedResponse.items().get(0).dispositionReason());
+
+        PosReturnRequest discarded = new PosReturnRequest(
+                99L, "Customer returned unusable item", "return-discarded",
+                List.of(new PosReturnItemRequest(11L, 1, "DISCARD", "Frame is broken beyond repair")),
+                List.of(new PosRefundPaymentRequest("CASH", new BigDecimal("90.00"), null))
+        );
+        PosReturnResponse discardedResponse = service.processReturn(1L, discarded, "manager.one");
+        assertEquals("DISCARD", discardedResponse.items().get(0).restockDisposition());
+        assertEquals("Frame is broken beyond repair", discardedResponse.items().get(0).dispositionReason());
+
+        verifyNoInteractions(inventoryService);
+    }
+
 }
