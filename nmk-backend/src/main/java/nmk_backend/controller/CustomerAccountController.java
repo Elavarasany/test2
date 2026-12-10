@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/admin/customer-accounts")
+@RequestMapping("/api/admin/online-customer-accounts")
 public class CustomerAccountController {
     private final CustomerAccountService customerAccountService;
 
