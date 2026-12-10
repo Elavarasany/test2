@@ -1,0 +1,65 @@
+package nmk_backend.service;
+import nmk_backend.entity.Order;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.net.URI;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+@Service
+public class OnlineOrderWhatsAppService {
+ private static final Logger log=LoggerFactory.getLogger(OnlineOrderWhatsAppService.class);
+ private final JdbcTemplate jdbc; private final ObjectMapper mapper; private final HttpClient http=HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
+ @Value("${app.whatsapp.enabled:false}") private boolean enabled;
+ @Value("${app.whatsapp.api-version:v25.0}") private String apiVersion;
+ @Value("${app.whatsapp.phone-number-id:}") private String phoneNumberId;
+ @Value("${app.whatsapp.access-token:}") private String accessToken;
+ @Value("${app.whatsapp.order-confirmation-template:nmk_order_confirmation}") private String confirmationTemplate;
+ @Value("${app.whatsapp.order-dispatched-template:nmk_order_dispatched}") private String dispatchedTemplate;
+ @Value("${app.whatsapp.order-template-language:en}") private String language;
+ @Value("${app.whatsapp.default-country-code:91}") private String countryCode;
+ public OnlineOrderWhatsAppService(JdbcTemplate jdbc,ObjectMapper mapper){this.jdbc=jdbc;this.mapper=mapper;}
+ @Transactional public void enqueueOrderConfirmation(Order order){
+  String phone=normalizePhone(order.getPhone()); String key="ORDER_CONFIRMATION:"+order.getId();
+  insert(order.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,String.valueOf(order.getId()),order.getTotalAmount()==null?"0.00":order.getTotalAmount().toPlainString(),order.getPaymentStatus());
+  if(phone==null) jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer mobile number is missing or invalid' WHERE event_key=?",key);
+ }
+ @Transactional public Map<String,Object> enqueueDispatch(Long orderId,String trackingUrl){
+  String url=validateUrl(trackingUrl); String phone=jdbc.query("SELECT phone FROM customer_orders WHERE id=?",rs->rs.next()?normalizePhone(rs.getString(1)):null,orderId);
+  if(phone==null) throw new IllegalArgumentException("A valid customer mobile number is required before dispatch.");
+  String key="ORDER_DISPATCH:"+orderId+":"+sha(url); insert(orderId,"ORDER_DISPATCHED",key,phone,dispatchedTemplate,String.valueOf(orderId),url,null); return status(orderId);
+ }
+ @Transactional(readOnly=true) public Map<String,Object> status(Long orderId){
+  List<Map<String,Object>> rows=jdbc.query("SELECT event_type,status,attempts,provider_message_id,last_error,sent_at,template_name FROM online_order_whatsapp_outbox WHERE order_id=? ORDER BY id",(rs,n)->{Map<String,Object> m=new LinkedHashMap<>();m.put("eventType",rs.getString(1));m.put("status",rs.getString(2));m.put("attempts",rs.getInt(3));m.put("providerMessageId",rs.getString(4));m.put("lastError",rs.getString(5));m.put("sentAt",rs.getTimestamp(6));m.put("templateName",rs.getString(7));return m;},orderId); return Map.of("orderId",orderId,"notifications",rows);
+ }
+ private void insert(Long id,String type,String key,String phone,String template,String p1,String p2,String p3){
+  jdbc.update("INSERT INTO online_order_whatsapp_outbox(order_id,event_type,event_key,recipient_phone,template_name,template_language,parameter_1,parameter_2,parameter_3,status,attempts,next_attempt_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'PENDING',0,NOW(),NOW(),NOW()) ON DUPLICATE KEY UPDATE event_key=event_key",id,type,key,phone,template,language,p1,p2,p3);
+ }
+ @Scheduled(fixedDelayString="${app.whatsapp.retry-delay-ms:60000}") public void dispatchDue(){
+  if(!enabled||blank(phoneNumberId)||blank(accessToken)) return;
+  List<Long> ids=jdbc.query("SELECT id FROM online_order_whatsapp_outbox WHERE status IN ('PENDING','FAILED') AND attempts<5 AND next_attempt_at<=NOW() ORDER BY id LIMIT 20",(rs,n)->rs.getLong(1));
+  for(Long id:ids) if(jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SENDING',attempts=attempts+1,updated_at=NOW() WHERE id=? AND status IN ('PENDING','FAILED') AND attempts<5 AND next_attempt_at<=NOW()",id)==1) sendOne(id);
+ }
+ private void sendOne(Long id){try{
+  Map<String,Object> d=jdbc.query("SELECT recipient_phone,template_name,template_language,parameter_1,parameter_2,parameter_3 FROM online_order_whatsapp_outbox WHERE id=?",rs->{if(!rs.next())throw new IllegalStateException("Outbox record missing");Map<String,Object> m=new LinkedHashMap<>();for(int i=1;i<=6;i++)m.put("v"+i,rs.getString(i));return m;},id);
+  List<Map<String,Object>> ps=new ArrayList<>(); for(int i=4;i<=6;i++){Object v=d.get("v"+i);if(v!=null)ps.add(Map.of("type","text","text",String.valueOf(v)));}
+  Map<String,Object> comp=Map.of("type","body","parameters",ps);Map<String,Object> tpl=Map.of("name",d.get("v2"),"language",Map.of("code",d.get("v3")),"components",List.of(comp));
+  Map<String,Object> msg=Map.of("messaging_product","whatsapp","to",d.get("v1"),"type","template","template",tpl);
+  HttpRequest req=HttpRequest.newBuilder(URI.create("https://graph.facebook.com/"+apiVersion+"/"+phoneNumberId+"/messages")).header("Authorization","Bearer "+accessToken).header("Content-Type","application/json").timeout(java.time.Duration.ofSeconds(30)).POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(msg))).build();
+  HttpResponse<String> res=http.send(req,HttpResponse.BodyHandlers.ofString());JsonNode json=mapper.readTree(res.body());if(res.statusCode()<200||res.statusCode()>=300)throw new IllegalStateException(json.path("error").path("message").asText("Meta API failed"));
+  String wamid=json.path("messages").path(0).path("id").asText("");if(wamid.isBlank())throw new IllegalStateException("Meta response did not include message ID");
+  jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SENT',provider_message_id=?,sent_at=NOW(),last_error=NULL,updated_at=NOW() WHERE id=?",wamid,id);
+ }catch(Exception ex){String err=ex.getMessage()==null?"WhatsApp send failed":ex.getMessage();if(err.length()>900)err=err.substring(0,900);jdbc.update("UPDATE online_order_whatsapp_outbox SET status='FAILED',last_error=?,next_attempt_at=DATE_ADD(NOW(),INTERVAL LEAST(POW(2,attempts),60) MINUTE),updated_at=NOW() WHERE id=?",err,id);log.warn("Online order WhatsApp failed; outboxId={}, exceptionType={}",id,ex.getClass().getSimpleName());}}
+ private String normalizePhone(String raw){if(raw==null)return null;String d=raw.replaceAll("[^0-9]","");if(d.length()==10)d=countryCode+d;return d.length()>=11&&d.length()<=15?d:null;}
+ private static String validateUrl(String raw){try{URI u=URI.create(raw==null?"":raw.trim());if(!"https".equalsIgnoreCase(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getFragment()!=null||raw.length()>2048)throw new IllegalArgumentException();return u.toASCIIString();}catch(RuntimeException e){throw new IllegalArgumentException("Tracking URL must be a valid HTTPS URL without credentials or fragments.");}}
+ private static String sha(String s){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
+ private static boolean blank(String s){return s==null||s.isBlank();}
+}
