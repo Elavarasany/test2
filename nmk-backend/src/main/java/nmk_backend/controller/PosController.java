@@ -312,7 +312,8 @@ public class PosController {
             return ResponseEntity.ok(whatsAppBillService.saveConsent(
                     rawPhone == null ? null : String.valueOf(rawPhone),
                     optedIn,
-                    request.get("source") == null ? "IN_STORE" : String.valueOf(request.get("source"))
+                    request.get("source") == null ? "IN_STORE" : String.valueOf(request.get("source")),
+                    request.get("saleId") instanceof Number ? ((Number) request.get("saleId")).longValue() : null
             ));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
