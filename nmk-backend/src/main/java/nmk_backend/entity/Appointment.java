@@ -39,6 +39,9 @@ public class Appointment {
 
     private String status;
 
+    @Column(name = "whatsapp_opt_in", nullable = false)
+    private boolean whatsappOptIn;
+
     private LocalDateTime createdAt;
 
     @PrePersist
@@ -107,6 +110,10 @@ public class Appointment {
     public void setStatus(String status) {
         this.status = status;
     }
+
+    public boolean isWhatsappOptIn() { return whatsappOptIn; }
+
+    public void setWhatsappOptIn(boolean whatsappOptIn) { this.whatsappOptIn = whatsappOptIn; }
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
