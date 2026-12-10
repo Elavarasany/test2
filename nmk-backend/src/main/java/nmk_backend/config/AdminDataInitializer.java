@@ -122,6 +122,7 @@ public class AdminDataInitializer {
                     websiteImageRepository,
                     "STORE",
                     "Store Interior",
+                    "https://images.squarespace-cdn.com/content/v1/5795d7c2b8a79baa23ced763/7afb38d5-1a68-4cd7-bc55-b05d95bd2211/SV7_5416.jpg",
                     "https://vibeoptometry.com/site/assets/files/6560/lobby_2.jpg",
                     "https://images.unsplash.com/photo-1574258495973-f010dfbb5371?w=1000",
                     "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1600&q=85"
