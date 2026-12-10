@@ -27,17 +27,14 @@ public class PrescriptionImageKitService {
     private static final Set<String> ALLOWED_FORMATS = Set.of("jpg", "jpeg", "png", "webp", "pdf");
 
     private final String urlEndpoint;
-    private final String publicKey;
     private final String privateKey;
     private final ImageKitClient imageKit;
 
     public PrescriptionImageKitService(
             @Value("${imagekit.url-endpoint:}") String urlEndpoint,
-            @Value("${imagekit.public-key:}") String publicKey,
             @Value("${imagekit.private-key:}") String privateKey
     ) {
         this.urlEndpoint = urlEndpoint == null ? "" : urlEndpoint.trim().replaceAll("/+$", "");
-        this.publicKey = publicKey == null ? "" : publicKey.trim();
         this.privateKey = privateKey == null ? "" : privateKey.trim();
         this.imageKit = this.privateKey.isBlank()
                 ? null
@@ -144,7 +141,7 @@ public class PrescriptionImageKitService {
     }
 
     private void requireConfigured() {
-        if (urlEndpoint.isBlank() || publicKey.isBlank() || privateKey.isBlank() || imageKit == null) {
+        if (urlEndpoint.isBlank() || privateKey.isBlank() || imageKit == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Secure prescription storage is not configured.");
         }
