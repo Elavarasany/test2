@@ -448,8 +448,7 @@ public class AdminOrderController {
         }
 
         String newStatus = request.status().trim().toUpperCase();
-        if ("SHIPPED".equals(newStatus)) return ResponseEntity.badRequest().body(Map.of("message","Use the ST Courier dispatch form to save the tracking URL and queue the dispatch notification."));
-        if ("SHIPPED".equals(newStatus)) return ResponseEntity.badRequest().body(Map.of("message","Use the ST Courier dispatch form to save the tracking URL and queue the dispatch notification."));
+        if ("SHIPPED".equals(newStatus)) return ResponseEntity.badRequest().body(Map.of("message", "Use the courier dispatch form to save a tracking URL and queue the dispatch notification."));
 
         if (!ALLOWED_STATUSES.contains(newStatus)) {
             return ResponseEntity.badRequest()
@@ -603,7 +602,7 @@ public class AdminOrderController {
     }
 
 
-    // Dispatch is the single source of truth for saving the ST Courier URL,
+    // Dispatch is the single source of truth for saving the courier URL,
     // moving the order to SHIPPED, and queuing the matching WhatsApp notification.
     @PutMapping("/{id}/delivery")
     @Transactional
@@ -639,7 +638,7 @@ public class AdminOrderController {
                         ));
                     }
                     if (changed) {
-                        order.setCourierName("ST Courier");
+                        order.setCourierName("Courier");
                         order.setTrackingNumber(newUrl);
                         order.setShippedAt(java.time.LocalDateTime.now());
                         order.setOrderStatus("SHIPPED");
@@ -652,7 +651,7 @@ public class AdminOrderController {
                     return ResponseEntity.ok(Map.of(
                             "message", changed ? "Order dispatched. WhatsApp notification queued." : "This tracking URL is already saved; no duplicate message was queued.",
                             "orderId", id,
-                            "courierName", "ST Courier",
+                            "courierName", "Courier",
                             "trackingUrl", newUrl,
                             "orderStatus", order.getOrderStatus(),
                             "whatsapp", onlineOrderWhatsAppService == null ? Map.of() : onlineOrderWhatsAppService.status(id)
