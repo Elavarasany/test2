@@ -64,45 +64,6 @@ public class AppointmentController {
         this.businessZone = ZoneId.of(businessTimeZone);
         this.clock = clock.withZone(this.businessZone);
     }
-    @DeleteMapping("/clear")
-    @Transactional
-    public ResponseEntity<?> clearAllAppointments(
-            @RequestHeader(
-                    value = "X-Admin-Action-Authorization",
-                    required = false
-            ) String authorizationToken,
-            Authentication authentication
-    ) {
-        try {
-            if (authentication == null) {
-                return ResponseEntity.status(401).body(
-                        Map.of("message", "Admin login required")
-                );
-            }
-
-            authorizationService.consumeAuthorization(
-                    authentication.getName(),
-                    authorizationToken,
-                    "CLEAR_APPOINTMENTS"
-            );
-
-            lockAppointmentBookings();
-            long deletedCount = appointmentRepository.count();
-
-            appointmentRepository.deleteAll();
-
-            return ResponseEntity.ok(Map.of(
-                    "message", "All appointments deleted successfully",
-                    "deletedCount", deletedCount
-            ));
-
-        } catch (IllegalArgumentException exception) {
-            return ResponseEntity.status(403).body(
-                    Map.of("message", exception.getMessage())
-            );
-        }
-    }
-
     // Customer: Book an appointment
     @PostMapping
     @Transactional
@@ -206,8 +167,8 @@ public class AppointmentController {
         String current = appointment.getStatus() == null ? "PENDING" : appointment.getStatus();
         String status = request.status();
         boolean allowed = switch (current) {
-            case "PENDING" -> Set.of("CONFIRMED", "CANCELLED").contains(status);
-            case "CONFIRMED" -> Set.of("COMPLETED", "CANCELLED").contains(status);
+            case "PENDING" -> Set.of("CONFIRMED", "REJECTED", "CANCELLED").contains(status);
+            case "CONFIRMED" -> Set.of("COMPLETED", "NO_SHOW", "CANCELLED").contains(status);
             default -> false;
         };
         if (current.equals(status)) {
