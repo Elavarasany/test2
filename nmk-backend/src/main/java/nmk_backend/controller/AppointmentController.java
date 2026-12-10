@@ -69,6 +69,16 @@ public class AppointmentController {
         this.businessZone = ZoneId.of(businessTimeZone);
         this.clock = clock.withZone(this.businessZone);
     }
+    AppointmentController(
+            AppointmentRepository appointmentRepository,
+            AdminActionAuthorizationService authorizationService,
+            JdbcTemplate jdbcTemplate,
+            String businessTimeZone,
+            Clock clock
+    ) {
+        this(appointmentRepository, authorizationService, jdbcTemplate, null, businessTimeZone, clock);
+    }
+
     // Customer: Book an appointment
     @PostMapping
     @Transactional
