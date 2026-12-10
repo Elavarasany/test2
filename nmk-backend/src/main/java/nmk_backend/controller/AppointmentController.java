@@ -28,6 +28,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 import nmk_backend.service.AdminActionAuthorizationService;
+import nmk_backend.service.AppointmentWhatsAppService;
 import org.springframework.security.core.Authentication;
 
 @RestController
@@ -39,15 +40,17 @@ public class AppointmentController {
     private final ZoneId businessZone;
     private final Clock clock;
     private final JdbcTemplate jdbcTemplate;
+    private final AppointmentWhatsAppService appointmentWhatsAppService;
 
     @Autowired
     public AppointmentController(
             AppointmentRepository appointmentRepository,
             AdminActionAuthorizationService authorizationService,
             JdbcTemplate jdbcTemplate,
+            AppointmentWhatsAppService appointmentWhatsAppService,
             @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone
     ) {
-        this(appointmentRepository, authorizationService, jdbcTemplate,
+        this(appointmentRepository, authorizationService, jdbcTemplate, appointmentWhatsAppService,
                 businessTimeZone, Clock.system(ZoneId.of(businessTimeZone)));
     }
 
@@ -55,52 +58,25 @@ public class AppointmentController {
             AppointmentRepository appointmentRepository,
             AdminActionAuthorizationService authorizationService,
             JdbcTemplate jdbcTemplate,
+            AppointmentWhatsAppService appointmentWhatsAppService,
             String businessTimeZone,
             Clock clock
     ) {
         this.appointmentRepository = appointmentRepository;
         this.authorizationService = authorizationService;
         this.jdbcTemplate = jdbcTemplate;
+        this.appointmentWhatsAppService = appointmentWhatsAppService;
         this.businessZone = ZoneId.of(businessTimeZone);
         this.clock = clock.withZone(this.businessZone);
     }
-    @DeleteMapping("/clear")
-    @Transactional
-    public ResponseEntity<?> clearAllAppointments(
-            @RequestHeader(
-                    value = "X-Admin-Action-Authorization",
-                    required = false
-            ) String authorizationToken,
-            Authentication authentication
+    AppointmentController(
+            AppointmentRepository appointmentRepository,
+            AdminActionAuthorizationService authorizationService,
+            JdbcTemplate jdbcTemplate,
+            String businessTimeZone,
+            Clock clock
     ) {
-        try {
-            if (authentication == null) {
-                return ResponseEntity.status(401).body(
-                        Map.of("message", "Admin login required")
-                );
-            }
-
-            authorizationService.consumeAuthorization(
-                    authentication.getName(),
-                    authorizationToken,
-                    "CLEAR_APPOINTMENTS"
-            );
-
-            lockAppointmentBookings();
-            long deletedCount = appointmentRepository.count();
-
-            appointmentRepository.deleteAll();
-
-            return ResponseEntity.ok(Map.of(
-                    "message", "All appointments deleted successfully",
-                    "deletedCount", deletedCount
-            ));
-
-        } catch (IllegalArgumentException exception) {
-            return ResponseEntity.status(403).body(
-                    Map.of("message", exception.getMessage())
-            );
-        }
+        this(appointmentRepository, authorizationService, jdbcTemplate, null, businessTimeZone, clock);
     }
 
     // Customer: Book an appointment
@@ -206,8 +182,8 @@ public class AppointmentController {
         String current = appointment.getStatus() == null ? "PENDING" : appointment.getStatus();
         String status = request.status();
         boolean allowed = switch (current) {
-            case "PENDING" -> Set.of("CONFIRMED", "CANCELLED").contains(status);
-            case "CONFIRMED" -> Set.of("COMPLETED", "CANCELLED").contains(status);
+            case "PENDING" -> Set.of("CONFIRMED", "REJECTED", "CANCELLED").contains(status);
+            case "CONFIRMED" -> Set.of("COMPLETED", "NO_SHOW", "CANCELLED").contains(status);
             default -> false;
         };
         if (current.equals(status)) {
@@ -219,9 +195,19 @@ public class AppointmentController {
             ));
         }
         appointment.setStatus(status);
-
-        return ResponseEntity.ok(AppointmentResponse.from(appointmentRepository.save(appointment)));
+        Appointment saved = appointmentRepository.save(appointment);
+        if ("CONFIRMED".equals(status) && appointmentWhatsAppService != null) {
+            appointmentWhatsAppService.enqueueConfirmation(saved);
+        }
+        return ResponseEntity.ok(AppointmentResponse.from(saved));
     }
+    @GetMapping("/{id}/whatsapp")
+    public ResponseEntity<?> getWhatsAppStatus(@PathVariable Long id) {
+        if (!appointmentRepository.existsById(id)) return ResponseEntity.notFound().build();
+        if (appointmentWhatsAppService == null) return ResponseEntity.status(503).body(Map.of("message", "Appointment WhatsApp status is unavailable."));
+        return ResponseEntity.ok(appointmentWhatsAppService.status(id));
+    }
+
     private void lockAppointmentBookings() {
         try {
             jdbcTemplate.queryForObject(
