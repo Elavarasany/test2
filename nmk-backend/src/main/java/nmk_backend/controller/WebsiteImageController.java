@@ -42,7 +42,7 @@ public class WebsiteImageController {
     }
 
     @PutMapping("/admin/website-images/{imageKey}")
-    public ResponseEntity<?> saveWebsiteImage(
+    public ResponseEntity<WebsiteImage> saveWebsiteImage(
             @PathVariable String imageKey,
             @Valid @RequestBody WebsiteImage updatedImage) {
 
@@ -57,10 +57,7 @@ public class WebsiteImageController {
                 || isCategoryImageKey;
 
         if (!isAllowedImageKey) {
-            return ResponseEntity.badRequest().body(Map.of(
-                    "message", "Unsupported website image key: " + imageKey,
-                    "normalizedKey", normalizedImageKey
-            ));
+            return ResponseEntity.badRequest().build();
         }
 
         WebsiteImage image = websiteImageRepository
