@@ -69,32 +69,50 @@ public class AdminDataInitializer {
                     "https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=1200"
             );
 
-            saveImageIfMissing(
+            saveOrUpdateCategoryDefault(
                     websiteImageRepository,
                     "CATEGORY_EYEGLASSES",
                     "Eyeglasses",
+                    "https://images.squarespace-cdn.com/content/v1/61922daa18cacb2b6b0c57d1/0ebb6737-cc72-4b3d-8eaf-2768db7b88cf/Eyewear-product-photography-banner-campaign.jpg",
                     "https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=700"
             );
 
-            saveImageIfMissing(
+            saveOrUpdateCategoryDefault(
                     websiteImageRepository,
                     "CATEGORY_SUNGLASSES",
                     "Sunglasses",
+                    "https://images.unsplash.com/photo-1659336340455-d759f5ad1bad?w=1200&auto=format&fit=crop&w=900&q=85",
                     "https://images.unsplash.com/photo-1508296695146-257a814070b4?w=700"
             );
 
-            saveImageIfMissing(
+            saveOrUpdateCategoryDefault(
                     websiteImageRepository,
-                    "CATEGORY_CONTACT_LENSES",
-                    "Contact Lenses",
-                    "https://images.unsplash.com/photo-1574258495973-f010dfbb5371?w=700"
+                    "CATEGORY_POWER_SUNGLASSES",
+                    "Power Sunglasses",
+                    "https://www.zeiss.com/content/dam/vis-b2b/reference-master/images/lenses/sunglasses/sunglasses-portfolio/urban-outdoor/sun_benefit_02_01.jpg/_jcr_content/renditions/original.image_file.1707.1280.107%2C0%2C1814%2C1280.file/sun_benefit_02_01.jpg"
             );
 
-            saveImageIfMissing(
+            saveOrUpdateCategoryDefault(
                     websiteImageRepository,
                     "CATEGORY_COMPUTER_GLASSES",
                     "Computer Glasses",
+                    "https://www.welkinsoptic.com/categoryimg/computerglasses.jpg",
                     "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=700"
+            );
+
+            saveOrUpdateCategoryDefault(
+                    websiteImageRepository,
+                    "CATEGORY_CONTACT_LENSES",
+                    "Contact Lenses",
+                    "https://web.tradekorea.com/product/981/749981/dailyfit%20clear53%20-11.jpg",
+                    "https://images.unsplash.com/photo-1574258495973-f010dfbb5371?w=700"
+            );
+
+            saveOrUpdateCategoryDefault(
+                    websiteImageRepository,
+                    "CATEGORY_ACCESSORIES",
+                    "Accessories",
+                    "https://dgtopticians.com/cdn/shop/articles/Luxury_Eyewear_Care_Guide.png?v=1749903318&width=1200"
             );
 
             saveImageIfMissing(
@@ -106,6 +124,37 @@ public class AdminDataInitializer {
 
             System.out.println("Website image initialization completed.");
         };
+    }
+
+    private void saveOrUpdateCategoryDefault(
+            WebsiteImageRepository repository,
+            String key,
+            String title,
+            String url,
+            String... previousDefaultUrls
+    ) {
+        var existing = repository.findByImageKey(key);
+        if (existing.isEmpty()) {
+            WebsiteImage image = new WebsiteImage();
+            image.setImageKey(key);
+            image.setTitle(title);
+            image.setImageUrl(url);
+            repository.save(image);
+            System.out.println("Added website image: " + key);
+            return;
+        }
+
+        WebsiteImage image = existing.get();
+        String currentUrl = image.getImageUrl();
+        for (String previousDefaultUrl : previousDefaultUrls) {
+            if (previousDefaultUrl.equals(currentUrl)) {
+                image.setTitle(title);
+                image.setImageUrl(url);
+                repository.save(image);
+                System.out.println("Updated default website image: " + key);
+                return;
+            }
+        }
     }
 
     private void saveImageIfMissing(
