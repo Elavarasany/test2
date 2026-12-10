@@ -29,8 +29,6 @@ import java.util.HexFormat;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -1093,14 +1091,7 @@ public class OrderService {
                 out.put("assetProof", tokenText(rx.get("assetProof")));
                 out.put("imageName", fileName == null ? "" : fileName.trim());
             } else {
-                // Preserve access to older orders while new uploads move to private assets.
-                String url = urlText(rx.get("imageUrl"));
-                if (!isAllowedPrescriptionImageUrl(url)) {
-                    throw new IllegalArgumentException("The prescription image link is not valid.");
-                }
-                out.put("mode", "image");
-                out.put("imageUrl", url);
-                out.put("imageName", fileName == null ? "" : fileName.trim());
+                throw new IllegalArgumentException("A valid ImageKit prescription upload is required.");
             }
 
         } else if ("contact".equalsIgnoreCase(lensKind)) {
@@ -1240,27 +1231,6 @@ public class OrderService {
         }
 
         return eye;
-    }
-
-    public static boolean isAllowedPrescriptionImageUrl(String value) {
-        if (value == null || value.isBlank() || value.length() > 2048) {
-            return false;
-        }
-        try {
-            URI uri = new URI(value.trim());
-            String path = uri.getRawPath();
-            return "https".equalsIgnoreCase(uri.getScheme())
-                    && "res.cloudinary.com".equalsIgnoreCase(uri.getHost())
-                    && uri.getUserInfo() == null
-                    && uri.getPort() == -1
-                    && uri.getRawQuery() == null
-                    && uri.getRawFragment() == null
-                    && path != null
-                    && path.contains("/nmk-prescriptions/")
-                    && !path.contains("\\..");
-        } catch (URISyntaxException invalidUri) {
-            return false;
-        }
     }
 
     private String tokenText(Object value) {
