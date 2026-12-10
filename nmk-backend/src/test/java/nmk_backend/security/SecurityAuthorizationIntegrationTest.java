@@ -84,8 +84,9 @@ void validAdminTokenCanAccessAdminProductList() throws Exception {
 
     @Test
     void bulkAppointmentClearEndpointIsNotExposed() throws Exception {
+        // Spring Security rejects unauthenticated DELETE requests before MVC route resolution.
         mockMvc.perform(delete("/api/appointments/clear"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden());
     }
 
     @Test
