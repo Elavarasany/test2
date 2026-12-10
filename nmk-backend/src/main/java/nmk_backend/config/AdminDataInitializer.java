@@ -122,8 +122,9 @@ public class AdminDataInitializer {
                     websiteImageRepository,
                     "STORE",
                     "Store Interior",
-                    "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1600&q=85",
-                    "https://images.unsplash.com/photo-1574258495973-f010dfbb5371?w=1000"
+                    "https://vibeoptometry.com/site/assets/files/6560/lobby_2.jpg",
+                    "https://images.unsplash.com/photo-1574258495973-f010dfbb5371?w=1000",
+                    "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1600&q=85"
             );
 
             System.out.println("Website image initialization completed.");
