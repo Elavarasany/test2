@@ -435,6 +435,7 @@ public class AdminOrderController {
         }
 
         String newStatus = request.status().trim().toUpperCase();
+        if ("SHIPPED".equals(newStatus)) return ResponseEntity.badRequest().body(Map.of("message","Use the ST Courier dispatch form to save the tracking URL and queue the dispatch notification."));
 
         if (!ALLOWED_STATUSES.contains(newStatus)) {
             return ResponseEntity.badRequest()
@@ -517,7 +518,7 @@ public class AdminOrderController {
                                 "SHIPPED".equals(newStatus);
 
                         case "SHIPPED" ->
-                                "OUT_FOR_DELIVERY".equals(newStatus);
+                                "OUT_FOR_DELIVERY".equals(newStatus) || "DELIVERED".equals(newStatus);
 
                         case "OUT_FOR_DELIVERY" ->
                                 "DELIVERED".equals(newStatus);
