@@ -21,6 +21,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @EntityGraph(attributePaths = "items")
     Optional<Order> findByTrackingToken(String trackingToken);
 
+    long countByCustomer_Id(Long customerId);
+
+    List<Order> findByCustomer_IdOrderByOrderDateDesc(Long customerId);
+
+
+
     @Query("""
         SELECT o
         FROM Order o

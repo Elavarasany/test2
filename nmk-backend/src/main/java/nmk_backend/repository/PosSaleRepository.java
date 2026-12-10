@@ -16,6 +16,12 @@ public interface PosSaleRepository extends JpaRepository<PosSale, Long> {
 
     Optional<PosSale> findByIdempotencyKey(String idempotencyKey);
 
+    long countByCustomer_Id(Long customerId);
+
+    List<PosSale> findByCustomer_IdOrderByCreatedAtDesc(Long customerId);
+
+
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM PosSale s WHERE s.idempotencyKey = :idempotencyKey")
     Optional<PosSale> findByIdempotencyKeyForUpdate(@Param("idempotencyKey") String idempotencyKey);

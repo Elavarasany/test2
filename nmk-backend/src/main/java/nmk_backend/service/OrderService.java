@@ -66,6 +66,7 @@ public class OrderService {
     private final String checkoutLocationCode;
     private final PrescriptionCloudinaryService prescriptionStorage;
     private final CustomerIdentityService customerIdentityService;
+    private final CustomerAccountService customerAccountService;
 
     @Autowired
     public OrderService(
@@ -76,6 +77,7 @@ public class OrderService {
             InventoryService inventoryService,
             PrescriptionCloudinaryService prescriptionStorage,
             CustomerIdentityService customerIdentityService,
+            CustomerAccountService customerAccountService,
             @Value("${inventory.checkout.location-code:}") String checkoutLocationCode
     ) {
         this.orderRepository = orderRepository;
@@ -85,9 +87,11 @@ public class OrderService {
         this.inventoryService = inventoryService;
         this.prescriptionStorage = prescriptionStorage;
         this.customerIdentityService = customerIdentityService;
+        this.customerAccountService = customerAccountService;
         this.checkoutLocationCode = checkoutLocationCode;
     }
 
+    // Retained for focused legacy unit tests that do not exercise uploaded assets.
     // Retained for focused legacy unit tests that do not exercise uploaded assets.
     public OrderService(
             OrderRepository orderRepository,
@@ -97,8 +101,17 @@ public class OrderService {
             InventoryService inventoryService,
             String checkoutLocationCode
     ) {
-        this(orderRepository, productRepository, variantRepository, locationRepository,
-                inventoryService, null, null, checkoutLocationCode);
+        this(
+                orderRepository,
+                productRepository,
+                variantRepository,
+                locationRepository,
+                inventoryService,
+                null,
+                null,
+                null,
+                checkoutLocationCode
+        );
     }
 
     @Transactional
@@ -245,8 +258,15 @@ public class OrderService {
         order.setEmail(request.getEmail());
         order.setPhone(request.getPhone());
         order.setWhatsappOptIn(request.isWhatsappOptIn());
+
         if (customerIdentityService != null) {
-            order.setCustomerId(customerIdentityService.getOrCreateCustomerId(request.getPhone()));
+            order.setCustomerId(
+                    customerIdentityService.getOrCreateCustomerId(request.getPhone()));
+        }
+
+        if (customerAccountService != null) {
+            order.setCustomer(customerAccountService.findOrCreate(
+                    request.getCustomerName(), request.getEmail(), request.getPhone()));
         }
         order.setAddress(request.getAddress());
         order.setCity(request.getCity());

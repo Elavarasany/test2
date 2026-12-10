@@ -1,5 +1,9 @@
 package nmk_backend.service;
 
+import nmk_backend.entity.Customer;
+import nmk_backend.repository.CustomerRepository;
+import java.util.Locale;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -17,11 +21,14 @@ import java.util.Map;
 @Service
 public class CustomerAccountService {
     private final JdbcTemplate jdbcTemplate;
+    private final CustomerRepository customerRepository;
 
-    public CustomerAccountService(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
-    }
-
+    public CustomerAccountService(
+        JdbcTemplate jdbcTemplate,
+        CustomerRepository customerRepository) {
+    this.jdbcTemplate = jdbcTemplate;
+    this.customerRepository = customerRepository;
+}
     @Transactional(readOnly = true)
     public Map<String, Object> getWalletBalance(String phone) {
         String key = normalizeIndianMobile(phone);
@@ -334,4 +341,53 @@ public class CustomerAccountService {
         args.addAll(locationIds);
         return " AND " + column + " IN (" + String.join(",", java.util.Collections.nCopies(locationIds.size(), "?")) + ") ";
     }
+    @Transactional
+public Customer findOrCreate(String name, String email, String mobile) {
+    String normalized = normalizeMobile(mobile);
+    if (normalized == null) return null;
+
+    Customer customer = customerRepository.findByMobileNormalized(normalized)
+            .orElseGet(() -> {
+                Customer created = new Customer();
+                created.setMobileNormalized(normalized);
+                created.setMobileNumber(mobile.trim());
+                return created;
+            });
+
+    String cleanName = clean(name);
+    String cleanEmail = clean(email);
+
+    if (cleanName != null) customer.setName(cleanName);
+    if (cleanEmail != null) {
+        customer.setEmail(cleanEmail.toLowerCase(Locale.ROOT));
+    }
+
+    if (customer.getMobileNumber() == null
+            || customer.getMobileNumber().isBlank()) {
+        customer.setMobileNumber(mobile.trim());
+    }
+
+    return customerRepository.save(customer);
+}
+
+public static String normalizeMobile(String mobile) {
+    if (mobile == null || mobile.isBlank()) return null;
+
+    String digits = mobile.replaceAll("[^0-9]", "");
+
+    if (digits.length() == 12 && digits.startsWith("91")) {
+        digits = digits.substring(2);
+    }
+
+    if (digits.length() < 7 || digits.length() > 15) {
+        throw new IllegalArgumentException(
+                "Enter a valid customer mobile number");
+    }
+
+    return digits;
+}
+
+private String clean(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
+}
 }
