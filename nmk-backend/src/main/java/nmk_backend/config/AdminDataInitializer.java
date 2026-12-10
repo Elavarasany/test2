@@ -96,6 +96,7 @@ public class AdminDataInitializer {
                     websiteImageRepository,
                     "CATEGORY_COMPUTER_GLASSES",
                     "Computer Glasses",
+                    "https://images.bauerhosting.com/legacy/media/60fe/b0de/bb97/9c89/0c19/b706/blue-light-blocking-glasses.png?ar=16%3A9&auto=format&crop=top&fit=crop&q=80&w=1440",
                     "https://www.welkinsoptic.com/categoryimg/computerglasses.jpg",
                     "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=700"
             );
