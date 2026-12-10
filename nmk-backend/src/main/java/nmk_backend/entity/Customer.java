@@ -17,6 +17,11 @@ public class Customer {
     @Column(length = 150)
     private String name;
 
+    // Legacy local databases may still contain a required customer_name column.
+    // Keep it synchronized with name until those schemas are fully normalized.
+    @Column(name = "customer_name", length = 150)
+    private String customerName;
+
     @Column(length = 254)
     private String email;
 
@@ -44,7 +49,12 @@ public class Customer {
 
     public Long getId() { return id; }
     public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
+    public void setName(String name) {
+        this.name = name;
+        this.customerName = name;
+    }
+    public String getCustomerName() { return customerName; }
+    public void setCustomerName(String customerName) { this.customerName = customerName; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
     public String getMobileNumber() { return mobileNumber; }
