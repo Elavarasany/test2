@@ -348,16 +348,16 @@ public class PosCheckoutService {
         if (discount.compareTo(ZERO) < 0) {
             throw new IllegalArgumentException("Discount cannot be negative");
         }
+        if (discount.compareTo(ZERO) > 0 && "CASHIER".equals(role)) {
+            throw new IllegalArgumentException(
+                    "Only ADMIN or MANAGER staff may apply a sale discount");
+        }
         String discountReason = trimToNull(request.getDiscountReason());
         if (discount.compareTo(ZERO) > 0 && (discountReason == null || discountReason.length() > 500)) {
             throw new IllegalArgumentException("A reason (maximum 500 characters) is required for every sale discount");
         }
         if (discount.compareTo(ZERO) == 0 && discountReason != null) {
             throw new IllegalArgumentException("Discount reason is only allowed when a sale discount is applied");
-        }
-        if (discount.compareTo(ZERO) > 0 && "CASHIER".equals(role)) {
-            throw new IllegalArgumentException(
-                    "Only ADMIN or MANAGER staff may apply a sale discount");
         }
 
         locationAccessService.assertCanAccess(
