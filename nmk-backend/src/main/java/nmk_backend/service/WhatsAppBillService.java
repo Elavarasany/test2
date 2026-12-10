@@ -480,6 +480,8 @@ public class WhatsAppBillService {
         if (normalized != null) {
             jdbc.update("UPDATE whatsapp_bill_outbox SET status=?, delivered_at=IF(? IN ('DELIVERED','READ'), NOW(), delivered_at), updated_at=NOW() WHERE provider_message_id=?",
                     normalized, normalized, messageId);
+            jdbc.update("UPDATE online_order_whatsapp_outbox SET status=?, delivered_at=IF(? IN ('DELIVERED','READ'), NOW(), delivered_at), updated_at=NOW() WHERE provider_message_id=?",
+                    normalized, normalized, messageId);
         }
     }
 }
