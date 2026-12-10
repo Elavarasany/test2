@@ -1155,19 +1155,31 @@ public class PosCheckoutService {
                                     Comparator.nullsFirst(String::compareTo)))
                     .toList();
 
-            CheckoutFingerprint canonicalRequest = new CheckoutFingerprint(
-                    request.getLocationId(),
-                    request.getShiftId(),
-                    authenticatedUsername.trim().toLowerCase(Locale.ROOT),
-                    trimToNull(request.getCustomerName()),
-                    trimToNull(request.getCustomerPhone()),
-                    canonicalAmount(request.getDiscountAmount()),
-                    trimToNull(request.getDiscountReason()),
-                    canonicalAmount(request.getWalletCreditPercent()),
-                    canonicalAmount(request.getWalletRedeemAmount()),
-                    items,
-                    payments
-            );
+            String discountReason = trimToNull(request.getDiscountReason());
+            Object canonicalRequest = discountReason == null
+                    ? new LegacyCheckoutFingerprint(
+                            request.getLocationId(),
+                            request.getShiftId(),
+                            authenticatedUsername.trim().toLowerCase(Locale.ROOT),
+                            trimToNull(request.getCustomerName()),
+                            trimToNull(request.getCustomerPhone()),
+                            canonicalAmount(request.getDiscountAmount()),
+                            canonicalAmount(request.getWalletCreditPercent()),
+                            canonicalAmount(request.getWalletRedeemAmount()),
+                            items,
+                            payments)
+                    : new CheckoutFingerprint(
+                            request.getLocationId(),
+                            request.getShiftId(),
+                            authenticatedUsername.trim().toLowerCase(Locale.ROOT),
+                            trimToNull(request.getCustomerName()),
+                            trimToNull(request.getCustomerPhone()),
+                            canonicalAmount(request.getDiscountAmount()),
+                            discountReason,
+                            canonicalAmount(request.getWalletCreditPercent()),
+                            canonicalAmount(request.getWalletRedeemAmount()),
+                            items,
+                            payments);
 
             byte[] bytes = objectMapper.writeValueAsBytes(canonicalRequest);
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
@@ -1228,6 +1240,20 @@ public class PosCheckoutService {
 
     private BigDecimal canonicalAmount(BigDecimal value) {
         return value == null ? null : value.stripTrailingZeros();
+    }
+
+    private record LegacyCheckoutFingerprint(
+            Long locationId,
+            Long shiftId,
+            String cashierUsername,
+            String customerName,
+            String customerPhone,
+            BigDecimal discountAmount,
+            BigDecimal walletCreditPercent,
+            BigDecimal walletRedeemAmount,
+            java.util.List<CheckoutFingerprintItem> items,
+            java.util.List<CheckoutFingerprintPayment> payments
+    ) {
     }
 
     private record CheckoutFingerprint(
