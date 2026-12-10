@@ -12,7 +12,7 @@ class PrescriptionImageKitServiceTest {
     @Test
     void rejectsUnsupportedFileContentEvenWhenExtensionLooksValid() {
         PrescriptionImageKitService service =
-                new PrescriptionImageKitService("https://ik.imagekit.io/test", "public_test", "private_test");
+                new PrescriptionImageKitService("https://ik.imagekit.io/test", "private_test");
         MockMultipartFile file = new MockMultipartFile(
                 "file", "prescription.jpg", "image/jpeg", "not-an-image".getBytes()
         );
@@ -23,7 +23,7 @@ class PrescriptionImageKitServiceTest {
     @Test
     void rejectsFilesOverFiveMegabytesBeforeCallingImageKit() {
         PrescriptionImageKitService service =
-                new PrescriptionImageKitService("https://ik.imagekit.io/test", "public_test", "private_test");
+                new PrescriptionImageKitService("https://ik.imagekit.io/test", "private_test");
         MockMultipartFile file = new MockMultipartFile(
                 "file", "large.pdf", "application/pdf", new byte[(5 * 1024 * 1024) + 1]
         );
@@ -34,7 +34,7 @@ class PrescriptionImageKitServiceTest {
     @Test
     void rejectsUntrustedOrMalformedAssetMetadata() {
         PrescriptionImageKitService service =
-                new PrescriptionImageKitService("https://ik.imagekit.io/test", "public_test", "private_test");
+                new PrescriptionImageKitService("https://ik.imagekit.io/test", "private_test");
         assertFalse(service.verifyUploadedAsset(Map.of(
                 "fileId", "untrusted-file",
                 "filePath", "/other-folder/private-file.pdf",
