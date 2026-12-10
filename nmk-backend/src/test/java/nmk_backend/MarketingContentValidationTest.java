@@ -115,7 +115,7 @@ class MarketingContentValidationTest {
         image.setImageUrl("https://cdn.example.com/unknown.webp");
 
         ResponseEntity<WebsiteImage> response =
-                controller.saveWebsiteImage("CATEGORY_UNKNOWN", image);
+                controller.saveWebsiteImage("UNKNOWN", image);
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         verifyNoInteractions(repository);
