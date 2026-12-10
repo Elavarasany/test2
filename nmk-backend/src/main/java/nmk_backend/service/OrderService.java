@@ -91,7 +91,31 @@ public class OrderService {
         this.checkoutLocationCode = checkoutLocationCode;
     }
 
-    // Retained for focused legacy unit tests that do not exercise uploaded assets.
+    // Compatibility constructor for tests that provide prescription and identity
+    // services but do not exercise customer-account linking.
+    public OrderService(
+            OrderRepository orderRepository,
+            ProductRepository productRepository,
+            ProductVariantRepository variantRepository,
+            InventoryLocationRepository locationRepository,
+            InventoryService inventoryService,
+            PrescriptionCloudinaryService prescriptionStorage,
+            CustomerIdentityService customerIdentityService,
+            String checkoutLocationCode
+    ) {
+        this(
+                orderRepository,
+                productRepository,
+                variantRepository,
+                locationRepository,
+                inventoryService,
+                prescriptionStorage,
+                customerIdentityService,
+                null,
+                checkoutLocationCode
+        );
+    }
+
     // Retained for focused legacy unit tests that do not exercise uploaded assets.
     public OrderService(
             OrderRepository orderRepository,
