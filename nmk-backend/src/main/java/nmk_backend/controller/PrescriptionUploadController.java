@@ -1,6 +1,6 @@
 package nmk_backend.controller;
 
-import nmk_backend.service.PrescriptionCloudinaryService;
+import nmk_backend.service.PrescriptionImageKitService;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -11,9 +11,9 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/prescriptions")
 public class PrescriptionUploadController {
-    private final PrescriptionCloudinaryService storage;
+    private final PrescriptionImageKitService storage;
 
-    public PrescriptionUploadController(PrescriptionCloudinaryService storage) {
+    public PrescriptionUploadController(PrescriptionImageKitService storage) {
         this.storage = storage;
     }
 
