@@ -42,8 +42,8 @@ public class OnlineOrderWhatsAppService {
   return status(id);
  }
  @Transactional(readOnly=true) public Map<String,Object> status(Long id){
-  List<Map<String,Object>> rows=jdbc.query("SELECT event_type,status,attempts,provider_message_id,last_error,sent_at,template_name FROM online_order_whatsapp_outbox WHERE order_id=? ORDER BY id",
-   (rs,n)->{Map<String,Object> m=new LinkedHashMap<>();m.put("eventType",rs.getString(1));m.put("status",rs.getString(2));m.put("attempts",rs.getInt(3));m.put("providerMessageId",rs.getString(4));m.put("lastError",rs.getString(5));m.put("sentAt",rs.getTimestamp(6));m.put("templateName",rs.getString(7));return m;},id);
+  List<Map<String,Object>> rows=jdbc.query("SELECT event_type,status,attempts,provider_message_id,last_error,sent_at,delivered_at,template_name FROM online_order_whatsapp_outbox WHERE order_id=? ORDER BY id",
+   (rs,n)->{Map<String,Object> m=new LinkedHashMap<>();m.put("eventType",rs.getString(1));m.put("status",rs.getString(2));m.put("attempts",rs.getInt(3));m.put("providerMessageId",rs.getString(4));m.put("lastError",rs.getString(5));m.put("sentAt",rs.getTimestamp(6));m.put("deliveredAt",rs.getTimestamp(7));m.put("templateName",rs.getString(8));return m;},id);
   return Map.of("orderId",id,"notifications",rows);
  }
  private void insert(Long id,String type,String key,String phone,String template,String p1,String p2,String p3){
