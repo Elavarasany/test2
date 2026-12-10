@@ -33,6 +33,9 @@ public class PosCheckoutRequest extends StrictJsonRequest {
     @NotNull
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
+    @Size(max = 500)
+    private String discountReason;
+
     private BigDecimal walletCreditPercent = BigDecimal.ZERO;
 
     private BigDecimal walletRedeemAmount = BigDecimal.ZERO;
@@ -81,6 +84,9 @@ public class PosCheckoutRequest extends StrictJsonRequest {
     public void setCustomerPhone(String customerPhone) {
         this.customerPhone = customerPhone;
     }
+
+    public String getDiscountReason() { return discountReason; }
+    public void setDiscountReason(String discountReason) { this.discountReason = discountReason; }
 
     public BigDecimal getDiscountAmount() {
         return discountAmount;
