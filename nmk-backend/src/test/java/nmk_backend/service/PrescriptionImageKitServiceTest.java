@@ -81,7 +81,7 @@ class PrescriptionImageKitServiceTest {
 
     @Test
     void rejectsPrivateUploadWhenCredentialsAreMissing() {
-        PrescriptionImageKitService service = new PrescriptionImageKitService("", "", "");
+        PrescriptionImageKitService service = new PrescriptionImageKitService("", "");
         MockMultipartFile file = new MockMultipartFile(
                 "file", "prescription.pdf", "application/pdf", "%PDF-1.7".getBytes()
         );
