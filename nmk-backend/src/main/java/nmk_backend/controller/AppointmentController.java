@@ -28,6 +28,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 import nmk_backend.service.AdminActionAuthorizationService;
+import nmk_backend.service.AppointmentWhatsAppService;
 import org.springframework.security.core.Authentication;
 
 @RestController
@@ -39,15 +40,17 @@ public class AppointmentController {
     private final ZoneId businessZone;
     private final Clock clock;
     private final JdbcTemplate jdbcTemplate;
+    private final AppointmentWhatsAppService appointmentWhatsAppService;
 
     @Autowired
     public AppointmentController(
             AppointmentRepository appointmentRepository,
             AdminActionAuthorizationService authorizationService,
             JdbcTemplate jdbcTemplate,
+            AppointmentWhatsAppService appointmentWhatsAppService,
             @Value("${app.business.time-zone:Asia/Kolkata}") String businessTimeZone
     ) {
-        this(appointmentRepository, authorizationService, jdbcTemplate,
+        this(appointmentRepository, authorizationService, jdbcTemplate, appointmentWhatsAppService,
                 businessTimeZone, Clock.system(ZoneId.of(businessTimeZone)));
     }
 
@@ -55,12 +58,14 @@ public class AppointmentController {
             AppointmentRepository appointmentRepository,
             AdminActionAuthorizationService authorizationService,
             JdbcTemplate jdbcTemplate,
+            AppointmentWhatsAppService appointmentWhatsAppService,
             String businessTimeZone,
             Clock clock
     ) {
         this.appointmentRepository = appointmentRepository;
         this.authorizationService = authorizationService;
         this.jdbcTemplate = jdbcTemplate;
+        this.appointmentWhatsAppService = appointmentWhatsAppService;
         this.businessZone = ZoneId.of(businessTimeZone);
         this.clock = clock.withZone(this.businessZone);
     }
@@ -123,6 +128,7 @@ public class AppointmentController {
         appointment.setStatus("PENDING");
         appointment.setCreatedAt(null);
 
+        appointment.setWhatsappOptIn(true);
         Appointment saved = appointmentRepository.save(appointment);
         return ResponseEntity.status(HttpStatus.CREATED).body(AppointmentResponse.from(saved));
     }
@@ -180,9 +186,19 @@ public class AppointmentController {
             ));
         }
         appointment.setStatus(status);
-
-        return ResponseEntity.ok(AppointmentResponse.from(appointmentRepository.save(appointment)));
+        Appointment saved = appointmentRepository.save(appointment);
+        if ("CONFIRMED".equals(status) && appointmentWhatsAppService != null) {
+            appointmentWhatsAppService.enqueueConfirmation(saved);
+        }
+        return ResponseEntity.ok(AppointmentResponse.from(saved));
     }
+    @GetMapping("/{id}/whatsapp")
+    public ResponseEntity<?> getWhatsAppStatus(@PathVariable Long id) {
+        if (!appointmentRepository.existsById(id)) return ResponseEntity.notFound().build();
+        if (appointmentWhatsAppService == null) return ResponseEntity.status(503).body(Map.of("message", "Appointment WhatsApp status is unavailable."));
+        return ResponseEntity.ok(appointmentWhatsAppService.status(id));
+    }
+
     private void lockAppointmentBookings() {
         try {
             jdbcTemplate.queryForObject(
