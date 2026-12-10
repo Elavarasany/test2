@@ -225,13 +225,7 @@ public class PosCheckoutService {
                         "expiresInSeconds", 300);
             }
 
-            String legacyUrl = String.valueOf(prescription.getOrDefault("imageUrl", ""));
-
-            if (OrderService.isAllowedPrescriptionImageUrl(legacyUrl)) {
-                return Map.of("url", legacyUrl, "legacyPublicAsset", true);
-            }
-
-            throw new IllegalArgumentException("The saved prescription file is unavailable.");
+            throw new IllegalArgumentException("The saved ImageKit prescription file is unavailable.");
 
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("The saved prescription could not be read.", exception);
@@ -918,8 +912,7 @@ public class PosCheckoutService {
             }
 
             for (String key : Set.of("mode", "fileId", "filePath", "format",
-                    "assetProof", "imageName", "confirmedByCashier",
-                    "publicId", "resourceType", "version", "signature")) {
+                    "assetProof", "imageName", "confirmedByCashier")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
 
