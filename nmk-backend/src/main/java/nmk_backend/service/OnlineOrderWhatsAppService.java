@@ -26,7 +26,7 @@ public class OnlineOrderWhatsAppService {
  @Value("${app.whatsapp.default-country-code:91}") private String countryCode;
  public OnlineOrderWhatsAppService(JdbcTemplate jdbc,ObjectMapper mapper){this.jdbc=jdbc;this.mapper=mapper;}
  @Transactional public void enqueueOrderConfirmation(Order o){
-  String phone=phone(o.getPhone()), key="ORDER_CONFIRMATION:"+o.getId();
+  String phone=phone(o.getPhone()),key="ORDER_CONFIRMATION:"+o.getId();
   insert(o.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,String.valueOf(o.getId()),o.getTotalAmount()==null?"0.00":o.getTotalAmount().toPlainString(),o.getPaymentStatus());
   if(phone==null)jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer mobile number is missing or invalid' WHERE event_key=?",key);
  }
@@ -34,8 +34,8 @@ public class OnlineOrderWhatsAppService {
   String url=validateTrackingUrlForController(rawUrl);
   String phone=jdbc.query("SELECT phone FROM customer_orders WHERE id=?",rs->rs.next()?phone(rs.getString(1)):null,id);
   if(phone==null)throw new IllegalArgumentException("A valid customer mobile number is required before dispatch.");
-  String key="ORDER_DISPATCH:"+id+":"+hash(url);
-  insert(id,"ORDER_DISPATCHED",key,phone,dispatchedTemplate,String.valueOf(id),url,null);return status(id);
+  insert(id,"ORDER_DISPATCHED","ORDER_DISPATCH:"+id+":"+hash(url),phone,dispatchedTemplate,String.valueOf(id),url,null);
+  return status(id);
  }
  @Transactional(readOnly=true) public Map<String,Object> status(Long id){
   List<Map<String,Object>> rows=jdbc.query("SELECT event_type,status,attempts,provider_message_id,last_error,sent_at,template_name FROM online_order_whatsapp_outbox WHERE order_id=? ORDER BY id",
