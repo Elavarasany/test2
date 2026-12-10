@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,11 +43,19 @@ public class AdminCustomerAccountController {
         if (page < 0 || size < 1 || size > 100) {
             return ResponseEntity.badRequest().body(Map.of("message", "Invalid page or size"));
         }
+
+        PageRequest pageable = PageRequest.of(
+                page, size, Sort.by(Sort.Direction.DESC, "updatedAt"));
         String term = search == null ? "" : search.trim();
-        Page<Customer> result = term.isEmpty()
-                ? customers.findAll(PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt")))
-                : customers.findAllByNameContainingIgnoreCaseOrMobileNumberContainingIgnoreCaseOrEmailContainingIgnoreCase(
-                    term, term, term, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt"))));
+
+        Page<Customer> result;
+        if (term.isEmpty()) {
+            result = customers.findAll(pageable);
+        } else {
+            result = customers.findAllByNameContainingIgnoreCaseOrMobileNumberContainingIgnoreCaseOrEmailContainingIgnoreCase(
+                    term, term, term, pageable);
+        }
+
         return ResponseEntity.ok(result.map(this::summary));
     }
 
@@ -54,7 +63,9 @@ public class AdminCustomerAccountController {
     @Transactional(readOnly = true)
     public ResponseEntity<?> history(@PathVariable Long customerId) {
         Customer customer = customers.findById(customerId).orElse(null);
-        if (customer == null) return ResponseEntity.notFound().build();
+        if (customer == null) {
+            return ResponseEntity.notFound().build();
+        }
 
         List<Map<String, Object>> history = new ArrayList<>();
         for (Order order : orders.findByCustomer_IdOrderByOrderDateDesc(customerId)) {
@@ -68,6 +79,7 @@ public class AdminCustomerAccountController {
             row.put("total", order.getTotalAmount());
             history.add(row);
         }
+
         for (PosSale sale : sales.findByCustomer_IdOrderByCreatedAtDesc(customerId)) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", sale.getId());
@@ -75,15 +87,16 @@ public class AdminCustomerAccountController {
             row.put("reference", sale.getInvoiceNumber());
             row.put("date", sale.getCreatedAt());
             row.put("status", sale.getStatus());
-            row.put("paymentStatus", sale.getStatus());
+            row.put("paymentStatus", sale.getBalanceDue() != null
+                    && sale.getBalanceDue().compareTo(BigDecimal.ZERO) > 0 ? "PARTIALLY_PAID" : "PAID");
             row.put("total", sale.getGrandTotal());
             history.add(row);
         }
-        history.sort((a, b) -> {
-            var da = (java.time.LocalDateTime) a.get("date");
-            var db = (java.time.LocalDateTime) b.get("date");
-            return db.compareTo(da);
-        });
+
+        history.sort(Comparator.comparing(
+                (Map<String, Object> row) -> (java.time.LocalDateTime) row.get("date"),
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
         return ResponseEntity.ok(Map.of("customer", summary(customer), "history", history));
     }
 
@@ -91,16 +104,19 @@ public class AdminCustomerAccountController {
         long onlineCount = orders.countByCustomer_Id(customer.getId());
         long storeCount = sales.countByCustomer_Id(customer.getId());
         BigDecimal spent = BigDecimal.ZERO;
+
         for (Order order : orders.findByCustomer_IdOrderByOrderDateDesc(customer.getId())) {
             if ("PAID".equalsIgnoreCase(order.getPaymentStatus()) && order.getTotalAmount() != null) {
                 spent = spent.add(order.getTotalAmount());
             }
         }
+
         for (PosSale sale : sales.findByCustomer_IdOrderByCreatedAtDesc(customer.getId())) {
             if ("COMPLETED".equalsIgnoreCase(sale.getStatus()) && sale.getGrandTotal() != null) {
                 spent = spent.add(sale.getGrandTotal());
             }
         }
+
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", customer.getId());
         row.put("customerName", customer.getName());
