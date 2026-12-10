@@ -21,6 +21,8 @@ public class Order {
     private String customerName;
     private String email;
     private String phone;
+    @Column(name = "whatsapp_opt_in", nullable = false)
+    private boolean whatsappOptIn = false;
 
     @Column(length = 1000)
     private String address;
@@ -134,6 +136,8 @@ public class Order {
         this.phone = phone;
     }
 
+    public boolean isWhatsappOptIn() { return whatsappOptIn; }
+    public void setWhatsappOptIn(boolean value) { this.whatsappOptIn = value; }
     public String getAddress() {
         return address;
     }

@@ -1,4 +1,5 @@
 ALTER TABLE customer_orders MODIFY COLUMN tracking_number VARCHAR(2048) NULL;
+ALTER TABLE customer_orders ADD COLUMN whatsapp_opt_in BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE online_order_whatsapp_outbox (
  id BIGINT NOT NULL AUTO_INCREMENT, order_id BIGINT NOT NULL, event_type VARCHAR(30) NOT NULL,

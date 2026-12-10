@@ -27,14 +27,18 @@ public class OnlineOrderWhatsAppService {
  public OnlineOrderWhatsAppService(JdbcTemplate jdbc,ObjectMapper mapper){this.jdbc=jdbc;this.mapper=mapper;}
  @Transactional public void enqueueOrderConfirmation(Order o){
   String phone=phone(o.getPhone()),key="ORDER_CONFIRMATION:"+o.getId();
+  if(!o.isWhatsappOptIn()) phone=null;
   insert(o.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,String.valueOf(o.getId()),o.getTotalAmount()==null?"0.00":o.getTotalAmount().toPlainString(),o.getPaymentStatus());
   if(phone==null)jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer mobile number is missing or invalid' WHERE event_key=?",key);
  }
  @Transactional public Map<String,Object> enqueueDispatch(Long id,String rawUrl){
   String url=validateTrackingUrlForController(rawUrl);
-  String phone=jdbc.query("SELECT phone FROM customer_orders WHERE id=?",rs->rs.next()?phone(rs.getString(1)):null,id);
-  if(phone==null)throw new IllegalArgumentException("A valid customer mobile number is required before dispatch.");
-  insert(id,"ORDER_DISPATCHED","ORDER_DISPATCH:"+id+":"+hash(url),phone,dispatchedTemplate,String.valueOf(id),url,null);
+  Map<String,Object> customer=jdbc.query("SELECT phone,whatsapp_opt_in FROM customer_orders WHERE id=?",rs->{if(!rs.next())return null;Map<String,Object> m=new HashMap<>();m.put("phone",rs.getString(1));m.put("optIn",rs.getBoolean(2));return m;},id);
+  if(customer==null)throw new IllegalArgumentException("Order not found.");
+  String phone=Boolean.TRUE.equals(customer.get("optIn"))?phone((String)customer.get("phone")):null;
+  String key="ORDER_DISPATCH:"+id+":"+hash(url);
+  insert(id,"ORDER_DISPATCHED",key,phone==null?"":phone,dispatchedTemplate,String.valueOf(id),url,null);
+  if(phone==null)jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer has not opted in to WhatsApp updates or has no valid mobile number' WHERE event_key=?",key);
   return status(id);
  }
  @Transactional(readOnly=true) public Map<String,Object> status(Long id){
