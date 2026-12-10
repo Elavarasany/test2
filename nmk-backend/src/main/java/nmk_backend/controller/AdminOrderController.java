@@ -638,6 +638,7 @@ public class AdminOrderController {
                     if (changed) {
                         order.setCourierName("ST Courier");
                         order.setTrackingNumber(newUrl);
+                        order.setShippedAt(java.time.LocalDateTime.now());
                         order.setOrderStatus("SHIPPED");
                         orderRepository.save(order);
                         if (onlineOrderWhatsAppService == null) {
@@ -726,6 +727,7 @@ public class AdminOrderController {
                 order.getRazorpayPaymentId(),
                 order.getCourierName(),
                 order.getTrackingNumber(),
+                order.getShippedAt(),
                 order.getTrackingToken(),
                 order.getOrderDate(),
                 items

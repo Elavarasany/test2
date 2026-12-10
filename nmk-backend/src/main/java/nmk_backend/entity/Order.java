@@ -70,6 +70,9 @@ public class Order {
     private String courierName;
     private String trackingNumber;
 
+    @Column(name = "shipped_at")
+    private LocalDateTime shippedAt;
+
     // Unique token for public order tracking
     @Column(unique = true, length = 64)
     private String trackingToken;
@@ -283,6 +286,9 @@ public class Order {
     public void setCourierName(String courierName) {
         this.courierName = courierName;
     }
+
+    public LocalDateTime getShippedAt() { return shippedAt; }
+    public void setShippedAt(LocalDateTime shippedAt) { this.shippedAt = shippedAt; }
 
     public String getTrackingNumber() {
         return trackingNumber;
