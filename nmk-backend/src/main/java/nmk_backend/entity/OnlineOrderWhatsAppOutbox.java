@@ -18,7 +18,7 @@ public class OnlineOrderWhatsAppOutbox {
     @Column(name = "event_type", nullable = false, length = 30)
     private String eventType;
 
-    @Column(name = "event_key", nullable = false, length = 100, unique = true)
+    @Column(name = "event_key", nullable = false, length = 100)
     private String eventKey;
 
     @Column(name = "recipient_phone", nullable = false, length = 20)
