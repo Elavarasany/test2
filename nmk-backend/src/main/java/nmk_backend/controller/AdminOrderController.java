@@ -333,11 +333,7 @@ public class AdminOrderController {
                 String url = prescriptionStorage.createPrivateDownloadUrl(prescription);
                 return ResponseEntity.ok(Map.of("url", url, "expiresInSeconds", 300));
             }
-            String legacyUrl = String.valueOf(prescription.getOrDefault("imageUrl", ""));
-            if (!OrderService.isAllowedPrescriptionImageUrl(legacyUrl)) {
-                return ResponseEntity.notFound().build();
-            }
-            return ResponseEntity.ok(Map.of("url", legacyUrl, "legacyPublicAsset", true));
+            return ResponseEntity.notFound().build();
         } catch (Exception exception) {
             log.warn("Prescription access could not be prepared; orderId={}, itemId={}, exceptionType={}",
                     orderId, itemId, exception.getClass().getSimpleName());
