@@ -25,6 +25,7 @@ public record AdminOrderResponse(
         String razorpayPaymentId,
         String courierName,
         String trackingNumber,
+        LocalDateTime shippedAt,
         String trackingToken,
         LocalDateTime orderDate,
         List<AdminOrderItemResponse> items

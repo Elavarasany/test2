@@ -26,6 +26,7 @@ public class CreateOrderRequest extends StrictJsonRequest {
     @Pattern(regexp = "[A-Za-z0-9._:-]{16,100}", message = "Checkout idempotency key is invalid")
     private String checkoutIdempotencyKey;
 
+    private boolean whatsappOptIn = false;
     @NotBlank
     @Size(max = 1000)
     private String address;
@@ -76,6 +77,8 @@ public class CreateOrderRequest extends StrictJsonRequest {
         this.checkoutIdempotencyKey = checkoutIdempotencyKey;
     }
 
+    public boolean isWhatsappOptIn() { return whatsappOptIn; }
+    public void setWhatsappOptIn(boolean value) { this.whatsappOptIn = value; }
     public String getAddress() {
         return address;
     }

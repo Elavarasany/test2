@@ -244,6 +244,7 @@ public class OrderService {
         order.setCustomerName(request.getCustomerName());
         order.setEmail(request.getEmail());
         order.setPhone(request.getPhone());
+        order.setWhatsappOptIn(request.isWhatsappOptIn());
         if (customerIdentityService != null) {
             order.setCustomerId(customerIdentityService.getOrCreateCustomerId(request.getPhone()));
         }

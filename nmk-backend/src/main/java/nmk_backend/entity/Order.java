@@ -21,6 +21,8 @@ public class Order {
     private String customerName;
     private String email;
     private String phone;
+    @Column(name = "whatsapp_opt_in", nullable = false)
+    private boolean whatsappOptIn = false;
 
     @Column(length = 1000)
     private String address;
@@ -67,6 +69,9 @@ public class Order {
     // Delivery details
     private String courierName;
     private String trackingNumber;
+
+    @Column(name = "shipped_at")
+    private LocalDateTime shippedAt;
 
     // Unique token for public order tracking
     @Column(unique = true, length = 64)
@@ -134,6 +139,8 @@ public class Order {
         this.phone = phone;
     }
 
+    public boolean isWhatsappOptIn() { return whatsappOptIn; }
+    public void setWhatsappOptIn(boolean value) { this.whatsappOptIn = value; }
     public String getAddress() {
         return address;
     }
@@ -279,6 +286,9 @@ public class Order {
     public void setCourierName(String courierName) {
         this.courierName = courierName;
     }
+
+    public LocalDateTime getShippedAt() { return shippedAt; }
+    public void setShippedAt(LocalDateTime shippedAt) { this.shippedAt = shippedAt; }
 
     public String getTrackingNumber() {
         return trackingNumber;
