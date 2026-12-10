@@ -1,3 +1,5 @@
+ALTER TABLE customer_orders MODIFY COLUMN tracking_number VARCHAR(2048) NULL;
+
 CREATE TABLE online_order_whatsapp_outbox (
  id BIGINT NOT NULL AUTO_INCREMENT, order_id BIGINT NOT NULL, event_type VARCHAR(30) NOT NULL,
  event_key VARCHAR(100) NOT NULL, recipient_phone VARCHAR(20) NOT NULL, template_name VARCHAR(100) NOT NULL,

@@ -100,6 +100,19 @@ public class AdminOrderController {
         this.publicUrl = publicUrl.replaceAll("/+$", "");
     }
 
+    // Preserve the original constructor signature for existing controller tests.
+    public AdminOrderController(OrderRepository orderRepository, OrderRefundRepository orderRefundRepository,
+            OrderService orderService, SmsService smsService, AdminActionAuthorizationService authorizationService,
+            AdminLocationAccessService locationAccessService, PrescriptionCloudinaryService prescriptionStorage,
+            RazorpayRefundRequestService refundRequestService, RazorpayRefundInitiationService refundInitiationService,
+            @Value("${app.public-url:http://localhost:5173}") String publicUrl) {
+        this.orderRepository=orderRepository; this.orderRefundRepository=orderRefundRepository; this.orderService=orderService;
+        this.smsService=smsService; this.authorizationService=authorizationService; this.locationAccessService=locationAccessService;
+        this.prescriptionStorage=prescriptionStorage; this.refundRequestService=refundRequestService;
+        this.refundInitiationService=refundInitiationService; this.onlineOrderWhatsAppService=null;
+        this.publicUrl=publicUrl.replaceAll("/+$","");
+    }
+
     // Retain the previous constructor for existing focused unit tests.
     public AdminOrderController(
             OrderRepository orderRepository,
