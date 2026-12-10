@@ -74,6 +74,7 @@ public class AdminDataInitializer {
                     "CATEGORY_EYEGLASSES",
                     "Eyeglasses",
                     "https://images.unsplash.com/photo-1574258495973-f010dfbb5371?auto=format&fit=crop&w=1200&q=85",
+                    "https://images.squarespace-cdn.com/content/v1/61922daa18cacb2b6b0c57d1/0ebb6737-cc72-4b3d-8eaf-2768db7b88cf/Eyewear-product-photography-banner-campaign.jpg",
                     "https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=700"
             );
 
@@ -82,6 +83,7 @@ public class AdminDataInitializer {
                     "CATEGORY_SUNGLASSES",
                     "Sunglasses",
                     "https://images.unsplash.com/photo-1508296695146-257a814070b4?auto=format&fit=crop&w=1200&q=85",
+                    "https://images.unsplash.com/photo-1659336340455-d759f5ad1bad?w=1200&auto=format&fit=crop&w=900&q=85",
                     "https://images.unsplash.com/photo-1508296695146-257a814070b4?w=700"
             );
 
