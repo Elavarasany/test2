@@ -42,3 +42,4 @@ startup-error*.txt
 test-errors.txt
 !src/main/resources/db/migration/V39__add_online_order_whatsapp_outbox.sql
 !src/main/resources/db/migration/V40__add_appointment_whatsapp_outbox.sql
+!src/main/resources/db/migration/V41__create_appointment_booking_lock.sql
