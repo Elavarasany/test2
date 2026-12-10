@@ -24,7 +24,7 @@ class OrderPaymentCreationLockTest {
     @Mock private ProductVariantRepository variantRepository;
     @Mock private InventoryLocationRepository locationRepository;
     @Mock private InventoryService inventoryService;
-    @Mock private PrescriptionCloudinaryService prescriptionStorage;
+    @Mock private PrescriptionImageKitService prescriptionStorage;
     @Mock private CustomerIdentityService customerIdentityService;
 
     private OrderService service() {
