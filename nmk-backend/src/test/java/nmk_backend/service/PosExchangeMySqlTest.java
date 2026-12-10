@@ -268,6 +268,7 @@ class PosExchangeMySqlTest {
   saleRequest.setLocationId(f.locationId()); saleRequest.setShiftId(f.shiftId());
   saleRequest.setIdempotencyKey("MYSQL-EX-PARTIAL-SALE-"+UUID.randomUUID());
   saleRequest.setDiscountAmount(new BigDecimal("20.00"));
+  saleRequest.setDiscountReason("Customer promotion");
   PosSaleItemRequest soldLine=new PosSaleItemRequest();
   soldLine.setProductId(f.productId()); soldLine.setVariantId(f.variantId()); soldLine.setQuantity(2);
   saleRequest.setItems(List.of(soldLine));
