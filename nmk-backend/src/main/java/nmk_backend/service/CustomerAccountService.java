@@ -357,7 +357,12 @@ public Customer findOrCreate(String name, String email, String mobile) {
     String cleanName = clean(name);
     String cleanEmail = clean(email);
 
-    if (cleanName != null) customer.setName(cleanName);
+    if (cleanName != null) {
+        customer.setName(cleanName);
+    } else if (customer.getName() == null || customer.getName().isBlank()) {
+        // A mobile-linked customer must satisfy legacy schemas that require a name.
+        customer.setName("Customer");
+    }
     if (cleanEmail != null) {
         customer.setEmail(cleanEmail.toLowerCase(Locale.ROOT));
     }
