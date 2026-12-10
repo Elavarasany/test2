@@ -174,14 +174,16 @@ public class WhatsAppBillService {
     @Transactional(readOnly = true)
     public Map<String,Object> getStatus(Long saleId) {
         return jdbc.query("""
-            SELECT sale_id AS saleId, recipient_phone AS phone, status, provider_message_id AS providerMessageId,
+            SELECT sale_id AS saleId, recipient_phone AS phone, status,
+                   invoice_image IS NOT NULL AS imageAttached,
+                   provider_message_id AS providerMessageId,
                    attempts, last_error AS lastError, sent_at AS sentAt, delivered_at AS deliveredAt
             FROM whatsapp_bill_outbox WHERE sale_id = ?
             """, rs -> {
                 if (!rs.next()) return Map.of("saleId", saleId, "status", "NOT_QUEUED");
                 Map<String,Object> m = new LinkedHashMap<>();
                 m.put("saleId", rs.getLong("saleId")); m.put("phone", rs.getString("phone"));
-                m.put("status", rs.getString("status")); m.put("providerMessageId", rs.getString("providerMessageId"));
+                m.put("status", rs.getString("status")); m.put("imageAttached", rs.getBoolean("imageAttached")); m.put("providerMessageId", rs.getString("providerMessageId"));
                 m.put("attempts", rs.getInt("attempts")); m.put("lastError", rs.getString("lastError"));
                 m.put("sentAt", rs.getTimestamp("sentAt")); m.put("deliveredAt", rs.getTimestamp("deliveredAt"));
                 return m;
