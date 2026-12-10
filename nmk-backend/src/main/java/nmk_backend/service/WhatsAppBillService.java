@@ -186,8 +186,22 @@ public class WhatsAppBillService {
         return Map.of("customerKey", key, "phone", phone, "whatsappOptedIn", optedIn, "consentSource", consentSource);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String,Object> getStatus(Long saleId) {
+        // Consent can be recorded independently of the sale (for example, if an
+        // older client omitted saleId). Reconcile only this sale, and only from
+        // an affirmative, persisted consent record for the outbox recipient.
+        jdbc.update("""
+            UPDATE whatsapp_bill_outbox o
+            SET o.status='AWAITING_IMAGE', o.last_error=NULL,
+                o.next_attempt_at=NOW(), o.updated_at=NOW()
+            WHERE o.sale_id=? AND o.status='SKIPPED_CONSENT'
+              AND EXISTS (
+                  SELECT 1 FROM whatsapp_customer_consents c
+                  WHERE c.customer_key=RIGHT(o.recipient_phone,10)
+                    AND c.opted_in=1
+              )
+            """, saleId);
         return jdbc.query("""
             SELECT sale_id AS saleId, recipient_phone AS phone, status,
                    invoice_image IS NOT NULL AS imageAttached,
