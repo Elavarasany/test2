@@ -60,6 +60,9 @@ public class PosSale {
     @Column(name = "discount_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
+    @Column(name = "discount_reason", length = 500)
+    private String discountReason;
+
     @Column(name = "grand_total", nullable = false, precision = 12, scale = 2)
     private BigDecimal grandTotal = BigDecimal.ZERO;
 
@@ -123,6 +126,8 @@ public class PosSale {
     public BigDecimal getSubtotal() { return subtotal; }
     public void setSubtotal(BigDecimal subtotal) { this.subtotal = subtotal; }
     public BigDecimal getDiscountAmount() { return discountAmount; }
+    public String getDiscountReason() { return discountReason; }
+    public void setDiscountReason(String value) { discountReason = value == null || value.isBlank() ? null : value.trim(); }
     public void setDiscountAmount(BigDecimal discountAmount) { this.discountAmount = discountAmount; }
     public BigDecimal getGrandTotal() { return grandTotal; }
     public void setGrandTotal(BigDecimal grandTotal) { this.grandTotal = grandTotal; }
