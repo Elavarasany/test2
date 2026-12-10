@@ -51,7 +51,7 @@ public class PosCheckoutService {
     private final PosShiftService shiftService;
     private final ObjectMapper objectMapper;
     private final AdminLocationAccessService locationAccessService;
-    private final PrescriptionCloudinaryService prescriptionStorage;
+    private final PrescriptionImageKitService prescriptionStorage;
     private final CustomerAccountService customerAccountService;
 
     @Autowired
@@ -96,7 +96,7 @@ public class PosCheckoutService {
             PosShiftService shiftService,
             ObjectMapper objectMapper,
             AdminLocationAccessService locationAccessService,
-            PrescriptionCloudinaryService prescriptionStorage
+            PrescriptionImageKitService prescriptionStorage
     ) {
         this.saleRepository = saleRepository;
         this.productRepository = productRepository;
@@ -122,7 +122,7 @@ public class PosCheckoutService {
             PosShiftService shiftService,
             ObjectMapper objectMapper,
             AdminLocationAccessService locationAccessService,
-            PrescriptionCloudinaryService prescriptionStorage,
+            PrescriptionImageKitService prescriptionStorage,
             CustomerAccountService customerAccountService
     ) {
         this.saleRepository = saleRepository;
@@ -217,21 +217,15 @@ public class PosCheckoutService {
                         "This item has manually entered power details, not an uploaded file.");
             }
 
-            String publicId = String.valueOf(prescription.getOrDefault("publicId", ""));
+            String fileId = String.valueOf(prescription.getOrDefault("fileId", ""));
 
-            if (!publicId.isBlank()) {
+            if (!fileId.isBlank()) {
                 return Map.of(
                         "url", prescriptionStorage.createPrivateDownloadUrl(prescription),
                         "expiresInSeconds", 300);
             }
 
-            String legacyUrl = String.valueOf(prescription.getOrDefault("imageUrl", ""));
-
-            if (OrderService.isAllowedPrescriptionImageUrl(legacyUrl)) {
-                return Map.of("url", legacyUrl, "legacyPublicAsset", true);
-            }
-
-            throw new IllegalArgumentException("The saved prescription file is unavailable.");
+            throw new IllegalArgumentException("The saved ImageKit prescription file is unavailable.");
 
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("The saved prescription could not be read.", exception);
@@ -917,8 +911,8 @@ public class PosCheckoutService {
                         "The uploaded prescription could not be verified.");
             }
 
-            for (String key : Set.of("mode", "publicId", "resourceType", "format",
-                    "version", "signature", "assetProof", "confirmedByCashier")) {
+            for (String key : Set.of("mode", "fileId", "filePath", "format",
+                    "assetProof", "imageName", "confirmedByCashier")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
 

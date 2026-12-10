@@ -29,8 +29,6 @@ import java.util.HexFormat;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -64,7 +62,7 @@ public class OrderService {
     private final InventoryLocationRepository locationRepository;
     private final InventoryService inventoryService;
     private final String checkoutLocationCode;
-    private final PrescriptionCloudinaryService prescriptionStorage;
+    private final PrescriptionImageKitService prescriptionStorage;
     private final CustomerIdentityService customerIdentityService;
     private final CustomerAccountService customerAccountService;
 
@@ -75,7 +73,7 @@ public class OrderService {
             ProductVariantRepository variantRepository,
             InventoryLocationRepository locationRepository,
             InventoryService inventoryService,
-            PrescriptionCloudinaryService prescriptionStorage,
+            PrescriptionImageKitService prescriptionStorage,
             CustomerIdentityService customerIdentityService,
             CustomerAccountService customerAccountService,
             @Value("${inventory.checkout.location-code:}") String checkoutLocationCode
@@ -99,7 +97,7 @@ public class OrderService {
             ProductVariantRepository variantRepository,
             InventoryLocationRepository locationRepository,
             InventoryService inventoryService,
-            PrescriptionCloudinaryService prescriptionStorage,
+            PrescriptionImageKitService prescriptionStorage,
             CustomerIdentityService customerIdentityService,
             String checkoutLocationCode
     ) {
@@ -1081,28 +1079,19 @@ public class OrderService {
         Map<String, Object> out = new LinkedHashMap<>();
 
         if ("image".equalsIgnoreCase(text(rx.get("mode")))) {
-            String publicId = urlText(rx.get("publicId"));
-            if (!publicId.isBlank()) {
+            String fileId = urlText(rx.get("fileId"));
+            if (!fileId.isBlank()) {
                 if (prescriptionStorage == null || !prescriptionStorage.verifyUploadedAsset(rx)) {
                     throw new IllegalArgumentException("The uploaded prescription could not be verified.");
                 }
                 out.put("mode", "image");
-                out.put("publicId", publicId);
-                out.put("resourceType", text(rx.get("resourceType")));
+                out.put("fileId", fileId);
+                out.put("filePath", urlText(rx.get("filePath")));
                 out.put("format", text(rx.get("format")).toLowerCase(java.util.Locale.ROOT));
-                out.put("version", rx.get("version"));
-                out.put("signature", tokenText(rx.get("signature")));
                 out.put("assetProof", tokenText(rx.get("assetProof")));
                 out.put("imageName", fileName == null ? "" : fileName.trim());
             } else {
-                // Preserve access to older orders while new uploads move to private assets.
-                String url = urlText(rx.get("imageUrl"));
-                if (!isAllowedPrescriptionImageUrl(url)) {
-                    throw new IllegalArgumentException("The prescription image link is not valid.");
-                }
-                out.put("mode", "image");
-                out.put("imageUrl", url);
-                out.put("imageName", fileName == null ? "" : fileName.trim());
+                throw new IllegalArgumentException("A valid ImageKit prescription upload is required.");
             }
 
         } else if ("contact".equalsIgnoreCase(lensKind)) {
@@ -1242,27 +1231,6 @@ public class OrderService {
         }
 
         return eye;
-    }
-
-    public static boolean isAllowedPrescriptionImageUrl(String value) {
-        if (value == null || value.isBlank() || value.length() > 2048) {
-            return false;
-        }
-        try {
-            URI uri = new URI(value.trim());
-            String path = uri.getRawPath();
-            return "https".equalsIgnoreCase(uri.getScheme())
-                    && "res.cloudinary.com".equalsIgnoreCase(uri.getHost())
-                    && uri.getUserInfo() == null
-                    && uri.getPort() == -1
-                    && uri.getRawQuery() == null
-                    && uri.getRawFragment() == null
-                    && path != null
-                    && path.contains("/nmk-prescriptions/")
-                    && !path.contains("\\..");
-        } catch (URISyntaxException invalidUri) {
-            return false;
-        }
     }
 
     private String tokenText(Object value) {

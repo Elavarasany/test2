@@ -19,7 +19,7 @@ import nmk_backend.dto.AdminCustomerSummaryResponse;
 import nmk_backend.dto.UpdateOrderStatusRequest;
 import nmk_backend.entity.Order;
 import nmk_backend.entity.OrderItem;
-import nmk_backend.service.PrescriptionCloudinaryService;
+import nmk_backend.service.PrescriptionImageKitService;
 import nmk_backend.repository.OrderRepository;
 import nmk_backend.repository.OrderRefundRepository;
 
@@ -59,7 +59,7 @@ public class AdminOrderController {
     private final OrderRepository orderRepository;
     private final OrderRefundRepository orderRefundRepository;
     private final OrderService orderService;
-    private final PrescriptionCloudinaryService prescriptionStorage;
+    private final PrescriptionImageKitService prescriptionStorage;
     private final RazorpayRefundRequestService refundRequestService;
     private final RazorpayRefundInitiationService refundInitiationService;
     private final String publicUrl;
@@ -81,7 +81,7 @@ public class AdminOrderController {
             SmsService smsService,
             AdminActionAuthorizationService authorizationService,
             AdminLocationAccessService locationAccessService,
-            PrescriptionCloudinaryService prescriptionStorage,
+            PrescriptionImageKitService prescriptionStorage,
             RazorpayRefundRequestService refundRequestService,
             RazorpayRefundInitiationService refundInitiationService,
             OnlineOrderWhatsAppService onlineOrderWhatsAppService,
@@ -103,7 +103,7 @@ public class AdminOrderController {
     // Preserve the original constructor signature for existing controller tests.
     public AdminOrderController(OrderRepository orderRepository, OrderRefundRepository orderRefundRepository,
             OrderService orderService, SmsService smsService, AdminActionAuthorizationService authorizationService,
-            AdminLocationAccessService locationAccessService, PrescriptionCloudinaryService prescriptionStorage,
+            AdminLocationAccessService locationAccessService, PrescriptionImageKitService prescriptionStorage,
             RazorpayRefundRequestService refundRequestService, RazorpayRefundInitiationService refundInitiationService,
             @Value("${app.public-url:http://localhost:5173}") String publicUrl) {
         this.orderRepository=orderRepository; this.orderRefundRepository=orderRefundRepository; this.orderService=orderService;
@@ -120,7 +120,7 @@ public class AdminOrderController {
             OrderService orderService,
             SmsService smsService,
             AdminActionAuthorizationService authorizationService,
-            PrescriptionCloudinaryService prescriptionStorage,
+            PrescriptionImageKitService prescriptionStorage,
             RazorpayRefundRequestService refundRequestService,
             RazorpayRefundInitiationService refundInitiationService,
             @Value("${app.public-url:http://localhost:5173}") String publicUrl
@@ -328,16 +328,12 @@ public class AdminOrderController {
             if (!"image".equalsIgnoreCase(String.valueOf(prescription.get("mode")))) {
                 return ResponseEntity.badRequest().body(Map.of("message", "This item has no uploaded prescription."));
             }
-            String publicId = String.valueOf(prescription.getOrDefault("publicId", ""));
-            if (!publicId.isBlank()) {
+            String fileId = String.valueOf(prescription.getOrDefault("fileId", ""));
+            if (!fileId.isBlank()) {
                 String url = prescriptionStorage.createPrivateDownloadUrl(prescription);
                 return ResponseEntity.ok(Map.of("url", url, "expiresInSeconds", 300));
             }
-            String legacyUrl = String.valueOf(prescription.getOrDefault("imageUrl", ""));
-            if (!OrderService.isAllowedPrescriptionImageUrl(legacyUrl)) {
-                return ResponseEntity.notFound().build();
-            }
-            return ResponseEntity.ok(Map.of("url", legacyUrl, "legacyPublicAsset", true));
+            return ResponseEntity.notFound().build();
         } catch (Exception exception) {
             log.warn("Prescription access could not be prepared; orderId={}, itemId={}, exceptionType={}",
                     orderId, itemId, exception.getClass().getSimpleName());
