@@ -64,7 +64,7 @@ public class OrderService {
     private final InventoryLocationRepository locationRepository;
     private final InventoryService inventoryService;
     private final String checkoutLocationCode;
-    private final PrescriptionCloudinaryService prescriptionStorage;
+    private final PrescriptionImageKitService prescriptionStorage;
     private final CustomerIdentityService customerIdentityService;
     private final CustomerAccountService customerAccountService;
 
@@ -75,7 +75,7 @@ public class OrderService {
             ProductVariantRepository variantRepository,
             InventoryLocationRepository locationRepository,
             InventoryService inventoryService,
-            PrescriptionCloudinaryService prescriptionStorage,
+            PrescriptionImageKitService prescriptionStorage,
             CustomerIdentityService customerIdentityService,
             CustomerAccountService customerAccountService,
             @Value("${inventory.checkout.location-code:}") String checkoutLocationCode
@@ -99,7 +99,7 @@ public class OrderService {
             ProductVariantRepository variantRepository,
             InventoryLocationRepository locationRepository,
             InventoryService inventoryService,
-            PrescriptionCloudinaryService prescriptionStorage,
+            PrescriptionImageKitService prescriptionStorage,
             CustomerIdentityService customerIdentityService,
             String checkoutLocationCode
     ) {
@@ -1081,17 +1081,15 @@ public class OrderService {
         Map<String, Object> out = new LinkedHashMap<>();
 
         if ("image".equalsIgnoreCase(text(rx.get("mode")))) {
-            String publicId = urlText(rx.get("publicId"));
-            if (!publicId.isBlank()) {
+            String fileId = urlText(rx.get("fileId"));
+            if (!fileId.isBlank()) {
                 if (prescriptionStorage == null || !prescriptionStorage.verifyUploadedAsset(rx)) {
                     throw new IllegalArgumentException("The uploaded prescription could not be verified.");
                 }
                 out.put("mode", "image");
-                out.put("publicId", publicId);
-                out.put("resourceType", text(rx.get("resourceType")));
+                out.put("fileId", fileId);
+                out.put("filePath", urlText(rx.get("filePath")));
                 out.put("format", text(rx.get("format")).toLowerCase(java.util.Locale.ROOT));
-                out.put("version", rx.get("version"));
-                out.put("signature", tokenText(rx.get("signature")));
                 out.put("assetProof", tokenText(rx.get("assetProof")));
                 out.put("imageName", fileName == null ? "" : fileName.trim());
             } else {
