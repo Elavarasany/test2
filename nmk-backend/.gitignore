@@ -40,3 +40,4 @@ build/
 # Local diagnostic logs
 startup-error*.txt
 test-errors.txt
+!src/main/resources/db/migration/V39__add_online_order_whatsapp_outbox.sql
