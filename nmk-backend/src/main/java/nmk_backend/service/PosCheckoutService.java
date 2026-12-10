@@ -320,6 +320,13 @@ public class PosCheckoutService {
         if (discount.compareTo(ZERO) < 0) {
             throw new IllegalArgumentException("Discount cannot be negative");
         }
+        String discountReason = trimToNull(request.getDiscountReason());
+        if (discount.compareTo(ZERO) > 0 && (discountReason == null || discountReason.length() > 500)) {
+            throw new IllegalArgumentException("A reason (maximum 500 characters) is required for every sale discount");
+        }
+        if (discount.compareTo(ZERO) == 0 && discountReason != null) {
+            throw new IllegalArgumentException("Discount reason is only allowed when a sale discount is applied");
+        }
         if (discount.compareTo(ZERO) > 0 && "CASHIER".equals(role)) {
             throw new IllegalArgumentException(
                     "Only ADMIN or MANAGER staff may apply a sale discount");
@@ -394,6 +401,7 @@ public class PosCheckoutService {
         }
 
         sale.setDiscountAmount(discount);
+        sale.setDiscountReason(discountReason);
         sale.setIdempotencyKey(idempotencyKey);
         sale.setRequestFingerprint(fingerprint);
 
@@ -1154,6 +1162,7 @@ public class PosCheckoutService {
                     trimToNull(request.getCustomerName()),
                     trimToNull(request.getCustomerPhone()),
                     canonicalAmount(request.getDiscountAmount()),
+                    trimToNull(request.getDiscountReason()),
                     canonicalAmount(request.getWalletCreditPercent()),
                     canonicalAmount(request.getWalletRedeemAmount()),
                     items,
@@ -1228,6 +1237,7 @@ public class PosCheckoutService {
             String customerName,
             String customerPhone,
             BigDecimal discountAmount,
+            String discountReason,
             BigDecimal walletCreditPercent,
             BigDecimal walletRedeemAmount,
             java.util.List<CheckoutFingerprintItem> items,
