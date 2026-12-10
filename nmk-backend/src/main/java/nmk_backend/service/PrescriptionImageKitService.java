@@ -67,11 +67,9 @@ public class PrescriptionImageKitService {
 
             String fileId = uploaded.fileId().orElse("");
             String filePath = uploaded.filePath().orElse("");
-            boolean privateFile = uploaded.isPrivateFile().orElse(false);
             String returnedType = uploaded.fileType().orElse("");
             if (fileId.isBlank()
                     || !filePath.matches("/nmk-prescriptions/rx_[a-f0-9]{32}\\.(jpg|jpeg|png|webp|pdf)")
-                    || !privateFile
                     || !("pdf".equals(format) ? "non-image".equals(returnedType) : "image".equals(returnedType))) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "ImageKit returned an invalid private asset.");
             }
