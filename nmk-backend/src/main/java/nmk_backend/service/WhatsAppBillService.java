@@ -152,6 +152,11 @@ public class WhatsAppBillService {
 
     @Transactional
     public Map<String,Object> saveConsent(String rawPhone, boolean optedIn, String source) {
+        return saveConsent(rawPhone, optedIn, source, null);
+    }
+
+    @Transactional
+    public Map<String,Object> saveConsent(String rawPhone, boolean optedIn, String source, Long saleId) {
         String phone = normalizePhone(rawPhone);
         if (phone == null) throw new IllegalArgumentException("Enter a valid mobile number with country code.");
         String key = phone.substring(phone.length() - 10);
@@ -168,6 +173,16 @@ public class WhatsAppBillService {
               consent_at = IF(VALUES(opted_in) = 1, COALESCE(consent_at, NOW()), NULL),
               updated_at = NOW()
             """, key, phone, optedIn, consentSource, optedIn);
+
+        // Checkout creates the outbox row before the browser records the explicit
+        // opt-in. Promote only the exact sale submitted with this consent request.
+        if (optedIn && saleId != null && saleId > 0) {
+            jdbc.update("""
+                UPDATE whatsapp_bill_outbox
+                SET status='AWAITING_IMAGE', last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
+                WHERE sale_id=? AND RIGHT(recipient_phone,10)=? AND status='SKIPPED_CONSENT'
+                """, saleId, key);
+        }
         return Map.of("customerKey", key, "phone", phone, "whatsappOptedIn", optedIn, "consentSource", consentSource);
     }
 
