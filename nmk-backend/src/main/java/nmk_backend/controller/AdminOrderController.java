@@ -3,6 +3,8 @@ package nmk_backend.controller;
 import nmk_backend.dto.AdminOrderItemResponse;
 import nmk_backend.dto.PrescriptionResponseSanitizer;
 import nmk_backend.service.OrderService;
+import nmk_backend.service.OnlineOrderWhatsAppService;
+import nmk_backend.dto.DispatchOrderRequest;
 import nmk_backend.service.AdminActionAuthorizationService;
 import nmk_backend.service.AdminLocationAccessService;
 import org.springframework.security.core.Authentication;
@@ -52,6 +54,7 @@ public class AdminOrderController {
     private final AdminActionAuthorizationService authorizationService;
     private final AdminLocationAccessService locationAccessService;
     private final SmsService smsService;
+    private final OnlineOrderWhatsAppService onlineOrderWhatsAppService;
 
     private final OrderRepository orderRepository;
     private final OrderRefundRepository orderRefundRepository;
@@ -81,6 +84,7 @@ public class AdminOrderController {
             PrescriptionCloudinaryService prescriptionStorage,
             RazorpayRefundRequestService refundRequestService,
             RazorpayRefundInitiationService refundInitiationService,
+            OnlineOrderWhatsAppService onlineOrderWhatsAppService,
             @Value("${app.public-url:http://localhost:5173}") String publicUrl
     ) {
         this.orderRepository = orderRepository;
@@ -90,6 +94,7 @@ public class AdminOrderController {
         this.refundRequestService = refundRequestService;
         this.refundInitiationService = refundInitiationService;
         this.smsService = smsService;
+        this.onlineOrderWhatsAppService = onlineOrderWhatsAppService;
         this.authorizationService = authorizationService;
         this.locationAccessService = locationAccessService;
         this.publicUrl = publicUrl.replaceAll("/+$", "");
@@ -114,6 +119,7 @@ public class AdminOrderController {
         this.refundRequestService = refundRequestService;
         this.refundInitiationService = refundInitiationService;
         this.smsService = smsService;
+        this.onlineOrderWhatsAppService = null;
         this.authorizationService = authorizationService;
         this.locationAccessService = null;
         this.publicUrl = publicUrl.replaceAll("/+$", "");
@@ -582,66 +588,66 @@ public class AdminOrderController {
     }
 
 
-    // Update courier and tracking information
+    // Dispatch is the single source of truth for saving the ST Courier URL,
+    // moving the order to SHIPPED, and queuing the matching WhatsApp notification.
     @PutMapping("/{id}/delivery")
     @Transactional
     public ResponseEntity<?> updateDeliveryDetails(
             @PathVariable Long id,
-            @Valid @RequestBody UpdateDeliveryDetailsRequest request) {
-
-        if (request.courierName() == null
-                || request.courierName().isBlank()
-                || request.trackingNumber() == null
-                || request.trackingNumber().isBlank()) {
-
-            return ResponseEntity.badRequest()
-                    .body(Map.of(
-                            "message",
-                            "Courier name and tracking number are required"
-                    ));
-        }
-
+            @Valid @RequestBody DispatchOrderRequest request) {
         return orderRepository.findByIdForUpdate(id)
                 .map(order -> {
-
                     if (!"PAID".equalsIgnoreCase(order.getPaymentStatus())) {
-                        return ResponseEntity.badRequest()
-                                .body(Map.of(
-                                        "message",
-                                        "Delivery details cannot be added before payment confirmation"
-                                ));
+                        return ResponseEntity.badRequest().body(Map.of("message", "Payment must be verified before dispatch."));
                     }
-
                     if ("PENDING".equalsIgnoreCase(order.getRefundStatus())) {
+                        return ResponseEntity.status(409).body(Map.of("message", "Dispatch is blocked while a provider refund is pending."));
+                    }
+                    if (Set.of("CANCELLED", "DELIVERED").contains(order.getOrderStatus())) {
+                        return ResponseEntity.badRequest().body(Map.of("message", "This order can no longer be dispatched or have its tracking URL changed."));
+                    }
+                    String newUrl;
+                    try {
+                        newUrl = OnlineOrderWhatsAppService.validateTrackingUrlForController(request.trackingUrl());
+                    } catch (IllegalArgumentException invalid) {
+                        return ResponseEntity.badRequest().body(Map.of("message", invalid.getMessage()));
+                    }
+                    String previousUrl = order.getTrackingNumber();
+                    boolean changed = previousUrl == null || !previousUrl.equals(newUrl);
+                    if (changed && previousUrl != null && !previousUrl.isBlank() && !request.confirmTrackingUrlChange()) {
                         return ResponseEntity.status(409).body(Map.of(
-                                "message", "Delivery details cannot be changed while a provider refund is pending."
+                                "message", "A tracking URL is already saved. Confirm explicitly to send an updated tracking message.",
+                                "requiresConfirmation", true
                         ));
                     }
-
-                    if ("CANCELLED".equalsIgnoreCase(order.getOrderStatus())
-                            || "DELIVERED".equalsIgnoreCase(order.getOrderStatus())) {
-                        return ResponseEntity.badRequest()
-                                .body(Map.of(
-                                        "message",
-                                        "Delivery details cannot be changed for this order"
-                                ));
+                    if (changed) {
+                        order.setCourierName("ST Courier");
+                        order.setTrackingNumber(newUrl);
+                        order.setOrderStatus("SHIPPED");
+                        orderRepository.save(order);
+                        if (onlineOrderWhatsAppService == null) {
+                            return ResponseEntity.status(503).body(Map.of("message", "Online order WhatsApp service is unavailable."));
+                        }
+                        onlineOrderWhatsAppService.enqueueDispatch(id, newUrl);
                     }
-
-                    order.setCourierName(request.courierName().trim());
-                    order.setTrackingNumber(request.trackingNumber().trim());
-
-                    orderRepository.save(order);
-
                     return ResponseEntity.ok(Map.of(
-                            "message", "Delivery details updated successfully",
-                            "orderId", order.getId(),
-                            "courierName", order.getCourierName(),
-                            "trackingNumber", order.getTrackingNumber()
+                            "message", changed ? "Order dispatched. WhatsApp notification queued." : "This tracking URL is already saved; no duplicate message was queued.",
+                            "orderId", id,
+                            "courierName", "ST Courier",
+                            "trackingUrl", newUrl,
+                            "orderStatus", order.getOrderStatus(),
+                            "whatsapp", onlineOrderWhatsAppService == null ? Map.of() : onlineOrderWhatsAppService.status(id)
                     ));
-                })
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    @GetMapping("/{id}/whatsapp")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> getOrderWhatsAppStatus(@PathVariable Long id) {
+        if (!orderRepository.existsById(id)) return ResponseEntity.notFound().build();
+        if (onlineOrderWhatsAppService == null) return ResponseEntity.status(503).body(Map.of("message", "WhatsApp status is unavailable."));
+        return ResponseEntity.ok(onlineOrderWhatsAppService.status(id));
+    }
 
     private Map<String, Object> parsePrescription(String json) {
         return PrescriptionResponseSanitizer.fromJson(json);

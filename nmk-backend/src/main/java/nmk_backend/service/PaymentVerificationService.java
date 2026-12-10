@@ -23,14 +23,13 @@ public class PaymentVerificationService {
 
     private final OrderRepository orderRepository;
     private final InventoryService inventoryService;
-    private final OnlineOrderWhatsAppService onlineOrderWhatsAppService;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    public PaymentVerificationService(OrderRepository orderRepository, InventoryService inventoryService, OnlineOrderWhatsAppService onlineOrderWhatsAppService) {
-        this.orderRepository = orderRepository; this.inventoryService = inventoryService; this.onlineOrderWhatsAppService = onlineOrderWhatsAppService;
-    }
-    public PaymentVerificationService(OrderRepository orderRepository, InventoryService inventoryService) {
-        this.orderRepository = orderRepository; this.inventoryService = inventoryService; this.onlineOrderWhatsAppService = null;
+    public PaymentVerificationService(
+            OrderRepository orderRepository,
+            InventoryService inventoryService
+    ) {
+        this.orderRepository = orderRepository;
+        this.inventoryService = inventoryService;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -123,7 +122,7 @@ public class PaymentVerificationService {
         order.setReservationExpiresAt(null);
 
         Order savedOrder = orderRepository.save(order);
-        if (onlineOrderWhatsAppService != null) onlineOrderWhatsAppService.enqueueOrderConfirmation(savedOrder);
+
         return new ConfirmationResult(savedOrder, true);
     }
 
