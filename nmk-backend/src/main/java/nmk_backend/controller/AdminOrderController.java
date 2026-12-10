@@ -618,6 +618,9 @@ public class AdminOrderController {
                     if ("PENDING".equalsIgnoreCase(order.getRefundStatus())) {
                         return ResponseEntity.status(409).body(Map.of("message", "Dispatch is blocked while a provider refund is pending."));
                     }
+                    if (!Set.of("CONFIRMED", "SHIPPED").contains(order.getOrderStatus())) {
+                        return ResponseEntity.status(409).body(Map.of("message", "Only confirmed or already shipped orders can be dispatched."));
+                    }
                     if (Set.of("CANCELLED", "DELIVERED").contains(order.getOrderStatus())) {
                         return ResponseEntity.badRequest().body(Map.of("message", "This order can no longer be dispatched or have its tracking URL changed."));
                     }
