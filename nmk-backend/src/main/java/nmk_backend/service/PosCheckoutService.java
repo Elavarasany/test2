@@ -66,8 +66,8 @@ public class PosCheckoutService {
     @Autowired(required = false)
     private PosInvoiceNumberService invoiceNumberService;
 
-    // Compatibility constructor for callers that provide location access
-    // but do not use prescription storage or customer account linking.
+    // Compatibility constructor for callers that do not use prescription storage
+    // or customer account linking.
     public PosCheckoutService(
             PosSaleRepository saleRepository,
             ProductRepository productRepository,
@@ -80,7 +80,35 @@ public class PosCheckoutService {
             AdminLocationAccessService locationAccessService
     ) {
         this(saleRepository, productRepository, variantRepository, locationRepository,
-                adminRepository, inventoryService, shiftService, objectMapper, locationAccessService, null);
+                adminRepository, inventoryService, shiftService, objectMapper,
+                locationAccessService, null);
+    }
+
+    // Compatibility constructor retained for tests and callers that provide
+    // prescription storage but do not use customer account linking.
+    public PosCheckoutService(
+            PosSaleRepository saleRepository,
+            ProductRepository productRepository,
+            ProductVariantRepository variantRepository,
+            InventoryLocationRepository locationRepository,
+            AdminRepository adminRepository,
+            InventoryService inventoryService,
+            PosShiftService shiftService,
+            ObjectMapper objectMapper,
+            AdminLocationAccessService locationAccessService,
+            PrescriptionCloudinaryService prescriptionStorage
+    ) {
+        this.saleRepository = saleRepository;
+        this.productRepository = productRepository;
+        this.variantRepository = variantRepository;
+        this.locationRepository = locationRepository;
+        this.adminRepository = adminRepository;
+        this.inventoryService = inventoryService;
+        this.shiftService = shiftService;
+        this.objectMapper = objectMapper;
+        this.locationAccessService = locationAccessService;
+        this.prescriptionStorage = prescriptionStorage;
+        this.customerAccountService = null;
     }
 
     @Autowired
