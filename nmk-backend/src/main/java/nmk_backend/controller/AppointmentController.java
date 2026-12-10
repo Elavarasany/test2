@@ -138,7 +138,6 @@ public class AppointmentController {
         appointment.setStatus("PENDING");
         appointment.setCreatedAt(null);
 
-        appointment.setWhatsappOptIn(true);
         Appointment saved = appointmentRepository.save(appointment);
         return ResponseEntity.status(HttpStatus.CREATED).body(AppointmentResponse.from(saved));
     }
