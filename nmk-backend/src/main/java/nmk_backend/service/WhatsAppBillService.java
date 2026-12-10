@@ -193,8 +193,8 @@ public class WhatsAppBillService {
         // an affirmative, persisted consent record for the outbox recipient.
         jdbc.update("""
             UPDATE whatsapp_bill_outbox o
-            SET o.status='AWAITING_IMAGE', o.last_error=NULL,
-                o.next_attempt_at=NOW(), o.updated_at=NOW()
+            SET status='AWAITING_IMAGE', last_error=NULL,
+                next_attempt_at=NOW(), updated_at=NOW()
             WHERE o.sale_id=? AND o.status='SKIPPED_CONSENT'
               AND EXISTS (
                   SELECT 1 FROM whatsapp_customer_consents c
