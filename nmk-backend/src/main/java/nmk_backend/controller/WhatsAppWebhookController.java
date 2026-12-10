@@ -1,6 +1,8 @@
 package nmk_backend.controller;
 
 import nmk_backend.service.WhatsAppBillService;
+import nmk_backend.service.AppointmentWhatsAppService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -18,11 +20,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class WhatsAppWebhookController {
     private final WhatsAppBillService service;
     private final ObjectMapper mapper;
+    private final AppointmentWhatsAppService appointmentWhatsAppService;
     @Value("${app.whatsapp.webhook-verify-token:}") private String verifyToken;
     @Value("${app.whatsapp.app-secret:}") private String appSecret;
 
+    @Autowired
+    public WhatsAppWebhookController(WhatsAppBillService service, ObjectMapper mapper,
+            AppointmentWhatsAppService appointmentWhatsAppService) {
+        this.service = service;
+        this.mapper = mapper;
+        this.appointmentWhatsAppService = appointmentWhatsAppService;
+    }
+
     public WhatsAppWebhookController(WhatsAppBillService service, ObjectMapper mapper) {
-        this.service = service; this.mapper = mapper;
+        this(service, mapper, null);
     }
 
     @GetMapping
@@ -44,7 +55,12 @@ public class WhatsAppWebhookController {
         for (JsonNode entry : root.path("entry")) {
             for (JsonNode change : entry.path("changes")) {
                 for (JsonNode item : change.path("value").path("statuses")) {
-                    service.applyWebhookStatus(item.path("id").asText(), item.path("status").asText());
+                    String messageId = item.path("id").asText();
+                    String status = item.path("status").asText();
+                    service.applyWebhookStatus(messageId, status);
+                    if (appointmentWhatsAppService != null) {
+                        appointmentWhatsAppService.applyWebhookStatus(messageId, status);
+                    }
                 }
             }
         }
