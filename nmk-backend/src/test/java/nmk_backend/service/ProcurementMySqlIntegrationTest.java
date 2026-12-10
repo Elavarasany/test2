@@ -446,8 +446,10 @@ class ProcurementMySqlIntegrationTest {
 
         long billId = ((Number) bill.get("supplierBillId")).longValue();
         assertEquals(new BigDecimal("700.00"), jdbcTemplate.queryForObject(
-                "SELECT line_amount FROM supplier_bill_items WHERE supplier_bill_id = ?",
-                BigDecimal.class, billId
+                "SELECT line_amount FROM supplier_bill_items WHERE supplier_bill_id = ? " +
+                         "AND direct_goods_receipt_item_id IN " +
+                         "(SELECT id FROM direct_goods_receipt_items WHERE receipt_id = ?)",
+                BigDecimal.class, billId, receiptId
         ));
         assertEquals(new BigDecimal("31.50"), jdbcTemplate.queryForObject(
                 "SELECT cgst FROM supplier_bills WHERE id = ?", BigDecimal.class, billId
