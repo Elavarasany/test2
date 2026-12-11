@@ -202,7 +202,7 @@ public class AppointmentController {
         String current = appointment.getStatus() == null ? "PENDING" : appointment.getStatus();
         String status = request.status();
         boolean allowed = switch (current) {
-            case "PENDING" -> Set.of("COMPLETED", "NO_SHOW", "CANCELLED", "CONFIRMED", "REJECTED").contains(status);
+            case "PENDING" -> Set.of("COMPLETED", "NO_SHOW", "CANCELLED").contains(status);
             case "CONFIRMED" -> Set.of("COMPLETED", "NO_SHOW", "CANCELLED").contains(status);
             default -> false;
         };
