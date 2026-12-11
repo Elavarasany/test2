@@ -221,22 +221,48 @@ public class WhatsAppBillService {
 
     @Transactional
     public String retry(Long saleId) {
+        Map<String, Object> bill = jdbc.query("""
+            SELECT status, recipient_phone,
+                   EXISTS (
+                       SELECT 1 FROM whatsapp_customer_consents c
+                       WHERE c.customer_key = RIGHT(whatsapp_bill_outbox.recipient_phone, 10)
+                         AND c.opted_in = 1
+                   ) AS optedIn
+            FROM whatsapp_bill_outbox
+            WHERE sale_id = ?
+            """, rs -> {
+                if (!rs.next()) return null;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("status", rs.getString("status"));
+                row.put("optedIn", rs.getBoolean("optedIn"));
+                return row;
+            }, saleId);
+
+        if (bill == null) {
+            throw new IllegalArgumentException("No WhatsApp invoice record exists for this sale.");
+        }
+        if (!Boolean.TRUE.equals(bill.get("optedIn"))) {
+            throw new IllegalArgumentException(
+                    "The customer has not opted in to WhatsApp messages. Record the customer's permission before resending."
+            );
+        }
+
+        String currentStatus = String.valueOf(bill.get("status"));
+        if (!List.of("FAILED", "SKIPPED_CONSENT", "SENT", "DELIVERED", "READ").contains(currentStatus)) {
+            throw new IllegalArgumentException(
+                    "This invoice cannot be resent while its WhatsApp status is " + currentStatus + "."
+            );
+        }
+
         int changed = jdbc.update("""
             UPDATE whatsapp_bill_outbox
             SET status = IF(invoice_image IS NULL, 'AWAITING_IMAGE', 'PENDING'),
                 attempts = 0, next_attempt_at = NOW(), last_error = NULL,
                 provider_message_id = NULL, sent_at = NULL, delivered_at = NULL, updated_at = NOW()
             WHERE sale_id = ? AND status IN ('FAILED', 'SKIPPED_CONSENT', 'SENT', 'DELIVERED', 'READ')
-              AND EXISTS (
-                  SELECT 1 FROM whatsapp_customer_consents c
-                  WHERE c.customer_key = RIGHT(whatsapp_bill_outbox.recipient_phone, 10)
-                    AND c.opted_in = 1
-              )
             """, saleId);
         if (changed == 0) {
-            throw new IllegalArgumentException(
-                    "This bill is not eligible for retry. Check its WhatsApp status and customer consent."
-            );
+            throw new IllegalArgumentException("The invoice status changed. Refresh its WhatsApp status and try again.");
         }
         return jdbc.queryForObject(
                 "SELECT status FROM whatsapp_bill_outbox WHERE sale_id = ?",
