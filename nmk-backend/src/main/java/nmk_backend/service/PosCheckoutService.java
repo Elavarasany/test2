@@ -190,7 +190,8 @@ public class PosCheckoutService {
                 .distinct()
                 .toList();
         Map<Long, String> productCategories = productRepository.findAllById(productIds).stream()
-                .collect(java.util.stream.Collectors.toMap(Product::getId, Product::getCategory));
+                .collect(java.util.stream.Collectors.toMap(
+                        Product::getId, product -> product.getCategory() == null ? "" : product.getCategory()));
         return sales.map(sale -> PosSaleResponse.from(sale, productCategories));
     }
 
