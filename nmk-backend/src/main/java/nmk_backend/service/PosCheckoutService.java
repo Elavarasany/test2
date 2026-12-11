@@ -184,7 +184,14 @@ public class PosCheckoutService {
             sales = saleRepository.findCustomerHistoryByPhone(lastTen, pageable);
         }
 
-        return sales.map(PosSaleResponse::from);
+        List<Long> productIds = sales.getContent().stream()
+                .flatMap(sale -> sale.getItems().stream())
+                .map(PosSaleItem::getProductId)
+                .distinct()
+                .toList();
+        Map<Long, String> productCategories = productRepository.findAllById(productIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Product::getId, Product::getCategory));
+        return sales.map(sale -> PosSaleResponse.from(sale, productCategories));
     }
 
     @Transactional(readOnly = true)
