@@ -341,6 +341,58 @@ public class CustomerAccountService {
         args.addAll(locationIds);
         return " AND " + column + " IN (" + String.join(",", java.util.Collections.nCopies(locationIds.size(), "?")) + ") ";
     }
+    @Transactional(readOnly = true)
+    public Map<String, Object> getCustomerProfile(String phone) {
+        String normalized = normalizeMobile(phone);
+        Customer customer = customerRepository.findByMobileNormalized(normalized).orElse(null);
+        Map<String, Object> profile = new LinkedHashMap<>();
+        profile.put("phone", normalized);
+        profile.put("age", customer == null ? null : customer.getAge());
+        profile.put("gender", customer == null ? null : customer.getGender());
+        profile.put("profession", customer == null ? null : customer.getProfession());
+        profile.put("address", customer == null ? null : customer.getAddress());
+        profile.put("eyePowerProfile", customer == null ? null : customer.getEyePowerProfile());
+        profile.put("additionalDescription", customer == null ? null : customer.getAdditionalDescription());
+        profile.put("exists", customer != null);
+        return profile;
+    }
+
+    @Transactional
+    public Map<String, Object> saveCustomerProfile(String phone, Map<String, Object> request) {
+        String normalized = normalizeMobile(phone);
+        Customer customer = findOrCreate(null, null, normalized);
+        Object rawAge = request.get("age");
+        if (rawAge != null && !String.valueOf(rawAge).isBlank()) {
+            int age;
+            try {
+                age = new java.math.BigDecimal(String.valueOf(rawAge)).intValueExact();
+            } catch (RuntimeException ex) {
+                throw new IllegalArgumentException("Age must be a whole number.");
+            }
+            if (age < 1 || age > 120) throw new IllegalArgumentException("Age must be between 1 and 120.");
+            customer.setAge(age);
+        }
+        updateProfileText(request, "gender", 40, customer::setGender);
+        updateProfileText(request, "profession", 100, customer::setProfession);
+        updateProfileText(request, "address", 1000, customer::setAddress);
+        updateProfileText(request, "eyePowerProfile", 4000, customer::setEyePowerProfile);
+        updateProfileText(request, "additionalDescription", 2000, customer::setAdditionalDescription);
+        customerRepository.save(customer);
+        return getCustomerProfile(normalized);
+    }
+
+    private void updateProfileText(Map<String, Object> request, String key, int maxLength,
+                                   java.util.function.Consumer<String> setter) {
+        Object raw = request.get(key);
+        if (raw == null) return;
+        String value = String.valueOf(raw).trim();
+        if (value.isEmpty()) return;
+        if (value.length() > maxLength) {
+            throw new IllegalArgumentException(key + " must be " + maxLength + " characters or fewer.");
+        }
+        setter.accept(value);
+    }
+
     @Transactional
 public Customer findOrCreate(String name, String email, String mobile) {
     String normalized = normalizeMobile(mobile);
