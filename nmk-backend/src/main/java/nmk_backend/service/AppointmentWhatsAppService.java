@@ -44,7 +44,7 @@ public class AppointmentWhatsAppService {
         jdbc.update("""
             INSERT INTO appointment_whatsapp_outbox
             (appointment_id,event_key,recipient_phone,template_name,template_language,
-             parameter_1,parameter_2,parameter_3,status,attempts,next_attempt_at,created_at,updated_at)
+             parameter_1,parameter_2,parameter_3,parameter_4,status,attempts,next_attempt_at,created_at,updated_at)
             VALUES (?,?,?,?,?,?,?,?,?, 'PENDING',0,NOW(),NOW(),NOW())
             ON DUPLICATE KEY UPDATE event_key=event_key
             """,
