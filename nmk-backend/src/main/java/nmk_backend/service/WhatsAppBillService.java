@@ -345,6 +345,9 @@ public class WhatsAppBillService {
         if (!isPng(image)) {
             throw new IllegalArgumentException("Refusing to upload invoice bytes that are not a PNG.");
         }
+        if (!isFixedInvoicePng(image)) {
+            throw new IllegalArgumentException("Refusing to send an invoice image that is not exactly 1000×1600 pixels (5:8 portrait).");
+        }
         String boundary = "----NMKWhatsApp" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         // WhatsApp Cloud API media upload requires messaging_product, type, and the binary file.
@@ -356,7 +359,7 @@ public class WhatsAppBillService {
         body.write("\r\n".getBytes(StandardCharsets.UTF_8));
         body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         byte[] requestBody = body.toByteArray();
-        log.info("Uploading exact POS invoice image to WhatsApp: imageBytes={}, requestBytes={}, format=PNG",
+        log.info("Uploading exact POS invoice image to WhatsApp: imageBytes={}, requestBytes={}, width=1000, height=1600, ratio=5:8, format=PNG",
                 image.length, requestBody.length);
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://graph.facebook.com/" + apiVersion + "/" + phoneNumberId + "/media"))
                 .header("Authorization", "Bearer " + accessToken)
