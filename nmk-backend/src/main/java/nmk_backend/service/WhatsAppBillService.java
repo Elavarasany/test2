@@ -225,7 +225,7 @@ public class WhatsAppBillService {
             UPDATE whatsapp_bill_outbox
             SET status = IF(invoice_image IS NULL, 'AWAITING_IMAGE', 'PENDING'),
                 attempts = 0, next_attempt_at = NOW(), last_error = NULL, updated_at = NOW()
-            WHERE sale_id = ? AND status IN ('FAILED', 'SKIPPED_CONSENT')
+            WHERE sale_id = ? AND status IN ('FAILED', 'SKIPPED_CONSENT', 'SENT', 'DELIVERED', 'READ')
               AND EXISTS (
                   SELECT 1 FROM whatsapp_customer_consents c
                   WHERE c.customer_key = RIGHT(whatsapp_bill_outbox.recipient_phone, 10)
