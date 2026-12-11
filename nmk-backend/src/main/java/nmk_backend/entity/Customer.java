@@ -31,6 +31,24 @@ public class Customer {
     @Column(name = "mobile_normalized", length = 20, unique = true)
     private String mobileNormalized;
 
+    @Column(name = "age")
+    private Integer age;
+
+    @Column(name = "gender", length = 40)
+    private String gender;
+
+    @Column(name = "profession", length = 100)
+    private String profession;
+
+    @Column(name = "address", length = 1000)
+    private String address;
+
+    @Column(name = "eye_power_profile", columnDefinition = "TEXT")
+    private String eyePowerProfile;
+
+    @Column(name = "additional_description", columnDefinition = "TEXT")
+    private String additionalDescription;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -61,6 +79,18 @@ public class Customer {
     public void setMobileNumber(String mobileNumber) { this.mobileNumber = mobileNumber; }
     public String getMobileNormalized() { return mobileNormalized; }
     public void setMobileNormalized(String mobileNormalized) { this.mobileNormalized = mobileNormalized; }
+    public Integer getAge() { return age; }
+    public void setAge(Integer age) { this.age = age; }
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+    public String getProfession() { return profession; }
+    public void setProfession(String profession) { this.profession = profession; }
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
+    public String getEyePowerProfile() { return eyePowerProfile; }
+    public void setEyePowerProfile(String eyePowerProfile) { this.eyePowerProfile = eyePowerProfile; }
+    public String getAdditionalDescription() { return additionalDescription; }
+    public void setAdditionalDescription(String additionalDescription) { this.additionalDescription = additionalDescription; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }
