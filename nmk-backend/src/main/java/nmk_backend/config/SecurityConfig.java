@@ -129,7 +129,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/admin/pos/sales/*/whatsapp-invoice-image")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.GET, "/api/admin/pos/sales/*/whatsapp-status")
-                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
+                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.POST, "/api/admin/pos/sales/*/whatsapp-retry")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER")
                         // Cashiers may sell but cannot browse the full sales ledger.
