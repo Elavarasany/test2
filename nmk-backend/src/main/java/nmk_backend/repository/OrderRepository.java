@@ -78,6 +78,24 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             Pageable pageable
     );
 
+    @Query("""
+        SELECT o.id
+        FROM Order o
+        WHERE o.stockReserved = true
+          AND o.paymentStatus = 'PENDING'
+          AND o.orderStatus = 'PENDING'
+          AND o.paymentCreationStatus = 'IN_PROGRESS'
+          AND o.razorpayOrderId IS NULL
+          AND o.razorpayPaymentId IS NULL
+          AND o.reservationExpiresAt IS NOT NULL
+          AND o.reservationExpiresAt <= :now
+        ORDER BY o.reservationExpiresAt ASC, o.id ASC
+    """)
+    Page<Long> findExpiredInProgressReservationIds(
+            @Param("now") LocalDateTime now,
+            Pageable pageable
+    );
+
     @EntityGraph(attributePaths = "items")
     Optional<Order> findByCheckoutIdempotencyKey(String checkoutIdempotencyKey);
 

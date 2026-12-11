@@ -813,6 +813,66 @@ public class OrderService {
         orderRepository.saveAndFlush(order);
     }
 
+    /**
+     * Persists the provider order only while the original stock reservation is
+     * still active. This closes the race where Razorpay responds after the
+     * 15-minute expiry worker has already released stock.
+     */
+    @Transactional
+    public Order markRazorpayOrderCreated(Long orderId, String razorpayOrderId) {
+        if (razorpayOrderId == null || razorpayOrderId.isBlank()) {
+            throw new IllegalArgumentException("A valid Razorpay order ID is required.");
+        }
+
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found."));
+        LocalDateTime now = LocalDateTime.now();
+        if (!order.isStockReserved()
+                || !"PENDING".equalsIgnoreCase(order.getPaymentStatus())
+                || !"PENDING".equalsIgnoreCase(order.getOrderStatus())
+                || !"IN_PROGRESS".equalsIgnoreCase(order.getPaymentCreationStatus())
+                || order.getReservationExpiresAt() == null
+                || !order.getReservationExpiresAt().isAfter(now)
+                || (order.getRazorpayOrderId() != null && !order.getRazorpayOrderId().isBlank())) {
+            throw new IllegalStateException(
+                    "Checkout reservation expired before Razorpay order creation completed."
+            );
+        }
+
+        order.setRazorpayOrderId(razorpayOrderId);
+        order.setPaymentCreationStatus("CREATED");
+        return orderRepository.saveAndFlush(order);
+    }
+
+    /**
+     * Releases an expired checkout whose Razorpay order-creation request never
+     * completed locally. The checkout endpoint must persist the provider ID
+     * through markRazorpayOrderCreated before returning it to the browser; this
+     * method and that persistence method share the same row lock.
+     */
+    @Transactional
+    public void cancelExpiredInProgressOrder(Long orderId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found."));
+        LocalDateTime now = LocalDateTime.now();
+
+        if (!"PENDING".equalsIgnoreCase(order.getOrderStatus())
+                || !"PENDING".equalsIgnoreCase(order.getPaymentStatus())
+                || !"IN_PROGRESS".equalsIgnoreCase(order.getPaymentCreationStatus())
+                || !order.isStockReserved()
+                || order.getReservationExpiresAt() == null
+                || order.getReservationExpiresAt().isAfter(now)
+                || (order.getRazorpayOrderId() != null && !order.getRazorpayOrderId().isBlank())
+                || (order.getRazorpayPaymentId() != null && !order.getRazorpayPaymentId().isBlank())) {
+            throw new IllegalStateException(
+                    "Expired payment creation is no longer eligible for automatic stock release."
+            );
+        }
+
+        order.setPaymentCreationStatus("FAILED");
+        releaseReservationForOrder(order);
+    }
+
     @Transactional
     public void releaseReservation(Long orderId) {
 

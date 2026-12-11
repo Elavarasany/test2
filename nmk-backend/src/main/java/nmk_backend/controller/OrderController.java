@@ -200,11 +200,10 @@ public class OrderController {
                 );
             }
 
-            // Save provider order ID and mark creation as successful.
-            order.setRazorpayOrderId(razorpayOrderId);
-            order.setPaymentCreationStatus("CREATED");
-
-            orderRepository.saveAndFlush(order);
+            // Persist under the same row lock used by expiry. If the 15-minute
+            // reservation has already expired, this throws and the provider ID
+            // is never returned to the browser.
+            order = orderService.markRazorpayOrderCreated(order.getId(), razorpayOrderId);
 
             CreateCheckoutResponse response =
                     new CreateCheckoutResponse(

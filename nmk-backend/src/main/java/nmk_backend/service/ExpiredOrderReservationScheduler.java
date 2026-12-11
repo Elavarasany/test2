@@ -59,7 +59,34 @@ public class ExpiredOrderReservationScheduler {
             log.info("Released {} expired checkout reservation(s) before payment creation", released);
         }
 
+        releaseExpiredInProgressReservations();
         releaseExpiredCreatedReservations();
+    }
+
+    /**
+     * An IN_PROGRESS checkout has not returned a Razorpay order ID to the
+     * browser. If the reservation expires first, the row lock ensures either
+     * this worker cancels it or the checkout request records its provider ID
+     * before expiry. A late provider response is then rejected by
+     * OrderService.markRazorpayOrderCreated and is never exposed to the client.
+     */
+    private void releaseExpiredInProgressReservations() {
+        Page<Long> expired = orderRepository.findExpiredInProgressReservationIds(
+                LocalDateTime.now(), PageRequest.of(0, batchSize));
+
+        int released = 0;
+        for (Long orderId : expired.getContent()) {
+            try {
+                orderService.cancelExpiredInProgressOrder(orderId);
+                released++;
+            } catch (RuntimeException failure) {
+                log.warn("Expired in-progress checkout was not released; orderId={}, exceptionType={}",
+                        orderId, failure.getClass().getSimpleName());
+            }
+        }
+        if (released > 0) {
+            log.info("Released {} expired checkout reservation(s) after payment creation did not complete", released);
+        }
     }
 
     private void releaseExpiredCreatedReservations() {
