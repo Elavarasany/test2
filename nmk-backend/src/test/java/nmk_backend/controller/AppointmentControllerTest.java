@@ -113,7 +113,7 @@ class AppointmentControllerTest {
 
 
     @Test
-    void rejectsSkippingAppointmentLifecycleStates() {
+    void allowsPendingAppointmentToBeFinalizedAfterVisit() {
         Appointment appointment = validAppointment();
         appointment.setId(7L);
         appointment.setStatus("PENDING");
@@ -122,8 +122,9 @@ class AppointmentControllerTest {
 
         var response = controller.updateStatus(7L, new nmk_backend.dto.AppointmentStatusRequest("COMPLETED"));
 
-        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
-        verify(repository, never()).save(any());
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("COMPLETED", ((AppointmentResponse) response.getBody()).status());
+        verify(repository).save(appointment);
     }
 
     @Test
