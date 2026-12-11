@@ -42,8 +42,12 @@ public record PosSaleResponse(
     }
 
     public static PosSaleResponse from(PosSale sale) {
+        return from(sale, Map.of());
+    }
+
+    public static PosSaleResponse from(PosSale sale, Map<Long, String> productCategories) {
         List<ItemResponse> items = sale.getItems().stream()
-                .map(ItemResponse::from)
+                .map(item -> ItemResponse.from(item, productCategories.get(item.getProductId())))
                 .toList();
 
         List<PaymentResponse> payments = sale.getPayments().stream()
@@ -81,6 +85,7 @@ public record PosSaleResponse(
             Long variantId,
             String sku,
             String productName,
+            String category,
             String variantName,
             String variantAttributesJson,
             Integer quantity,
@@ -91,13 +96,14 @@ public record PosSaleResponse(
             Boolean photochromic,
             Map<String, Object> prescription
     ) {
-        private static ItemResponse from(PosSaleItem item) {
+        private static ItemResponse from(PosSaleItem item, String category) {
             return new ItemResponse(
                     item.getId(),
                     item.getProductId(),
                     item.getVariantId(),
                     item.getSku(),
                     item.getProductName(),
+                    category,
                     item.getVariantName(),
                     item.getVariantAttributesJson(),
                     item.getQuantity(),
