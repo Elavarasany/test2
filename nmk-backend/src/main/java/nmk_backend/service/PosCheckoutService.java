@@ -292,6 +292,24 @@ public class PosCheckoutService {
         return PosSaleResponse.from(sale);
     }
 
+    @Transactional(readOnly = true)
+    public PosSaleResponse reconcileCheckout(String idempotencyKey, String username, String role) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 150) {
+            throw new IllegalArgumentException("A valid checkout key is required.");
+        }
+        PosSale sale = saleRepository.findByIdempotencyKey(idempotencyKey.trim()).orElse(null);
+        if (sale == null) {
+            return null;
+        }
+        String normalizedRole = role == null ? "" : role.trim().toUpperCase(Locale.ROOT);
+        if ("CASHIER".equals(normalizedRole)
+                && !sale.getCashierUsername().equalsIgnoreCase(username)) {
+            throw new IllegalArgumentException("This checkout belongs to another cashier.");
+        }
+        locationAccessService.assertCanAccess(username, normalizedRole, sale.getLocationId());
+        return PosSaleResponse.from(sale);
+    }
+
     @Transactional
     public PosSaleResponse checkout(PosCheckoutRequest request, String authenticatedUsername) {
         return checkout(request, authenticatedUsername, "CASHIER");
