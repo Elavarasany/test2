@@ -164,6 +164,33 @@ public class PosController {
         return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations, normalizedPeriod));
     }
 
+    @GetMapping("/customers/profile")
+    public ResponseEntity<?> getCustomerProfile(@RequestParam String phone) {
+        if (customerAccountService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "Customer profiles are unavailable."));
+        }
+        try {
+            return ResponseEntity.ok(customerAccountService.getCustomerProfile(phone));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/customers/profile")
+    public ResponseEntity<?> saveCustomerProfile(
+            @RequestParam String phone,
+            @RequestBody Map<String, Object> request
+    ) {
+        if (customerAccountService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "Customer profiles are unavailable."));
+        }
+        try {
+            return ResponseEntity.ok(customerAccountService.saveCustomerProfile(phone, request));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
     @GetMapping("/customers/wallet")
     public ResponseEntity<?> getCustomerWallet(@RequestParam String phone) {
         try {
