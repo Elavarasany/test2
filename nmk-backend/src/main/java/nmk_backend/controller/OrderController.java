@@ -227,9 +227,26 @@ public class OrderController {
                     e
             );
 
-            // Intentionally retain stock reservation.
-            // Payment creation status remains IN_PROGRESS if the
-            // final database save did not complete.
+            // If the expiry worker won the row-lock race, the checkout is
+            // already closed and stock has been released. Tell the browser to
+            // discard this idempotency key instead of reporting a false review state.
+            try {
+                Order current = orderRepository.findById(order.getId()).orElse(order);
+                if (!current.isStockReserved()
+                        && "CANCELLED".equalsIgnoreCase(current.getOrderStatus())
+                        && "FAILED".equalsIgnoreCase(current.getPaymentStatus())) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                            "code", "CHECKOUT_CLOSED",
+                            "message", "This checkout expired before payment setup completed. Its stock reservation was released. Submit again to start a fresh checkout."
+                    ));
+                }
+            } catch (Exception lookupFailure) {
+                log.warn("Could not reload checkout state after provider response failure; orderId={}, exceptionType={}",
+                        order.getId(), lookupFailure.getClass().getSimpleName());
+            }
+
+            // If the provider request may have created an order while the local
+            // outcome is still ambiguous, retain the reservation for review.
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                     .body(Map.of(
                             "message",
