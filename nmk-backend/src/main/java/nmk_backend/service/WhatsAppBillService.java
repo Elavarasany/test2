@@ -99,9 +99,6 @@ public class WhatsAppBillService {
         if (!isPng(image)) {
             throw new IllegalArgumentException("Invoice image bytes are not a valid PNG; the exact POS receipt was not attached.");
         }
-        if (!isFixedInvoicePng(image)) {
-            throw new IllegalArgumentException("Invoice image must be exactly 1000×1600 pixels (5:8 portrait).");
-        }
         if (!"image/png".equalsIgnoreCase(contentType)) {
             throw new IllegalArgumentException("Only PNG invoice images are accepted.");
         }
@@ -345,9 +342,6 @@ public class WhatsAppBillService {
         if (!isPng(image)) {
             throw new IllegalArgumentException("Refusing to upload invoice bytes that are not a PNG.");
         }
-        if (!isFixedInvoicePng(image)) {
-            throw new IllegalArgumentException("Refusing to send an invoice image that is not exactly 1000×1600 pixels (5:8 portrait).");
-        }
         String boundary = "----NMKWhatsApp" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         // WhatsApp Cloud API media upload requires messaging_product, type, and the binary file.
@@ -359,21 +353,14 @@ public class WhatsAppBillService {
         body.write("\r\n".getBytes(StandardCharsets.UTF_8));
         body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         byte[] requestBody = body.toByteArray();
-        log.info("Uploading exact POS invoice image to WhatsApp: imageBytes={}, requestBytes={}, width=1000, height=1600, ratio=5:8, format=PNG",
-                image.length, requestBody.length);
+        log.info("Uploading exact POS invoice image to WhatsApp: imageBytes={}, requestBytes={}, width={}, height={}, format=PNG",
+                image.length, requestBody.length, readUnsignedInt(image, 16), readUnsignedInt(image, 20));
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://graph.facebook.com/" + apiVersion + "/" + phoneNumberId + "/media"))
                 .header("Authorization", "Bearer " + accessToken)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .timeout(java.time.Duration.ofSeconds(45))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody)).build();
         return requiredText(execute(req), "id");
-    }
-
-    private static boolean isFixedInvoicePng(byte[] image) {
-        // PNG signature (8 bytes), then IHDR length/type and width/height.
-        return image != null && image.length >= 24
-                && readUnsignedInt(image, 16) == 1000
-                && readUnsignedInt(image, 20) == 1600;
     }
 
     static boolean isPng(byte[] image) {
