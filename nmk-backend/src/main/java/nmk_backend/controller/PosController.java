@@ -261,6 +261,33 @@ public class PosController {
         return ResponseEntity.ok(checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication)));
     }
 
+    @GetMapping("/checkout/reconcile")
+    public ResponseEntity<?> reconcileCheckout(
+            @RequestParam String idempotencyKey,
+            Authentication authentication
+    ) {
+        if (authentication == null || authentication.getName() == null
+                || authentication.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Staff authentication is required."));
+        }
+        try {
+            PosSaleResponse sale = checkoutService.reconcileCheckout(
+                    idempotencyKey, authentication.getName(), authenticatedRole(authentication));
+            if (sale == null) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                        "status", "NOT_RECORDED",
+                        "message", "No sale has been recorded for this checkout key. You may retry the exact same checkout."
+                ));
+            }
+            return ResponseEntity.ok(Map.of("status", "COMPLETED", "sale", sale));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "message", exception.getMessage() == null ? "Checkout status is unavailable." : exception.getMessage()
+            ));
+        }
+    }
+
     @PostMapping("/checkout")
     public ResponseEntity<?> checkout(
             @Valid @RequestBody PosCheckoutRequest request,
