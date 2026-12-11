@@ -164,6 +164,26 @@ public class AppointmentController {
         return ResponseEntity.ok(result);
     }
 
+    // Admin: Confirm the booking and queue its WhatsApp message without changing the visit lifecycle status.
+    @PostMapping("/{id}/confirm")
+    @Transactional
+    public ResponseEntity<?> confirmAppointment(@PathVariable Long id) {
+        lockAppointmentBookings();
+        Appointment appointment = appointmentRepository.findByIdForUpdate(id).orElse(null);
+        if (appointment == null) return ResponseEntity.notFound().build();
+        String current = appointment.getStatus() == null ? "PENDING" : appointment.getStatus();
+        if (!"PENDING".equals(current)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Only pending appointments can receive a booking confirmation."
+            ));
+        }
+        if (appointmentWhatsAppService == null) {
+            return ResponseEntity.status(503).body(Map.of("message", "Appointment WhatsApp is unavailable."));
+        }
+        appointmentWhatsAppService.enqueueConfirmation(appointment);
+        return ResponseEntity.ok(AppointmentResponse.from(appointment));
+    }
+
     // Admin: Update appointment status
     @PutMapping("/{id}/status")
     @Transactional
@@ -182,7 +202,7 @@ public class AppointmentController {
         String current = appointment.getStatus() == null ? "PENDING" : appointment.getStatus();
         String status = request.status();
         boolean allowed = switch (current) {
-            case "PENDING" -> Set.of("CONFIRMED", "REJECTED", "CANCELLED").contains(status);
+            case "PENDING" -> Set.of("COMPLETED", "NO_SHOW", "CANCELLED", "CONFIRMED", "REJECTED").contains(status);
             case "CONFIRMED" -> Set.of("COMPLETED", "NO_SHOW", "CANCELLED").contains(status);
             default -> false;
         };
@@ -196,9 +216,6 @@ public class AppointmentController {
         }
         appointment.setStatus(status);
         Appointment saved = appointmentRepository.save(appointment);
-        if ("CONFIRMED".equals(status) && appointmentWhatsAppService != null) {
-            appointmentWhatsAppService.enqueueConfirmation(saved);
-        }
         return ResponseEntity.ok(AppointmentResponse.from(saved));
     }
     @GetMapping("/{id}/whatsapp")
