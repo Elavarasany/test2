@@ -99,6 +99,9 @@ public class WhatsAppBillService {
         if (!isPng(image)) {
             throw new IllegalArgumentException("Invoice image bytes are not a valid PNG; the exact POS receipt was not attached.");
         }
+        if (!isFixedInvoicePng(image)) {
+            throw new IllegalArgumentException("Invoice image must be exactly 1000×1600 pixels (5:8 portrait).");
+        }
         if (!"image/png".equalsIgnoreCase(contentType)) {
             throw new IllegalArgumentException("Only PNG invoice images are accepted.");
         }
@@ -256,7 +259,8 @@ public class WhatsAppBillService {
 
         int changed = jdbc.update("""
             UPDATE whatsapp_bill_outbox
-            SET status = IF(invoice_image IS NULL, 'AWAITING_IMAGE', 'PENDING'),
+            SET status = 'AWAITING_IMAGE',
+                invoice_image = NULL, invoice_image_content_type = NULL,
                 attempts = 0, next_attempt_at = NOW(), last_error = NULL,
                 provider_message_id = NULL, sent_at = NULL, delivered_at = NULL, updated_at = NOW()
             WHERE sale_id = ? AND status IN ('FAILED', 'SKIPPED_CONSENT', 'SENT', 'DELIVERED', 'READ')
@@ -362,6 +366,13 @@ public class WhatsAppBillService {
         return requiredText(execute(req), "id");
     }
 
+    private static boolean isFixedInvoicePng(byte[] image) {
+        // PNG signature (8 bytes), then IHDR length/type and width/height.
+        return image != null && image.length >= 24
+                && readUnsignedInt(image, 16) == 1000
+                && readUnsignedInt(image, 20) == 1600;
+    }
+
     static boolean isPng(byte[] image) {
         if (image == null || image.length < 8
                 || (image[0] & 0xFF) != 0x89
@@ -404,8 +415,8 @@ public class WhatsAppBillService {
                 if (!isHeader || chunkLength != 13) return false;
                 long width = readUnsignedInt(image, typeOffset + 4);
                 long height = readUnsignedInt(image, typeOffset + 8);
-                // html2canvas captures at 2x and limits CSS height to 12,000px.
-                // Keep decoded dimensions bounded to prevent oversized PNG payloads.
+                // The browser uploads a normalized 1000×1600 invoice PNG.
+                // Bound decoded dimensions to reject unexpectedly large payloads.
                 if (width < 1 || height < 1 || width > 4000 || height > 24000
                         || width * height > 30_000_000L) return false;
                 headerSeen = true;
