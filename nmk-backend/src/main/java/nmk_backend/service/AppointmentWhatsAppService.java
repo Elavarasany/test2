@@ -45,11 +45,11 @@ public class AppointmentWhatsAppService {
             INSERT INTO appointment_whatsapp_outbox
             (appointment_id,event_key,recipient_phone,template_name,template_language,
              parameter_1,parameter_2,parameter_3,status,attempts,next_attempt_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?, 'PENDING',0,NOW(),NOW(),NOW())
+            VALUES (?,?,?,?,?,?,?,?,?, 'PENDING',0,NOW(),NOW(),NOW())
             ON DUPLICATE KEY UPDATE event_key=event_key
             """,
             appointment.getId(), key, phone == null ? "" : phone, templateName, language,
-            appointment.getCustomerName(), appointment.getAppointmentDate().toString(),
+            appointment.getCustomerName(), "Confirmed", appointment.getAppointmentDate().toString(),
             appointment.getAppointmentTime().toString());
         if (!appointment.isWhatsappOptIn() || phone == null) {
             jdbc.update("UPDATE appointment_whatsapp_outbox SET status='SKIPPED',last_error=? WHERE event_key=?",
@@ -109,16 +109,16 @@ public class AppointmentWhatsAppService {
     private void sendOne(Long id) {
         try {
             Map<String,String> d = jdbc.query("""
-                SELECT recipient_phone,template_name,template_language,parameter_1,parameter_2,parameter_3
+                SELECT recipient_phone,template_name,template_language,parameter_1,parameter_2,parameter_3,parameter_4
                 FROM appointment_whatsapp_outbox WHERE id=?
                 """, rs -> {
                 if (!rs.next()) throw new IllegalStateException("Appointment outbox record missing");
                 Map<String,String> m = new HashMap<>();
-                for (int i=1;i<=6;i++) m.put("v"+i,rs.getString(i));
+                for (int i=1;i<=7;i++) m.put("v"+i,rs.getString(i));
                 return m;
             }, id);
             List<Map<String,Object>> params = new ArrayList<>();
-            for (int i=4;i<=6;i++) params.add(Map.of("type","text","text",d.get("v"+i)));
+            for (int i=4;i<=7;i++) params.add(Map.of("type","text","text",d.get("v"+i)));
             Map<String,Object> template = Map.of("name",d.get("v2"),"language",Map.of("code",d.get("v3")),
                 "components",List.of(Map.of("type","body","parameters",params)));
             Map<String,Object> payload = Map.of("messaging_product","whatsapp","to",d.get("v1"),"type","template","template",template);
