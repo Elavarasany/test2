@@ -27,6 +27,9 @@ public class Product {
     private String name;
 
     private String category;
+
+    // Gender is optional; optical and contact lens products are not gendered inventory.
+    @Column(name = "gender", nullable = true)
     private String gender;
 
     @Column(length = 1000)
