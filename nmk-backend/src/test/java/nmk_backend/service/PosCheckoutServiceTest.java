@@ -471,21 +471,17 @@ class PosCheckoutServiceTest {
     }
 
     @Test
-    void rejectsUpiPaymentWithoutTransactionReferenceBeforePersisting() {
+    void acceptsUpiPaymentWithoutTransactionReference() {
         PosCheckoutRequest request = validRequest();
         PosPaymentRequest upi = new PosPaymentRequest();
         upi.setPaymentMethod("UPI");
         upi.setAmount(new BigDecimal("100.00"));
         request.setPayments(List.of(upi));
 
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
-                () -> service.checkout(request, "admin", "ADMIN")
-        );
+        var response = service.checkout(request, "admin", "ADMIN");
 
-        assertTrue(exception.getMessage().contains("transaction reference"));
-        verify(saleRepository, never()).saveAndFlush(any());
-        verifyNoInteractions(inventoryService);
+        assertEquals(1, response.payments().size());
+        verify(saleRepository).saveAndFlush(any());
     }
 
     @Test
