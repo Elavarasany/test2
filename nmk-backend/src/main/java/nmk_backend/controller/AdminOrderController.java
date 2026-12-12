@@ -756,6 +756,7 @@ public class AdminOrderController {
                 order.getShippedAt(),
                 order.getTrackingToken(),
                 order.getOrderDate(),
+                order.isWhatsappOptIn(),
                 items
         );
     }
