@@ -540,6 +540,13 @@ public class PosCheckoutService {
             }
             String productCategory = product.getCategory() == null
                     ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
+            if (productCategory.contains("lens") && !productCategory.contains("contact lens")
+                    && !"LENS_ONLY".equals(saleType)) {
+                throw new IllegalArgumentException("Optical lens products must be sold as Lens Only.");
+            }
+            if (productCategory.contains("contact lens") && !"CONTACT_LENS".equals(saleType)) {
+                throw new IllegalArgumentException("Contact lens products must use the Contact Lens sale type.");
+            }
             if ("LENS_ONLY".equals(saleType)
                     && (!productCategory.contains("lens") || productCategory.contains("contact lens"))) {
                 throw new IllegalArgumentException(
