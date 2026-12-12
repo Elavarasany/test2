@@ -456,13 +456,41 @@ public class AdminOrderController {
 
                     String currentStatus = order.getOrderStatus();
 
-                    // Only Razorpay verification can confirm payment
+                    // Admin confirmation is allowed only after Razorpay has verified payment.
+                    // The order row lock plus the unique outbox event key prevent duplicate confirmations.
                     if ("CONFIRMED".equals(newStatus)) {
-                        return ResponseEntity.badRequest()
-                                .body(Map.of(
-                                        "message",
-                                        "Orders can only be confirmed through verified payment"
-                                ));
+                        if (!"PENDING".equalsIgnoreCase(currentStatus)) {
+                            return ResponseEntity.status(409).body(Map.of(
+                                    "message", "Only pending orders can be confirmed."
+                            ));
+                        }
+                        if (!"PAID".equalsIgnoreCase(order.getPaymentStatus())) {
+                            return ResponseEntity.badRequest().body(Map.of(
+                                    "message", "Payment must be verified before confirming this order."
+                            ));
+                        }
+                        if ("PENDING".equalsIgnoreCase(order.getRefundStatus())) {
+                            return ResponseEntity.status(409).body(Map.of(
+                                    "message", "This order cannot be confirmed while a refund is pending."
+                            ));
+                        }
+                        if (onlineOrderWhatsAppService == null) {
+                            return ResponseEntity.status(503).body(Map.of(
+                                    "message", "Order WhatsApp notification service is unavailable."
+                            ));
+                        }
+                        order.setOrderStatus("CONFIRMED");
+                        if (order.getTrackingToken() == null || order.getTrackingToken().isBlank()) {
+                            order.setTrackingToken(java.util.UUID.randomUUID().toString().replace("-", ""));
+                        }
+                        orderRepository.save(order);
+                        onlineOrderWhatsAppService.enqueueOrderConfirmation(order);
+                        return ResponseEntity.ok(Map.of(
+                                "message", "Order confirmed. WhatsApp confirmation notification queued.",
+                                "orderId", order.getId(),
+                                "orderStatus", order.getOrderStatus(),
+                                "whatsapp", onlineOrderWhatsAppService.status(order.getId())
+                        ));
                     }
 
                     // Do not ship while a provider refund is awaiting its final webhook state.
