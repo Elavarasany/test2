@@ -19,6 +19,8 @@ import nmk_backend.repository.ProductVariantRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -39,6 +41,10 @@ import java.util.TreeMap;
 
 @Service
 public class OrderService {
+
+    @Autowired
+    private ApplicationEventPublisher applicationEventPublisher;
+
 
     private static final String VARIANT_INVENTORY = "VARIANT_INVENTORY";
     private static final String LEGACY_PRODUCT = "LEGACY_PRODUCT";
@@ -593,6 +599,16 @@ public class OrderService {
                     ORDER_REFERENCE,
                     savedOrder.getId()
             );
+        }
+
+        if (applicationEventPublisher != null) {
+            applicationEventPublisher.publishEvent(new AdminNotificationEvent(
+                    AdminNotificationEvent.ORDER,
+                    "New website order received",
+                    "Order #" + savedOrder.getId() + " from " + savedOrder.getCustomerName(),
+                    "/admin/dashboard?section=Orders",
+                    String.valueOf(savedOrder.getId())
+            ));
         }
 
         return savedOrder;
