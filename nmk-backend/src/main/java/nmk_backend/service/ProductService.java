@@ -144,7 +144,7 @@ public class ProductService {
 
     private void normalizeCategoryFields(Product product) {
         String category = product.getCategory() == null ? "" : product.getCategory().trim().toLowerCase(java.util.Locale.ROOT);
-        if (category.equals("optical lenses") || category.equals("contact lenses")) {
+        if (category.contains("lens")) {
             // Gender is not a meaningful attribute for lens inventory. Persist SQL NULL, not an empty string.
             product.setGender(null);
             if (product.getSpecifications() != null) {
