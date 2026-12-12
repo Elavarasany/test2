@@ -111,7 +111,7 @@ public class ProductVariantService {
 
     private boolean isLensCategory(Product product) {
         String category = product.getCategory() == null ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
-        return category.equals("optical lenses") || category.equals("contact lenses");
+        return category.contains("lens");
     }
 
     private java.util.Map<String, Object> normalizeVariantAttributes(Product product, java.util.Map<String, Object> attributes) {
