@@ -543,10 +543,16 @@ public class PosCheckoutService {
             }
             if ("LENS_ONLY".equals(saleType)) {
                 Map<String, Object> lensDetails = itemRequest.getLensDetails();
-                if (lensDetails == null
-                        || trimToNull(String.valueOf(lensDetails.getOrDefault("brand", ""))) == null
-                        || trimToNull(String.valueOf(lensDetails.getOrDefault("material", ""))) == null) {
-                    throw new IllegalArgumentException("Lens Only sales require lens brand and material.");
+                String lensBrand = lensDetails != null && lensDetails.get("brand") instanceof String brand
+                        ? trimToNull(brand) : null;
+                String lensMaterial = lensDetails != null && lensDetails.get("material") instanceof String material
+                        ? trimToNull(material) : null;
+                String lensIndex = lensDetails != null && lensDetails.get("index") instanceof String index
+                        ? trimToNull(index) : null;
+                if (lensBrand == null || lensBrand.length() > 100
+                        || lensMaterial == null || lensMaterial.length() > 100
+                        || (lensIndex != null && lensIndex.length() > 30)) {
+                    throw new IllegalArgumentException("Lens Only sales require a valid lens brand and material; index must be 30 characters or fewer.");
                 }
             }
             validateRequiredPrescription(product, itemRequest);
