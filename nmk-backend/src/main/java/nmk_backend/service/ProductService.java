@@ -148,12 +148,14 @@ public class ProductService {
             // Gender is not a meaningful attribute for lens inventory. Persist SQL NULL, not an empty string.
             product.setGender(null);
             if (product.getSpecifications() != null) {
-                product.getSpecifications().remove("gender");
-                product.getSpecifications().remove("size");
-                product.getSpecifications().remove("color");
-                product.getSpecifications().remove("frameColor");
-                product.getSpecifications().remove("variantColor");
-                product.getSpecifications().remove("variantSize");
+                java.util.Map<String, Object> specifications = new java.util.HashMap<>(product.getSpecifications());
+                specifications.remove("gender");
+                specifications.remove("size");
+                specifications.remove("color");
+                specifications.remove("frameColor");
+                specifications.remove("variantColor");
+                specifications.remove("variantSize");
+                product.setSpecifications(specifications);
             }
         }
     }
