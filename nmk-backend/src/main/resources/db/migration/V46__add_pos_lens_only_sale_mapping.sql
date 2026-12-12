@@ -7,3 +7,8 @@ ALTER TABLE pos_sale_items
 UPDATE pos_sale_items
 SET sale_type = 'FRAME_ONLY'
 WHERE LOWER(COALESCE(prescription_type, '')) = 'frame only';
+
+UPDATE pos_sale_items
+SET sale_type = 'CONTACT_LENS'
+WHERE LOWER(COALESCE(lens_type, '')) = 'contact'
+   OR LOWER(COALESCE(prescription_type, '')) = 'contact lens';
