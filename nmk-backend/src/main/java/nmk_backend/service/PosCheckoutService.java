@@ -521,12 +521,21 @@ public class PosCheckoutService {
                         || "Contact Lens".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))) {
                     saleType = "CONTACT_LENS";
                 } else {
-                    saleType = "Frame Only".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))
-                            ? "FRAME_ONLY" : "FRAME_AND_LENS";
+                    String category = product.getCategory() == null
+                            ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
+                    if ("Frame Only".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))) {
+                        saleType = "FRAME_ONLY";
+                    } else if (category.contains("eyeglass") || category.contains("power sunglasses")) {
+                        saleType = "FRAME_AND_LENS";
+                    } else if (category.contains("lens")) {
+                        saleType = "LENS_ONLY";
+                    } else {
+                        saleType = "STANDARD";
+                    }
                 }
             }
             saleType = saleType.toUpperCase(Locale.ROOT);
-            if (!Set.of("FRAME_AND_LENS", "LENS_ONLY", "FRAME_ONLY", "CONTACT_LENS").contains(saleType)) {
+            if (!Set.of("FRAME_AND_LENS", "LENS_ONLY", "FRAME_ONLY", "CONTACT_LENS", "STANDARD").contains(saleType)) {
                 throw new IllegalArgumentException("Select a valid optical sale type.");
             }
             String productCategory = product.getCategory() == null
