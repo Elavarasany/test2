@@ -33,7 +33,7 @@ public class CustomerAccountService {
     public Map<String, Object> getWalletBalance(String phone) {
         String key = normalizeIndianMobile(phone);
         java.math.BigDecimal balance = jdbcTemplate.query(
-                "SELECT balance FROM customer_wallet_accounts WHERE customer_key = ?",
+                "SELECT balance FROM customer_wallet_accounts WHERE CAST(RIGHT(REGEXP_REPLACE(COALESCE(customer_key, ''), '[^0-9]', ''), 10) AS BINARY) = CAST(? AS BINARY)",
                 rs -> rs.next() ? rs.getBigDecimal(1) : java.math.BigDecimal.ZERO, key);
         return Map.of("customerKey", key, "walletBalance", balance == null ? java.math.BigDecimal.ZERO : balance);
     }
@@ -78,7 +78,7 @@ public class CustomerAccountService {
                    SUM(total_spent) AS totalSpent,
                    SUM(pending_balance) AS pendingBalance,
                    COALESCE((SELECT wa.balance FROM customer_wallet_accounts wa
-                             WHERE RIGHT(REGEXP_REPLACE(COALESCE(wa.customer_key, ''), '[^0-9]', ''), 10) = customer_rows.customer_key
+                             WHERE CAST(RIGHT(REGEXP_REPLACE(COALESCE(wa.customer_key, ''), '[^0-9]', ''), 10) AS BINARY) = CAST(customer_rows.customer_key AS BINARY)
                              LIMIT 1), 0.00) AS walletBalance,
                    CASE WHEN SUM(online_orders) > 0 AND SUM(in_store_sales) > 0 THEN 'BOTH'
                         WHEN SUM(online_orders) > 0 THEN 'ONLINE' ELSE 'IN_STORE' END AS channel
@@ -153,7 +153,7 @@ public class CustomerAccountService {
                    MAX(o.order_date) AS last_purchase
             FROM customer_orders o
             LEFT JOIN customer_wallet_accounts wa
-              ON RIGHT(REGEXP_REPLACE(COALESCE(wa.customer_key, ''), '[^0-9]', ''), 10) = RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10)
+              ON CAST(RIGHT(REGEXP_REPLACE(COALESCE(wa.customer_key, ''), '[^0-9]', ''), 10) AS BINARY) = CAST(RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS BINARY)
             LEFT JOIN customer_identity_registry r
               ON CAST(r.customer_key AS BINARY) = CAST(RIGHT(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', ''), 10) AS BINARY)
             WHERE LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
