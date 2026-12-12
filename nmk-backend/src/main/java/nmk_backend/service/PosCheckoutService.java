@@ -517,8 +517,13 @@ public class PosCheckoutService {
 
             String saleType = trimToNull(itemRequest.getSaleType());
             if (saleType == null) {
-                saleType = "Frame Only".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))
-                        ? "FRAME_ONLY" : "FRAME_AND_LENS";
+                if ("contact".equalsIgnoreCase(trimToNull(itemRequest.getLensKind()))
+                        || "Contact Lens".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))) {
+                    saleType = "CONTACT_LENS";
+                } else {
+                    saleType = "Frame Only".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))
+                            ? "FRAME_ONLY" : "FRAME_AND_LENS";
+                }
             }
             saleType = saleType.toUpperCase(Locale.ROOT);
             if (!Set.of("FRAME_AND_LENS", "LENS_ONLY", "FRAME_ONLY", "CONTACT_LENS").contains(saleType)) {
