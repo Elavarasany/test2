@@ -79,7 +79,7 @@ public class CustomerAccountService {
                    SUM(pending_balance) AS pendingBalance,
                    COALESCE((SELECT wa.balance FROM customer_wallet_accounts wa
                              WHERE RIGHT(REGEXP_REPLACE(COALESCE(wa.customer_key, ''), '[^0-9]', ''), 10) = customer_rows.customer_key
-                             ORDER BY wa.id DESC LIMIT 1), 0.00) AS walletBalance,
+                             LIMIT 1), 0.00) AS walletBalance,
                    CASE WHEN SUM(online_orders) > 0 AND SUM(in_store_sales) > 0 THEN 'BOTH'
                         WHEN SUM(online_orders) > 0 THEN 'ONLINE' ELSE 'IN_STORE' END AS channel
             FROM (
