@@ -393,9 +393,11 @@ public class PosCheckoutService {
             throw new IllegalArgumentException(
                     "Only ADMIN or MANAGER staff may apply a sale discount");
         }
+        // A sale discount does not require a reason. Keep accepting a legacy
+        // reason field for in-flight retries from older POS clients.
         String discountReason = trimToNull(request.getDiscountReason());
-        if (discount.compareTo(ZERO) > 0 && (discountReason == null || discountReason.length() > 500)) {
-            throw new IllegalArgumentException("A reason (maximum 500 characters) is required for every sale discount");
+        if (discountReason != null && discountReason.length() > 500) {
+            throw new IllegalArgumentException("Discount reason cannot exceed 500 characters");
         }
         if (discount.compareTo(ZERO) == 0 && discountReason != null) {
             throw new IllegalArgumentException("Discount reason is only allowed when a sale discount is applied");
