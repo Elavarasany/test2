@@ -22,6 +22,11 @@ public class PosSaleItemRequest extends StrictJsonRequest {
     @Positive
     private Integer quantity;
 
+    @Size(max = 30)
+    private String saleType;
+
+    private Map<String, Object> lensDetails;
+
     @Size(max = 50)
     private String prescriptionType;
 
@@ -63,6 +68,11 @@ public class PosSaleItemRequest extends StrictJsonRequest {
     public void setQuantity(Integer quantity) {
         this.quantity = quantity;
     }
+
+    public String getSaleType() { return saleType; }
+    public void setSaleType(String saleType) { this.saleType = saleType; }
+    public Map<String, Object> getLensDetails() { return lensDetails; }
+    public void setLensDetails(Map<String, Object> lensDetails) { this.lensDetails = lensDetails; }
 
     public String getPrescriptionType() { return prescriptionType; }
     public void setPrescriptionType(String prescriptionType) { this.prescriptionType = prescriptionType; }
