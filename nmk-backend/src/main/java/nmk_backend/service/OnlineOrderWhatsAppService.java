@@ -29,7 +29,7 @@ public class OnlineOrderWhatsAppService {
   String phone=phone(o.getPhone()),key="ORDER_CONFIRMATION:"+o.getId();
   if(!o.isWhatsappOptIn()) phone=null;
   insert(o.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,orderReference(o.getId()),null,null);
-  if(phone==null)jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer mobile number is missing or invalid' WHERE event_key=?",key);
+  if(phone==null)jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer has not opted in to WhatsApp updates or has no valid mobile number' WHERE event_key=?",key);
  }
  @Transactional public Map<String,Object> enqueueDispatch(Long id,String rawUrl){
   String url=validateTrackingUrlForController(rawUrl);
