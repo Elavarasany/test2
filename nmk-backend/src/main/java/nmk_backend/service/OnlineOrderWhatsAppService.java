@@ -28,7 +28,7 @@ public class OnlineOrderWhatsAppService {
  @Transactional public void enqueueOrderConfirmation(Order o){
   String phone=phone(o.getPhone()),key="ORDER_CONFIRMATION:"+o.getId();
   if(!o.isWhatsappOptIn()) phone=null;
-  insert(o.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,orderReference(o.getId()),"₹"+(o.getTotalAmount()==null?"0.00":o.getTotalAmount().toPlainString()),"Paid");
+  insert(o.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,orderReference(o.getId()),null,null);
   if(phone==null)jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer mobile number is missing or invalid' WHERE event_key=?",key);
  }
  @Transactional public Map<String,Object> enqueueDispatch(Long id,String rawUrl){
