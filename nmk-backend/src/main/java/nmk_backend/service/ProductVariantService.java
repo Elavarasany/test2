@@ -97,8 +97,7 @@ public class ProductVariantService {
         if (!variant.getProduct().getId().equals(product.getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Variant does not belong to this product");
         }
-        boolean lensCategory = isLensCategory(product);
-        String variantName = lensCategory && (request.variantName() == null || request.variantName().isBlank())
+        String variantName = isLensCategory(product)
                 ? "Standard" : normalizeRequired(request.variantName(), "Variant name");
         if (request.sellingPriceOverride() != null && request.sellingPriceOverride().signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selling price override must be greater than zero");
