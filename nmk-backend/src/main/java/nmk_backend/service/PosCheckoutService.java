@@ -295,6 +295,18 @@ public class PosCheckoutService {
         return sales.map(sale -> PosSaleResponse.from(sale, productCategories));
     }
 
+    private PosSaleResponse toSaleResponseWithCategories(PosSale sale) {
+        List<Long> productIds = sale.getItems().stream()
+                .map(PosSaleItem::getProductId)
+                .distinct()
+                .toList();
+        Map<Long, String> productCategories = productRepository.findAllById(productIds).stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        Product::getId,
+                        product -> product.getCategory() == null ? "" : product.getCategory()));
+        return PosSaleResponse.from(sale, productCategories);
+    }
+
     @Transactional(readOnly = true)
     public PosSaleResponse getSale(Long saleId) {
         return getSale(saleId, null, null);
@@ -306,7 +318,7 @@ public class PosCheckoutService {
                 .orElseThrow(() -> new InventoryNotFoundException("POS sale was not found"));
 
         locationAccessService.assertCanAccess(username, role, sale.getLocationId());
-        return PosSaleResponse.from(sale);
+        return toSaleResponseWithCategories(sale);
     }
 
     @Transactional(readOnly = true)
