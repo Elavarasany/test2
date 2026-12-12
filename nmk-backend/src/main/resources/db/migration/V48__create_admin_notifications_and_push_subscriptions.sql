@@ -1,6 +1,6 @@
 CREATE TABLE admin_notifications (
     id BIGINT NOT NULL AUTO_INCREMENT,
-    admin_username VARCHAR(100) NOT NULL,
+    admin_username VARCHAR(255) NOT NULL,
     notification_type VARCHAR(30) NOT NULL,
     title VARCHAR(180) NOT NULL,
     body VARCHAR(500) NOT NULL,
@@ -15,7 +15,7 @@ CREATE TABLE admin_notifications (
 
 CREATE TABLE admin_push_subscriptions (
     id BIGINT NOT NULL AUTO_INCREMENT,
-    admin_username VARCHAR(100) NOT NULL,
+    admin_username VARCHAR(255) NOT NULL,
     endpoint TEXT NOT NULL,
     endpoint_hash CHAR(64) NOT NULL,
     p256dh VARCHAR(255) NOT NULL,
