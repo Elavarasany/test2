@@ -449,7 +449,6 @@ class PosCheckoutServiceTest {
     void supportsSplitPaymentsAndCalculatesCashChange() {
         PosCheckoutRequest request = validRequest();
         request.setDiscountAmount(new BigDecimal("10.00"));
-        request.setDiscountReason("Customer promotion");
 
         PosPaymentRequest cash = new PosPaymentRequest();
         cash.setPaymentMethod("CASH");
