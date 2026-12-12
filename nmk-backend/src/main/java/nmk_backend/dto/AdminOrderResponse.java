@@ -28,5 +28,6 @@ public record AdminOrderResponse(
         LocalDateTime shippedAt,
         String trackingToken,
         LocalDateTime orderDate,
+        boolean whatsappOptIn,
         List<AdminOrderItemResponse> items
 ) {}
