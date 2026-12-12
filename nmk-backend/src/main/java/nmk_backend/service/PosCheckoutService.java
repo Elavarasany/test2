@@ -611,6 +611,16 @@ public class PosCheckoutService {
                                 "Each coating needs a type and lens brand (maximum 100 characters each).");
                     }
 
+                    String material = coating.get("material") instanceof String value
+                            ? trimToNull(value) : null;
+                    String index = coating.get("index") instanceof String value
+                            ? trimToNull(value) : null;
+                    if ((material != null && material.length() > 100)
+                            || (index != null && index.length() > 30)) {
+                        throw new IllegalArgumentException(
+                                "Coating material must be at most 100 characters and index at most 30 characters.");
+                    }
+
                     Object rawPrice = coating.get("price");
 
                     if (rawPrice == null) {
@@ -1004,6 +1014,12 @@ public class PosCheckoutService {
                 Map<String, Object> safe = new LinkedHashMap<>();
                 safe.put("type", trimToNull(String.valueOf(coating.get("type"))));
                 safe.put("brand", trimToNull(String.valueOf(coating.get("brand"))));
+                String material = coating.get("material") instanceof String value
+                        ? trimToNull(value) : null;
+                String index = coating.get("index") instanceof String value
+                        ? trimToNull(value) : null;
+                if (material != null) safe.put("material", material);
+                if (index != null) safe.put("index", index);
                 safe.put("price", new BigDecimal(
                         String.valueOf(coating.get("price"))).setScale(2));
                 return safe;
