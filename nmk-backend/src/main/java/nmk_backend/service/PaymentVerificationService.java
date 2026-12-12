@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Propagation;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.UUID;
 
 @Service
 public class PaymentVerificationService {
@@ -104,22 +103,14 @@ public class PaymentVerificationService {
         order.setRazorpayPaymentId(razorpayPaymentId);
         order.setPaymentStatus("PAID");
 
-        if ("PENDING".equalsIgnoreCase(order.getOrderStatus())) {
-            order.setOrderStatus("CONFIRMED");
-        }
-
-        if (order.getTrackingToken() == null
-                || order.getTrackingToken().isBlank()) {
-            order.setTrackingToken(
-                    UUID.randomUUID().toString().replace("-", "")
-            );
-        }
-
+        // Payment capture only marks the order as PAID. The order deliberately
+        // remains PENDING (Unchecked) until an admin reviews and confirms it.
+        // AdminOrderController owns the confirmation transition and WhatsApp enqueue.
+        
         order.setStockReserved(false);
         order.setReservationExpiresAt(null);
 
         Order savedOrder = orderRepository.save(order);
-        if (onlineOrderWhatsAppService != null) onlineOrderWhatsAppService.enqueueOrderConfirmation(savedOrder);
         return new ConfirmationResult(savedOrder, true);
     }
 
