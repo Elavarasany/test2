@@ -69,7 +69,7 @@ public class ProductVariantService {
         variant.setSku(sku);
         variant.setBarcode(barcode);
         variant.setVariantName(variantName);
-        variant.setAttributes(request.attributes());
+        variant.setAttributes(normalizeVariantAttributes(product, request.attributes()));
         variant.setSellingPriceOverride(request.sellingPriceOverride());
         variant.setActive(true);
 
@@ -96,15 +96,34 @@ public class ProductVariantService {
         if (!variant.getProduct().getId().equals(product.getId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Variant does not belong to this product");
         }
-        String variantName = normalizeRequired(request.variantName(), "Variant name");
+        boolean lensCategory = isLensCategory(product);
+        String variantName = lensCategory && (request.variantName() == null || request.variantName().isBlank())
+                ? "Standard" : normalizeRequired(request.variantName(), "Variant name");
         if (request.sellingPriceOverride() != null && request.sellingPriceOverride().signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selling price override must be greater than zero");
         }
         // SKU and barcode are stable identifiers; editing size/colour must not rewrite them.
         variant.setVariantName(variantName);
-        variant.setAttributes(request.attributes());
+        variant.setAttributes(normalizeVariantAttributes(product, request.attributes()));
         variant.setSellingPriceOverride(request.sellingPriceOverride());
         return variantRepository.saveAndFlush(variant);
+    }
+
+    private boolean isLensCategory(Product product) {
+        String category = product.getCategory() == null ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
+        return category.equals("optical lenses") || category.equals("contact lenses");
+    }
+
+    private java.util.Map<String, Object> normalizeVariantAttributes(Product product, java.util.Map<String, Object> attributes) {
+        java.util.Map<String, Object> normalized = attributes == null
+                ? new java.util.HashMap<>() : new java.util.HashMap<>(attributes);
+        if (isLensCategory(product)) {
+            normalized.remove("size");
+            normalized.remove("color");
+            normalized.remove("variantColor");
+            normalized.remove("variantSize");
+        }
+        return normalized;
     }
 
     private Product getActiveProduct(Long productId) {
