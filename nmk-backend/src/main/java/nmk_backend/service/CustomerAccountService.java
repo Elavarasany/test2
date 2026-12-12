@@ -347,6 +347,7 @@ public class CustomerAccountService {
         Customer customer = customerRepository.findByMobileNormalized(normalized).orElse(null);
         Map<String, Object> profile = new LinkedHashMap<>();
         profile.put("phone", normalized);
+        profile.put("name", customer == null ? null : customer.getName());
         profile.put("age", customer == null ? null : customer.getAge());
         profile.put("gender", customer == null ? null : customer.getGender());
         profile.put("profession", customer == null ? null : customer.getProfession());
@@ -372,6 +373,7 @@ public class CustomerAccountService {
             if (age < 1 || age > 120) throw new IllegalArgumentException("Age must be between 1 and 120.");
             customer.setAge(age);
         }
+        updateProfileText(request, "name", 150, customer::setName);
         updateProfileText(request, "gender", 40, customer::setGender);
         updateProfileText(request, "profession", 100, customer::setProfession);
         updateProfileText(request, "address", 1000, customer::setAddress);
