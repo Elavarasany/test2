@@ -54,6 +54,12 @@ public class PosSaleItem {
     @Column(name = "unit_cost_snapshot", precision = 14, scale = 4)
     private BigDecimal unitCostSnapshot;
 
+    @Column(name = "sale_type", nullable = false, length = 30)
+    private String saleType = "FRAME_AND_LENS";
+
+    @Column(name = "lens_details_json", columnDefinition = "TEXT")
+    private String lensDetailsJson;
+
     @Column(name = "prescription_type", length = 50)
     private String prescriptionType;
 
@@ -152,6 +158,11 @@ public class PosSaleItem {
     public void setLineTotal(BigDecimal lineTotal) {
         this.lineTotal = lineTotal;
     }
+
+    public String getSaleType() { return saleType; }
+    public void setSaleType(String value) { saleType = value; }
+    public String getLensDetailsJson() { return lensDetailsJson; }
+    public void setLensDetailsJson(String value) { lensDetailsJson = value; }
 
     public String getPrescriptionType() { return prescriptionType; }
     public void setPrescriptionType(String prescriptionType) { this.prescriptionType = prescriptionType; }
