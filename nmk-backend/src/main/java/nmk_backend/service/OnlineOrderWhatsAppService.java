@@ -12,6 +12,7 @@ import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
+import java.text.NumberFormat;
 @Service
 public class OnlineOrderWhatsAppService {
  private static final Logger log=LoggerFactory.getLogger(OnlineOrderWhatsAppService.class);
@@ -28,7 +29,7 @@ public class OnlineOrderWhatsAppService {
  @Transactional public void enqueueOrderConfirmation(Order o){
   String phone=phone(o.getPhone()),key="ORDER_CONFIRMATION:"+o.getId();
   if(!o.isWhatsappOptIn()) phone=null;
-  insert(o.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,orderReference(o.getId()),null,null);
+  insert(o.getId(),"ORDER_CONFIRMATION",key,phone==null?"":phone,confirmationTemplate,orderReference(o.getId()),formatOrderAmount(o.getTotalAmount()),formatPaymentStatus(o.getPaymentStatus()));
   if(phone==null)jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SKIPPED',last_error='Customer has not opted in to WhatsApp updates or has no valid mobile number' WHERE event_key=?",key);
  }
  @Transactional public Map<String,Object> enqueueDispatch(Long id,String rawUrl){
@@ -66,6 +67,20 @@ public class OnlineOrderWhatsAppService {
   jdbc.update("UPDATE online_order_whatsapp_outbox SET status='SENT',provider_message_id=?,sent_at=NOW(),last_error=NULL,updated_at=NOW() WHERE id=?",wamid,id);
  }catch(Exception e){String m=e.getMessage()==null?"WhatsApp send failed":e.getMessage();if(m.length()>900)m=m.substring(0,900);jdbc.update("UPDATE online_order_whatsapp_outbox SET status='FAILED',last_error=?,next_attempt_at=DATE_ADD(NOW(),INTERVAL LEAST(POW(2,attempts),60) MINUTE),updated_at=NOW() WHERE id=?",m,id);log.warn("Online order WhatsApp failed; outboxId={}, exceptionType={}",id,e.getClass().getSimpleName());}}
  private static String orderReference(Long id){return String.format(Locale.ROOT,"NMK-ORD-%05d",id);}
+ private static String formatOrderAmount(java.math.BigDecimal amount){
+  if(amount==null)return "Amount unavailable";
+  NumberFormat format=NumberFormat.getCurrencyInstance(new Locale("en","IN"));
+  format.setMinimumFractionDigits(2);format.setMaximumFractionDigits(2);
+  return format.format(amount);
+ }
+ private static String formatPaymentStatus(String status){
+  if(status==null||status.isBlank())return "Unknown";
+  String normalized=status.trim().toUpperCase(Locale.ROOT);
+  if("PAID".equals(normalized))return "Paid";
+  if("FAILED".equals(normalized))return "Failed";
+  if("PENDING".equals(normalized))return "Pending";
+  return normalized.substring(0,1)+normalized.substring(1).toLowerCase(Locale.ROOT);
+ }
  private String phone(String raw){if(raw==null)return null;String d=raw.replaceAll("[^0-9]","");if(d.length()==10)d=countryCode+d;return d.length()>=11&&d.length()<=15?d:null;}
  public static String validateTrackingUrlForController(String raw){try{if(raw==null||raw.length()>2048)throw new IllegalArgumentException();URI u=URI.create(raw.trim());if(!"https".equalsIgnoreCase(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getFragment()!=null)throw new IllegalArgumentException();String normalized=u.toASCIIString();if(normalized.length()>2048)throw new IllegalArgumentException();return normalized;}catch(RuntimeException e){throw new IllegalArgumentException("Tracking URL must be a valid HTTPS URL without credentials or fragments.");}}
  private static String hash(String s){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
