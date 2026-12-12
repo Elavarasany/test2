@@ -336,7 +336,7 @@ public class PosCheckoutService {
             throw new IllegalArgumentException("This checkout belongs to another cashier.");
         }
         locationAccessService.assertCanAccess(username, normalizedRole, sale.getLocationId());
-        return PosSaleResponse.from(sale);
+        return toSaleResponseWithCategories(sale);
     }
 
     @Transactional
@@ -417,7 +417,7 @@ public class PosCheckoutService {
                         "This idempotency key was already used with different checkout details");
             }
 
-            return PosSaleResponse.from(existing);
+            return toSaleResponseWithCategories(existing);
         }
 
         InventoryLocation location = locationRepository.findByIdForUpdate(request.getLocationId())
