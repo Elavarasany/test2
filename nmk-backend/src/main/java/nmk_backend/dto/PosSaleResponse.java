@@ -1,5 +1,7 @@
 package nmk_backend.dto;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import nmk_backend.entity.PosPayment;
 import nmk_backend.entity.PosSale;
 import nmk_backend.entity.PosSaleItem;
@@ -116,12 +118,31 @@ public record PosSaleResponse(
                     item.getLensType(),
                     item.getPhotochromic(),
                     parsePrescription(item.getPrescriptionJson()),
-                    parsePrescription(item.getLensDetailsJson())
+                    parseLensDetails(item.getLensDetailsJson())
             );
         }
 
         private static Map<String, Object> parsePrescription(String value) {
             return PrescriptionResponseSanitizer.fromJson(value);
+        }
+
+        private static Map<String, Object> parseLensDetails(String value) {
+            if (value == null || value.isBlank()) return null;
+            try {
+                Map<String, Object> raw = new ObjectMapper().readValue(
+                        value, new TypeReference<Map<String, Object>>() {});
+                Map<String, Object> safe = new java.util.LinkedHashMap<>();
+                for (String key : List.of("brand", "material", "index")) {
+                    Object field = raw.get(key);
+                    if (field instanceof String text && !text.isBlank()) {
+                        int max = key.equals("index") ? 30 : 100;
+                        safe.put(key, text.length() > max ? text.substring(0, max) : text);
+                    }
+                }
+                return safe.isEmpty() ? null : safe;
+            } catch (Exception ignored) {
+                return null;
+            }
         }
     }
 
