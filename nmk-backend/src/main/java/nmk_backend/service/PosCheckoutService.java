@@ -521,7 +521,7 @@ public class PosCheckoutService {
                         ? "FRAME_ONLY" : "FRAME_AND_LENS";
             }
             saleType = saleType.toUpperCase(Locale.ROOT);
-            if (!Set.of("FRAME_AND_LENS", "LENS_ONLY", "FRAME_ONLY").contains(saleType)) {
+            if (!Set.of("FRAME_AND_LENS", "LENS_ONLY", "FRAME_ONLY", "CONTACT_LENS").contains(saleType)) {
                 throw new IllegalArgumentException("Select a valid optical sale type.");
             }
             String productCategory = product.getCategory() == null
@@ -530,6 +530,9 @@ public class PosCheckoutService {
                     && (!productCategory.contains("lens") || productCategory.contains("contact lens"))) {
                 throw new IllegalArgumentException(
                         "Lens Only sales must use a lens product from the lens inventory category.");
+            }
+            if ("CONTACT_LENS".equals(saleType) && !productCategory.contains("contact lens")) {
+                throw new IllegalArgumentException("Contact lens sales must use a contact lens inventory product.");
             }
             if ("FRAME_ONLY".equals(saleType) && productCategory.contains("lens")) {
                 throw new IllegalArgumentException("A lens inventory item cannot be sold as Frame Only.");
@@ -1231,7 +1234,7 @@ public class PosCheckoutService {
                             item.getPhotochromic(),
                             trimToNull(item.getLensKind()),
                             trimToNull(item.getPrescriptionFileName()),
-                            fingerprintPrescription(item.getPrescription()),
+                            fingerprintCheckoutItem(item),
                             canonicalCoatings(item.getCoatings())
                     ))
                     .toList();
@@ -1292,6 +1295,15 @@ public class PosCheckoutService {
             throw new IllegalStateException(
                     "Unable to fingerprint POS checkout request", exception);
         }
+    }
+
+    private String fingerprintCheckoutItem(PosSaleItemRequest item) {
+        String prescription = fingerprintPrescription(item.getPrescription());
+        String saleType = trimToNull(item.getSaleType());
+        String lensDetails = fingerprintPrescription(item.getLensDetails());
+        if (saleType == null && lensDetails == null) return prescription;
+        return String.valueOf(prescription) + "|saleType=" + String.valueOf(saleType)
+                + "|lensDetails=" + String.valueOf(lensDetails);
     }
 
     private String fingerprintPrescription(Map<String, Object> prescription) {
@@ -1394,6 +1406,15 @@ public class PosCheckoutService {
             BigDecimal tenderedAmount,
             String transactionReference
     ) {
+    }
+
+    private String serializeMap(Map<String, Object> value) {
+        if (value == null || value.isEmpty()) return null;
+        try {
+            return objectMapper.writeValueAsString(canonicalizePrescriptionValue(value));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalArgumentException("Lens details cannot be saved.", exception);
+        }
     }
 
     private String serializeAttributes(ProductVariant variant) {
