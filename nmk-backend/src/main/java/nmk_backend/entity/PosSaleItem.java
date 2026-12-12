@@ -55,7 +55,7 @@ public class PosSaleItem {
     private BigDecimal unitCostSnapshot;
 
     @Column(name = "sale_type", nullable = false, length = 30)
-    private String saleType = "FRAME_AND_LENS";
+    private String saleType = "STANDARD";
 
     @Column(name = "lens_details_json", columnDefinition = "TEXT")
     private String lensDetailsJson;
