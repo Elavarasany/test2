@@ -46,7 +46,8 @@ public class ProductVariantService {
         String sku = normalizeRequired(request.sku(), "SKU")
                 .toUpperCase(Locale.ROOT);
         String barcode = normalizeOptional(request.barcode());
-        String variantName = normalizeRequired(request.variantName(), "Variant name");
+        String variantName = isLensCategory(product)
+                ? "Standard" : normalizeRequired(request.variantName(), "Variant name");
 
         if (variantRepository.existsBySku(sku)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "SKU already exists");
