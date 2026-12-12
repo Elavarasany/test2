@@ -84,6 +84,7 @@ public class ProductService {
     public Product addProduct(Product product) {
 
         validateProduct(product);
+        normalizeCategoryFields(product);
 
         product.setId(null);
         product.setVersion(null);
@@ -120,6 +121,7 @@ public class ProductService {
         }
 
         validateProduct(updatedProduct);
+        normalizeCategoryFields(updatedProduct);
 
         existingProduct.setName(updatedProduct.getName());
         existingProduct.setGender(updatedProduct.getGender());
@@ -138,6 +140,22 @@ public class ProductService {
         }
 
         return productRepository.saveAndFlush(existingProduct);
+    }
+
+    private void normalizeCategoryFields(Product product) {
+        String category = product.getCategory() == null ? "" : product.getCategory().trim().toLowerCase(java.util.Locale.ROOT);
+        if (category.equals("optical lenses") || category.equals("contact lenses")) {
+            // Gender is not a meaningful attribute for lens inventory. Persist SQL NULL, not an empty string.
+            product.setGender(null);
+            if (product.getSpecifications() != null) {
+                product.getSpecifications().remove("gender");
+                product.getSpecifications().remove("size");
+                product.getSpecifications().remove("color");
+                product.getSpecifications().remove("frameColor");
+                product.getSpecifications().remove("variantColor");
+                product.getSpecifications().remove("variantSize");
+            }
+        }
     }
 
     private void validateProduct(Product product) {
