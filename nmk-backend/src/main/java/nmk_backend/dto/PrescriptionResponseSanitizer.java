@@ -42,6 +42,16 @@ public final class PrescriptionResponseSanitizer {
                     Map<String, Object> coating = new LinkedHashMap<>();
                     coating.put("type", t.length() > 100 ? t.substring(0, 100) : t);
                     coating.put("brand", b.length() > 100 ? b.substring(0, 100) : b);
+                    Object rawMaterial = row.get("material");
+                    if (rawMaterial instanceof String material && !material.isBlank()) {
+                        coating.put("material", material.length() > 100
+                                ? material.substring(0, 100) : material.trim());
+                    }
+                    Object rawIndex = row.get("index");
+                    if (rawIndex instanceof String index && !index.isBlank()) {
+                        coating.put("index", index.length() > 30
+                                ? index.substring(0, 30) : index.trim());
+                    }
                     coating.put("price", price);
                     coatings.add(coating);
                 }
