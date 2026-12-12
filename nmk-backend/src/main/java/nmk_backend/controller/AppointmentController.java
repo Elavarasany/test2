@@ -30,10 +30,15 @@ import java.util.Set;
 import nmk_backend.service.AdminActionAuthorizationService;
 import nmk_backend.service.AppointmentWhatsAppService;
 import org.springframework.security.core.Authentication;
+import org.springframework.context.ApplicationEventPublisher;
+import nmk_backend.service.AdminNotificationEvent;
 
 @RestController
 @RequestMapping("/api/appointments")
 public class AppointmentController {
+    @Autowired
+    private ApplicationEventPublisher applicationEventPublisher;
+
     private final AdminActionAuthorizationService authorizationService;
 
     private final AppointmentRepository appointmentRepository;
@@ -139,6 +144,15 @@ public class AppointmentController {
         appointment.setCreatedAt(null);
 
         Appointment saved = appointmentRepository.save(appointment);
+        if (applicationEventPublisher != null) {
+            applicationEventPublisher.publishEvent(new AdminNotificationEvent(
+                    AdminNotificationEvent.APPOINTMENT,
+                    "New appointment booked",
+                    saved.getCustomerName() + " · " + saved.getAppointmentDate() + " at " + saved.getAppointmentTime(),
+                    "/admin/dashboard?section=Appointments",
+                    String.valueOf(saved.getId())
+            ));
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(AppointmentResponse.from(saved));
     }
 
