@@ -515,6 +515,37 @@ public class PosCheckoutService {
                         "Inactive products or variants cannot be sold");
             }
 
+            String saleType = trimToNull(itemRequest.getSaleType());
+            if (saleType == null) {
+                saleType = "Frame Only".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))
+                        ? "FRAME_ONLY" : "FRAME_AND_LENS";
+            }
+            saleType = saleType.toUpperCase(Locale.ROOT);
+            if (!Set.of("FRAME_AND_LENS", "LENS_ONLY", "FRAME_ONLY").contains(saleType)) {
+                throw new IllegalArgumentException("Select a valid optical sale type.");
+            }
+            String productCategory = product.getCategory() == null
+                    ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
+            if ("LENS_ONLY".equals(saleType)
+                    && (!productCategory.contains("lens") || productCategory.contains("contact lens"))) {
+                throw new IllegalArgumentException(
+                        "Lens Only sales must use a lens product from the lens inventory category.");
+            }
+            if ("FRAME_ONLY".equals(saleType) && productCategory.contains("lens")) {
+                throw new IllegalArgumentException("A lens inventory item cannot be sold as Frame Only.");
+            }
+            if ("FRAME_ONLY".equals(saleType)
+                    && !"Frame Only".equalsIgnoreCase(trimToNull(itemRequest.getPrescriptionType()))) {
+                throw new IllegalArgumentException("Frame Only sale type must not include a lens prescription.");
+            }
+            if ("LENS_ONLY".equals(saleType)) {
+                Map<String, Object> lensDetails = itemRequest.getLensDetails();
+                if (lensDetails == null
+                        || trimToNull(String.valueOf(lensDetails.getOrDefault("brand", ""))) == null
+                        || trimToNull(String.valueOf(lensDetails.getOrDefault("material", ""))) == null) {
+                    throw new IllegalArgumentException("Lens Only sales require lens brand and material.");
+                }
+            }
             validateRequiredPrescription(product, itemRequest);
 
             BigDecimal framePrice = variant.getSellingPriceOverride() != null
@@ -588,6 +619,8 @@ public class PosCheckoutService {
             saleItem.setVariantName(variant.getVariantName());
             saleItem.setVariantAttributesJson(serializeAttributes(variant));
             saleItem.setQuantity(itemRequest.getQuantity());
+            saleItem.setSaleType(saleType);
+            saleItem.setLensDetailsJson(serializeMap(itemRequest.getLensDetails()));
             saleItem.setPrescriptionType(trimToNull(itemRequest.getPrescriptionType()));
             saleItem.setLensType(trimToNull(itemRequest.getLensType()));
             saleItem.setPhotochromic(itemRequest.getPhotochromic());
@@ -782,7 +815,7 @@ public class PosCheckoutService {
             return;
         }
 
-        if (!category.contains("eyeglass")) {
+        if (!category.contains("eyeglass") && !category.contains("lens")) {
             return;
         }
 
