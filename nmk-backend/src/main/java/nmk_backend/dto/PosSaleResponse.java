@@ -89,12 +89,14 @@ public record PosSaleResponse(
             String variantName,
             String variantAttributesJson,
             Integer quantity,
+            String saleType,
             BigDecimal unitPrice,
             BigDecimal lineTotal,
             String prescriptionType,
             String lensType,
             Boolean photochromic,
-            Map<String, Object> prescription
+            Map<String, Object> prescription,
+            Map<String, Object> lensDetails
     ) {
         private static ItemResponse from(PosSaleItem item, String category) {
             return new ItemResponse(
@@ -107,12 +109,14 @@ public record PosSaleResponse(
                     item.getVariantName(),
                     item.getVariantAttributesJson(),
                     item.getQuantity(),
+                    item.getSaleType(),
                     item.getUnitPrice(),
                     item.getLineTotal(),
                     item.getPrescriptionType(),
                     item.getLensType(),
                     item.getPhotochromic(),
-                    parsePrescription(item.getPrescriptionJson())
+                    parsePrescription(item.getPrescriptionJson()),
+                    parsePrescription(item.getLensDetailsJson())
             );
         }
 
