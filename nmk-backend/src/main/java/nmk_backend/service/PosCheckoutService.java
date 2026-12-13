@@ -818,7 +818,10 @@ public class PosCheckoutService {
             whatsAppBillService.enqueueForSale(sale.getId(), sale.getCustomerPhone());
         }
 
-        return PosSaleResponse.from(sale);
+        // Return the same enriched sale representation used by Sales History.
+        // The plain mapper omits product categories, causing the immediate invoice
+        // to show "--" while reopening the same sale from history shows its category.
+        return toSaleResponseWithCategories(sale);
     }
 
     private void validateRequiredPrescription(Product product, PosSaleItemRequest item) {
