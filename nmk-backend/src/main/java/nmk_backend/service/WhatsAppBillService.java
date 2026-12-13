@@ -221,6 +221,16 @@ public class WhatsAppBillService {
 
     @Transactional
     public String retry(Long saleId) {
+        return retry(saleId, false);
+    }
+
+    /**
+     * A cashier may resend one specific invoice when the customer has explicitly
+     * requested that invoice. This is a one-time, sale-scoped instruction and
+     * must not alter the customer's persistent WhatsApp opt-in preference.
+     */
+    @Transactional
+    public String retry(Long saleId, boolean customerRequestedThisInvoice) {
         Map<String, Object> bill = jdbc.query("""
             SELECT status, recipient_phone,
                    EXISTS (
@@ -241,9 +251,9 @@ public class WhatsAppBillService {
         if (bill == null) {
             throw new IllegalArgumentException("No WhatsApp invoice record exists for this sale.");
         }
-        if (!Boolean.TRUE.equals(bill.get("optedIn"))) {
+        if (!Boolean.TRUE.equals(bill.get("optedIn")) && !customerRequestedThisInvoice) {
             throw new IllegalArgumentException(
-                    "The customer has not opted in to WhatsApp messages. Record the customer's permission before resending."
+                    "The customer has not opted in. Confirm that the customer specifically requested this invoice before resending."
             );
         }
 
