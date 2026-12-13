@@ -46,6 +46,23 @@ public class PosShiftController {
         }
     }
 
+    @DeleteMapping("/registers/{registerId}")
+    public ResponseEntity<?> deactivateRegister(
+            @PathVariable Long registerId,
+            Authentication authentication
+    ) {
+        if (authentication == null || !"ADMIN".equals(role(authentication))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only an administrator can remove POS registers."));
+        }
+        try {
+            shiftService.deactivateRegister(registerId);
+            return ResponseEntity.noContent().build();
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of("message", exception.getMessage()));
+        }
+    }
+
     @GetMapping("/shifts/history")
     public ResponseEntity<?> getShiftHistory(
             @RequestParam Long locationId,
