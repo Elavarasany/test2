@@ -31,7 +31,14 @@ public class PosShiftController {
     }
 
     @PostMapping("/registers")
-    public ResponseEntity<?> createRegister(@Valid @RequestBody PosRegisterCreateRequest request) {
+    public ResponseEntity<?> createRegister(
+            @Valid @RequestBody PosRegisterCreateRequest request,
+            Authentication authentication
+    ) {
+        if (authentication == null || !"ADMIN".equals(role(authentication))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only an administrator can create POS registers in Location Management."));
+        }
         try {
             return ResponseEntity.status(HttpStatus.CREATED).body(shiftService.createRegister(request));
         } catch (IllegalArgumentException exception) {
