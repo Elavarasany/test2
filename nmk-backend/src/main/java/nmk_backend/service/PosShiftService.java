@@ -93,8 +93,15 @@ public class PosShiftService {
         }
 
         String code = request.registerCode().trim().toUpperCase(Locale.ROOT);
-        if (registerRepository.existsByLocationIdAndRegisterCodeIgnoreCase(location.getId(), code)) {
-            throw new IllegalArgumentException("A register with this code already exists at the location");
+        var existing = registerRepository.findByLocationIdAndRegisterCodeIgnoreCase(location.getId(), code);
+        if (existing.isPresent()) {
+            PosRegister register = existing.get();
+            if (register.isActive()) {
+                throw new IllegalArgumentException("A register with this code already exists at the location");
+            }
+            register.setName(code);
+            register.setActive(true);
+            return PosRegisterResponse.from(registerRepository.saveAndFlush(register));
         }
 
         PosRegister register = new PosRegister();
@@ -103,6 +110,17 @@ public class PosShiftService {
         register.setName(code);
         register.setActive(true);
         return PosRegisterResponse.from(registerRepository.saveAndFlush(register));
+    }
+
+    @Transactional
+    public void deactivateRegister(Long registerId) {
+        PosRegister register = registerRepository.findByIdForUpdate(registerId)
+                .orElseThrow(() -> new InventoryNotFoundException("POS register was not found"));
+        if (shiftRepository.findFirstByRegisterIdAndStatusOrderByOpenedAtDesc(registerId, "OPEN").isPresent()) {
+            throw new IllegalArgumentException("Close the active cash session before removing this register.");
+        }
+        register.setActive(false);
+        registerRepository.saveAndFlush(register);
     }
 
     @Transactional(readOnly = true)
