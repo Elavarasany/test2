@@ -100,7 +100,7 @@ public class PosShiftService {
         PosRegister register = new PosRegister();
         register.setLocation(location);
         register.setRegisterCode(code);
-        register.setName(request.name().trim());
+        register.setName(code);
         register.setActive(true);
         return PosRegisterResponse.from(registerRepository.saveAndFlush(register));
     }
