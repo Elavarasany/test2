@@ -218,8 +218,8 @@ public class SupplierAccountService {
             }
         } else {
             if (shiftId != null) throw new IllegalArgumentException("Only cash supplier payments can use a POS shift");
-            if (reference == null || reference.length() > 160) {
-                throw new IllegalArgumentException("A bank/UPI/payment reference is required");
+            if (reference != null && reference.length() > 160) {
+                throw new IllegalArgumentException("Payment reference cannot exceed 160 characters");
             }
         }
 
