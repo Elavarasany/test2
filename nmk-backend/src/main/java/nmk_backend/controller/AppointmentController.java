@@ -240,16 +240,16 @@ public class AppointmentController {
     }
 
     private void lockAppointmentBookings() {
-        try {
-            jdbcTemplate.queryForObject(
-                    "SELECT id FROM appointment_booking_lock WHERE id = 1 FOR UPDATE",
-                    Long.class
-            );
-        } catch (EmptyResultDataAccessException missingLockRow) {
-            throw new IllegalStateException(
-                    "Appointment booking lock is missing. Apply manual migration 039 before enabling bookings.",
-                    missingLockRow
-            );
-        }
+        // The mutex row is infrastructure, not disposable business data. Recreate it
+        // idempotently so manual test-data truncation cannot permanently disable bookings.
+        // INSERT IGNORE is safe when concurrent requests both discover a missing row.
+        jdbcTemplate.update(
+                "INSERT IGNORE INTO appointment_booking_lock (id) VALUES (1)"
+        );
+
+        jdbcTemplate.queryForObject(
+                "SELECT id FROM appointment_booking_lock WHERE id = 1 FOR UPDATE",
+                Long.class
+        );
     }
 }
