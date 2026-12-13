@@ -434,6 +434,7 @@ public class PosController {
     @PostMapping("/sales/{saleId}/whatsapp-retry")
     public ResponseEntity<?> retryWhatsAppBill(
             @PathVariable Long saleId,
+            @RequestBody(required = false) Map<String, Object> request,
             Authentication authentication
     ) {
         if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
@@ -444,7 +445,9 @@ public class PosController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
         }
         try {
-            String status = whatsAppBillService.retry(saleId);
+            boolean customerRequestedThisInvoice = request != null
+                    && Boolean.TRUE.equals(request.get("customerRequestedThisInvoice"));
+            String status = whatsAppBillService.retry(saleId, customerRequestedThisInvoice);
             return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", status));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
