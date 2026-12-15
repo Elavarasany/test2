@@ -41,24 +41,11 @@ public class PosEyeTestAppointmentController {
             String phone = normalizePhone(String.valueOf(body.getOrDefault("phone", "")));
             Long locationId = positiveLong(body.get("locationId"), "A valid POS location is required.");
             assertLocation(auth, locationId);
-            String type = upper(body.get("appointmentType"));
-            if (!Set.of("WALK_IN", "SCHEDULED").contains(type))
-                throw new IllegalArgumentException("Appointment type must be WALK_IN or SCHEDULED.");
+            // This workflow records completed eye tests only; future bookings are not supported.
+            String type = "WALK_IN";
             java.time.ZoneId businessZone = java.time.ZoneId.of("Asia/Kolkata");
-            LocalDate date = body.get("appointmentDate") == null || String.valueOf(body.get("appointmentDate")).isBlank()
-                    ? LocalDate.now(businessZone)
-                    : LocalDate.parse(String.valueOf(body.get("appointmentDate")));
-            LocalDate today = LocalDate.now(businessZone);
-            if (date.isBefore(today)) throw new IllegalArgumentException("Appointment date cannot be in the past.");
-            if (type.equals("WALK_IN") && !date.equals(today))
-                throw new IllegalArgumentException("A walk-in eye test must use today's date.");
-            LocalTime time = body.get("appointmentTime") == null || String.valueOf(body.get("appointmentTime")).isBlank()
-                    ? (type.equals("WALK_IN") ? LocalTime.now(businessZone).withSecond(0).withNano(0) : null)
-                    : LocalTime.parse(String.valueOf(body.get("appointmentTime")));
-            if (type.equals("SCHEDULED") && time == null)
-                throw new IllegalArgumentException("Choose an appointment time for a scheduled visit.");
-            if (type.equals("SCHEDULED") && date.equals(today) && !time.isAfter(LocalTime.now(businessZone)))
-                throw new IllegalArgumentException("Choose a future time for today's appointment.");
+            LocalDate date = LocalDate.now(businessZone);
+            LocalTime time = LocalTime.now(businessZone).withSecond(0).withNano(0);
             Integer age = optionalAge(body.get("age"));
             String gender = optionalText(body.get("gender"), 30, "Gender");
             if (gender != null && !Set.of("Male", "Female", "Other", "Prefer not to say").contains(gender))
@@ -68,8 +55,8 @@ public class PosEyeTestAppointmentController {
             String examiner = optionalText(body.get("examiner"), 150, "Examiner");
             String remarks = optionalText(body.get("remarks"), 2000, "Remarks");
             String readings = normalizeReadings(body.get("powerReadings"));
-            if (type.equals("WALK_IN") && !hasFinalPower(readings))
-                throw new IllegalArgumentException("A walk-in eye test must include at least one Final Power SPH value.");
+            if (!hasFinalPower(readings))
+                throw new IllegalArgumentException("An eye test must include at least one Final Power SPH value.");
             String status = "BOOKED";
             KeyHolder key = new GeneratedKeyHolder();
             final String savedReadings = readings;
