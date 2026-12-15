@@ -130,8 +130,8 @@ public class PosPrescriptionOrderService {
             (order_number, location_id, customer_name, customer_phone, status, expected_delivery_date,
              item_snapshot_json, prescription_snapshot_json, subtotal, discount_amount, grand_total,
              advance_total, balance_due, created_by)
-            VALUES ('PENDING', ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, 0, ?, ?)
-            """, sale.getLocationId(), name, phone, expectedDate, itemsJson, prescriptionJson,
+            VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            """, "NEW-" + UUID.randomUUID(), sale.getLocationId(), name, phone, expectedDate, itemsJson, prescriptionJson,
                 subtotal, discount, total, total, username);
         Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         String orderNumber = "NMK-PO-" + String.format(Locale.ROOT, "%06d", id);
@@ -210,13 +210,31 @@ public class PosPrescriptionOrderService {
             PosCheckoutRequest sale = mapper.convertValue(stored.get("checkout"), PosCheckoutRequest.class);
             sale.setShiftId(shiftId);
             sale.setIdempotencyKey("PRESCRIPTION-ORDER-" + id);
-            List<PosPaymentRequest> payments = new ArrayList<>();
+            Map<String,BigDecimal> combined = new TreeMap<>();
+            Map<String,String> references = new HashMap<>();
             List<Map<String,Object>> old = jdbc.queryForList("SELECT payment_method, amount, transaction_reference FROM pos_prescription_order_payments WHERE order_id = ? AND payment_type = 'ADVANCE' ORDER BY id", id);
-            for (Map<String,Object> p : old) payments.add(payment(p.get("payment_method").toString(), (BigDecimal)p.get("amount"), Objects.toString(p.get("transaction_reference"), null)));
-            for (Map<String,Object> p : deliveryPayments) payments.add(payment(Objects.toString(p.get("paymentMethod"), ""), validatePayment(p), Objects.toString(p.get("transactionReference"), null)));
-            if (payments.size() > 3) throw new IllegalArgumentException("The POS invoice supports up to three payment methods. Consolidate payment methods before delivery.");
+            for (Map<String,Object> p : old) {
+                String method = p.get("payment_method").toString();
+                combined.merge(method, (BigDecimal)p.get("amount"), BigDecimal::add);
+                references.putIfAbsent(method, Objects.toString(p.get("transaction_reference"), null));
+            }
+            for (Map<String,Object> p : deliveryPayments) {
+                String method = Objects.toString(p.get("paymentMethod"), "").toUpperCase(Locale.ROOT);
+                combined.merge(method, validatePayment(p), BigDecimal::add);
+                references.put(method, Objects.toString(p.get("transactionReference"), references.get(method)));
+            }
+            if (combined.size() > 3) throw new IllegalArgumentException("The POS invoice supports up to three payment methods. Consolidate payments by method before delivery.");
+            List<PosPaymentRequest> payments = new ArrayList<>();
+            Set<Integer> prepaidIndexes = new HashSet<>();
+            int paymentIndex = 0;
+            for (var entry : combined.entrySet()) {
+                payments.add(payment(entry.getKey(), entry.getValue(), references.get(entry.getKey())));
+                if ("CASH".equals(entry.getKey()) && old.stream().anyMatch(p -> "CASH".equals(p.get("payment_method"))))
+                    prepaidIndexes.add(paymentIndex);
+                paymentIndex++;
+            }
             sale.setPayments(payments);
-            PosSaleResponse result = checkout.checkout(sale, username, role);
+            PosSaleResponse result = checkout.checkout(sale, username, role, prepaidIndexes);
             jdbc.update("UPDATE pos_prescription_orders SET status = 'DELIVERED', sale_id = ?, delivered_by = ?, delivered_at = CURRENT_TIMESTAMP, balance_due = 0 WHERE id = ?",
                     result.id(), username, id);
             insertStatus(id, "READY_FOR_DELIVERY", "DELIVERED", "Delivered and final POS invoice " + result.invoiceNumber(), username);
