@@ -92,7 +92,6 @@ public class PosPrescriptionOrderService {
                 || sale.getItems() == null || sale.getItems().isEmpty())
             throw new IllegalArgumentException("Customer, location, shift and at least one order item are required.");
         access.assertCanAccess(username, role, sale.getLocationId());
-        shifts.requireOpenShift(sale.getShiftId(), sale.getLocationId(), username);
         String name = requiredText(sale.getCustomerName(), "Customer name");
         String phone = sale.getCustomerPhone() == null ? "" : sale.getCustomerPhone().replaceAll("[^0-9]", "");
         if (!phone.matches("[6-9][0-9]{9}")) throw new IllegalArgumentException("Enter a valid 10-digit customer mobile number.");
@@ -155,6 +154,7 @@ public class PosPrescriptionOrderService {
                 throw new IllegalArgumentException("This order idempotency key was already used with different details.");
             return get(((Number)previous.get("id")).longValue(), username, role);
         }
+        shifts.requireOpenShift(sale.getShiftId(), sale.getLocationId(), username);
         try {
             Map<String,Object> itemSnapshot = new LinkedHashMap<>();
             itemSnapshot.put("checkout", sale);
