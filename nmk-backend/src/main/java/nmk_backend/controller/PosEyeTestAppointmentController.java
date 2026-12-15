@@ -6,6 +6,7 @@ import nmk_backend.service.AdminLocationAccessService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.security.core.Authentication;
@@ -33,6 +34,7 @@ public class PosEyeTestAppointmentController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<?> create(@RequestBody Map<String, Object> body, Authentication auth) {
         try {
             String name = requiredText(body.get("customerName"), "Customer name", 150);
@@ -91,8 +93,7 @@ public class PosEyeTestAppointmentController {
                     || !Objects.equals(age, saved.get("age"))
                     || !type.equals(saved.get("appointment_type"))
                     || !date.toString().equals(String.valueOf(saved.get("appointment_date")))) {
-                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                        .body(Map.of("message", "The appointment was created but its saved visitor details and power readings could not be confirmed from storage."));
+                throw new IllegalStateException("The appointment could not be verified after creation; the transaction was rolled back.");
             }
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
         } catch (IllegalArgumentException | java.time.DateTimeException ex) {
@@ -146,6 +147,7 @@ public class PosEyeTestAppointmentController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     public ResponseEntity<?> update(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication auth) {
         try {
             Map<String, Object> existing = jdbc.queryForMap(
