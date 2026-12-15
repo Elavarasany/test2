@@ -238,7 +238,7 @@ public class PosPrescriptionOrderService {
             }
             sale.setPayments(payments);
             PosSaleResponse result = checkout.checkout(sale, username, role, prepaidCashAmounts);
-            jdbc.update("UPDATE pos_prescription_orders SET status = 'DELIVERED', sale_id = ?, delivered_by = ?, delivered_at = CURRENT_TIMESTAMP, balance_due = 0 WHERE id = ?",
+            jdbc.update("UPDATE pos_prescription_orders SET status = 'DELIVERED', sale_id = ?, delivered_by = ?, delivered_at = CURRENT_TIMESTAMP, advance_total = grand_total, balance_due = 0 WHERE id = ?",
                     result.id(), username, id);
             insertStatus(id, "READY_FOR_DELIVERY", "DELIVERED", "Delivered and final POS invoice " + result.invoiceNumber(), username);
             for (Map<String,Object> p : deliveryPayments) recordPayment(id, "DELIVERY", p, shiftId, username, role);
