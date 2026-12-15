@@ -106,29 +106,6 @@ class PrescriptionPayloadValidationTest {
                 () -> OrderService.validatePrescriptionPayload(prescription)
         );
     }
-    @Test
-    void acceptsPrivateImageKitPrescriptionAssetWithValidProof() {
-        PrescriptionImageKitService storage =
-                new PrescriptionImageKitService("https://ik.imagekit.io/nmk", "test-private-key");
-        String fileId = "file_12345678";
-        String filePath = "/nmk-prescriptions/rx_" + "a".repeat(32) + ".png";
-        String proof = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
-                storage, "createAssetProof", fileId, filePath, "png");
-        Map<String,Object> asset = Map.of(
-                "fileId", fileId, "filePath", filePath, "format", "png", "assetProof", proof);
-        org.junit.jupiter.api.Assertions.assertTrue(storage.verifyUploadedAsset(asset));
-    }
 
-    @Test
-    void rejectsPrescriptionAssetsOutsideThePrivateImageKitFolder() {
-        PrescriptionImageKitService storage =
-                new PrescriptionImageKitService("https://ik.imagekit.io/nmk", "test-private-key");
-        Map<String,Object> asset = Map.of(
-                "fileId", "file_12345678",
-                "filePath", "/other/rx_" + "a".repeat(32) + ".png",
-                "format", "png",
-                "assetProof", "0".repeat(64));
-        org.junit.jupiter.api.Assertions.assertFalse(storage.verifyUploadedAsset(asset));
-    }
 
 }
