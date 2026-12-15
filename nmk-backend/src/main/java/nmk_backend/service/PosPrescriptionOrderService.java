@@ -230,7 +230,8 @@ public class PosPrescriptionOrderService {
             for (var entry : combined.entrySet()) {
                 payments.add(payment(entry.getKey(), entry.getValue(), references.get(entry.getKey())));
                 if ("CASH".equals(entry.getKey())) {
-                    BigDecimal prepaidCash = old.stream().filter(p -> "CASH".equals(p.get("payment_method")))\n                            .map(p -> (BigDecimal)p.get("amount")).reduce(ZERO, BigDecimal::add);
+                    BigDecimal prepaidCash = old.stream().filter(p -> "CASH".equals(p.get("payment_method")))
+                            .map(p -> (BigDecimal)p.get("amount")).reduce(ZERO, BigDecimal::add);
                     if (prepaidCash.signum() > 0) prepaidCashAmounts.put(paymentIndex, prepaidCash);
                 }
                 paymentIndex++;
