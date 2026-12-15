@@ -172,10 +172,14 @@ public class PosEyeTestAppointmentController {
         }
     }
 
-    private boolean readingsMatch(String expectedJson, Object actualReadings) throws Exception {
-        JsonNode expected = expectedJson == null ? null : mapper.readTree(expectedJson);
-        JsonNode actual = actualReadings == null ? null : mapper.valueToTree(actualReadings);
-        return Objects.equals(expected, actual);
+    private boolean readingsMatch(String expectedJson, Object actualReadings) {
+        try {
+            JsonNode expected = expectedJson == null ? null : mapper.readTree(expectedJson);
+            JsonNode actual = actualReadings == null ? null : mapper.valueToTree(actualReadings);
+            return Objects.equals(expected, actual);
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private Map<String,Object> getOne(long id, Authentication auth) {
