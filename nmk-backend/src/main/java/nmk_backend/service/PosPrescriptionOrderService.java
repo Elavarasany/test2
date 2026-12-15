@@ -183,8 +183,8 @@ public class PosPrescriptionOrderService {
     @Transactional
     public Map<String,Object> addAdvance(Long id, Map<String,Object> payment, Long shiftId, String username, String role) {
         Map<String,Object> order = lockOrder(id, username, role);
-        if (!Set.of("PENDING","READY_FOR_DELIVERY").contains(order.get("status"))) throw new IllegalArgumentException("Payments cannot be added to a completed or cancelled order.");
         if (paymentAlreadyRecorded(id, "ADVANCE", payment)) return get(id, username, role);
+        if (!Set.of("PENDING","READY_FOR_DELIVERY").contains(order.get("status"))) throw new IllegalArgumentException("Payments cannot be added to a completed or cancelled order.");
         Long locationId = ((Number)order.get("location_id")).longValue();
         shifts.requireOpenShift(shiftId, locationId, username);
         BigDecimal amount = validatePayment(payment);
