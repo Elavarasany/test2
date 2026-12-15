@@ -142,32 +142,87 @@ public class PosEyeTestAppointmentController {
     @PutMapping("/{id}")
     public ResponseEntity<?> update(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication auth) {
         try {
-            Map<String,Object> existing = jdbc.queryForMap("SELECT * FROM pos_eye_test_appointments WHERE id = ?", id);
+            Map<String, Object> existing = jdbc.queryForMap(
+                    "SELECT * FROM pos_eye_test_appointments WHERE id = ?", id);
             Long locationId = ((Number) existing.get("location_id")).longValue();
             assertLocation(auth, locationId);
-            Object existingReadings = existing.get("power_readings");
-            String readings = body.containsKey("powerReadings")
-                    ? normalizeReadings(body.get("powerReadings"))
-                    : normalizeReadings(existingReadings);
+
+            String name = requiredText(body.getOrDefault("customerName", existing.get("customer_name")),
+                    "Customer name", 150);
+            String phone = normalizePhone(String.valueOf(
+                    body.getOrDefault("phone", existing.get("phone_normalized"))));
+            Integer age = optionalAge(body.containsKey("age") ? body.get("age") : existing.get("age"));
+            String type = upper(body.getOrDefault("appointmentType", existing.get("appointment_type")));
+            if (!Set.of("WALK_IN", "SCHEDULED").contains(type))
+                throw new IllegalArgumentException("Appointment type must be WALK_IN or SCHEDULED.");
+
+            LocalDate date = body.containsKey("appointmentDate")
+                    ? LocalDate.parse(String.valueOf(body.get("appointmentDate")))
+                    : ((java.sql.Date) existing.get("appointment_date")).toLocalDate();
+            LocalTime time;
+            Object rawTime = body.containsKey("appointmentTime")
+                    ? body.get("appointmentTime") : existing.get("appointment_time");
+            if (rawTime == null || String.valueOf(rawTime).isBlank()) time = null;
+            else if (rawTime instanceof java.sql.Time sqlTime) time = sqlTime.toLocalTime();
+            else time = LocalTime.parse(String.valueOf(rawTime));
+
+            java.time.ZoneId businessZone = java.time.ZoneId.of("Asia/Kolkata");
+            LocalDate today = LocalDate.now(businessZone);
+            LocalDate previousDate = ((java.sql.Date) existing.get("appointment_date")).toLocalDate();
+            String previousType = String.valueOf(existing.get("appointment_type"));
+            boolean scheduleChanged = !date.equals(previousDate) || !type.equals(previousType)
+                    || !Objects.equals(time, existing.get("appointment_time") instanceof java.sql.Time sqlTime
+                    ? sqlTime.toLocalTime() : null);
+            if (scheduleChanged && date.isBefore(today))
+                throw new IllegalArgumentException("Appointment date cannot be in the past.");
+            if (type.equals("WALK_IN") && scheduleChanged && !date.equals(today))
+                throw new IllegalArgumentException("A walk-in eye test must use today's date.");
+            if (type.equals("SCHEDULED") && time == null)
+                throw new IllegalArgumentException("Choose an appointment time for a scheduled appointment.");
+            if (type.equals("SCHEDULED") && scheduleChanged && date.equals(today)
+                    && !time.isAfter(LocalTime.now(businessZone)))
+                throw new IllegalArgumentException("Choose a future time for today's appointment.");
+            if (type.equals("WALK_IN")) time = time == null
+                    ? LocalTime.now(businessZone).withSecond(0).withNano(0) : time;
+
             String examiner = body.containsKey("examiner")
                     ? optionalText(body.get("examiner"), 150, "Examiner")
                     : (existing.get("examiner") == null ? null : String.valueOf(existing.get("examiner")));
             String remarks = body.containsKey("remarks")
                     ? optionalText(body.get("remarks"), 2000, "Remarks")
                     : (existing.get("remarks") == null ? null : String.valueOf(existing.get("remarks")));
-            String status = body.get("status") == null ? String.valueOf(existing.get("status")) : upper(body.get("status"));
+            String readings = body.containsKey("powerReadings")
+                    ? normalizeReadings(body.get("powerReadings"))
+                    : normalizeReadings(existing.get("power_readings"));
+            if (type.equals("WALK_IN") && !hasFinalPower(readings))
+                throw new IllegalArgumentException("A walk-in eye test must include at least one Final Power SPH value.");
+
+            String status = body.get("status") == null
+                    ? String.valueOf(existing.get("status")) : upper(body.get("status"));
             if (!Set.of("BOOKED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW").contains(status))
                 throw new IllegalArgumentException("Invalid appointment status.");
-            int updated = jdbc.update("UPDATE pos_eye_test_appointments SET power_readings = ?, examiner = ?, remarks = ?, status = ? WHERE id = ?",
-                    readings, examiner, remarks, status, id);
+
+            int updated = jdbc.update("""
+                    UPDATE pos_eye_test_appointments
+                    SET customer_name = ?, phone_normalized = ?, age = ?, appointment_type = ?,
+                        appointment_date = ?, appointment_time = ?, power_readings = ?,
+                        examiner = ?, remarks = ?, status = ?
+                    WHERE id = ?
+                    """, name, phone, age, type, date, time, readings, examiner, remarks, status, id);
             if (updated != 1) throw new IllegalStateException("The appointment could not be updated.");
+
             Map<String, Object> saved = getOne(id, auth);
             if (!readingsMatch(readings, saved.get("powerReadings")))
                 throw new IllegalStateException("The appointment update did not persist the submitted power readings. Please refresh and try again.");
+            if (!name.equals(saved.get("customer_name")) || !phone.equals(saved.get("phone"))
+                    || !Objects.equals(age, saved.get("age"))
+                    || !type.equals(saved.get("appointment_type"))
+                    || !date.toString().equals(String.valueOf(saved.get("appointment_date"))))
+                throw new IllegalStateException("The appointment details could not be confirmed after saving. Please refresh and try again.");
             return ResponseEntity.ok(saved);
         } catch (org.springframework.dao.EmptyResultDataAccessException ex) {
             return ResponseEntity.notFound().build();
-        } catch (IllegalArgumentException ex) {
+        } catch (IllegalArgumentException | java.time.DateTimeException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
         }
     }
