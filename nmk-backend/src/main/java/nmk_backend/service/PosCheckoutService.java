@@ -835,6 +835,15 @@ public class PosCheckoutService {
         return toSaleResponseWithCategories(sale);
     }
 
+    public void validatePrescriptionOrderItem(PosSaleItemRequest item) {
+        if (item == null || item.getProductId() == null) {
+            throw new IllegalArgumentException("A product is required to validate the prescription.");
+        }
+        Product product = productRepository.findById(item.getProductId())
+                .orElseThrow(() -> new InventoryNotFoundException("Prescription order product was not found."));
+        validateRequiredPrescription(product, item);
+    }
+
     private void validateRequiredPrescription(Product product, PosSaleItemRequest item) {
         String category = product.getCategory() == null
                 ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
