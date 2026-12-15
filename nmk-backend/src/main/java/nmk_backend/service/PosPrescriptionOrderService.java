@@ -15,6 +15,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.nio.charset.StandardCharsets;
 
 @Service
 public class PosPrescriptionOrderService {
@@ -140,6 +143,18 @@ public class PosPrescriptionOrderService {
         Map<String,Object> prescription = body.get("prescription") instanceof Map<?,?> p ? (Map<String,Object>)p : Map.of();
         String itemsJson;
         String prescriptionJson;
+        String idempotencyKey = requiredText(sale.getIdempotencyKey(), "Order idempotency key");
+        if (idempotencyKey.length() > 150) throw new IllegalArgumentException("Order idempotency key is too long.");
+        String requestFingerprint = fingerprint(body);
+        List<Map<String,Object>> previousOrders = jdbc.queryForList(
+                "SELECT id, request_fingerprint FROM pos_prescription_orders WHERE idempotency_key = ?",
+                idempotencyKey);
+        if (!previousOrders.isEmpty()) {
+            Map<String,Object> previous = previousOrders.get(0);
+            if (!requestFingerprint.equals(previous.get("request_fingerprint")))
+                throw new IllegalArgumentException("This order idempotency key was already used with different details.");
+            return get(((Number)previous.get("id")).longValue(), username, role);
+        }
         try {
             Map<String,Object> itemSnapshot = new LinkedHashMap<>();
             itemSnapshot.put("checkout", sale);
@@ -150,12 +165,12 @@ public class PosPrescriptionOrderService {
         } catch (Exception ex) { throw new IllegalArgumentException("Order details could not be saved."); }
         jdbc.update("""
             INSERT INTO pos_prescription_orders
-            (order_number, location_id, customer_name, customer_phone, status, expected_delivery_date,
-             item_snapshot_json, prescription_snapshot_json, subtotal, discount_amount, grand_total,
-             advance_total, balance_due, created_by)
-            VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, 0, ?, ?)
-            """, "NEW-" + UUID.randomUUID(), sale.getLocationId(), name, phone, expectedDate, itemsJson, prescriptionJson,
-                subtotal, discount, total, total, username);
+            (order_number, idempotency_key, request_fingerprint, location_id, customer_name, customer_phone,
+             status, expected_delivery_date, item_snapshot_json, prescription_snapshot_json, subtotal,
+             discount_amount, grand_total, advance_total, balance_due, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            """, "NEW-" + UUID.randomUUID(), idempotencyKey, requestFingerprint, sale.getLocationId(),
+                name, phone, expectedDate, itemsJson, prescriptionJson, subtotal, discount, total, total, username);
         Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         String orderNumber = "NMK-PO-" + String.format(Locale.ROOT, "%06d", id);
         jdbc.update("UPDATE pos_prescription_orders SET order_number = ?, advance_total = ?, balance_due = ? WHERE id = ?",
@@ -279,6 +294,15 @@ public class PosPrescriptionOrderService {
             return result;
         } catch (IllegalArgumentException ex) { throw ex; }
         catch (Exception ex) { throw new IllegalStateException("Prescription order could not be converted into a POS sale.", ex); }
+    }
+
+    private String fingerprint(Map<String,Object> body) {
+        try {
+            byte[] bytes = mapper.writeValueAsBytes(body);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Order request could not be fingerprinted.");
+        }
     }
 
     private Map<String,Object> lockOrder(Long id, String username, String role) {
