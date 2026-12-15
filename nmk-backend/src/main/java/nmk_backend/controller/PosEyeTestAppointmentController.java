@@ -49,6 +49,8 @@ public class PosEyeTestAppointmentController {
             java.time.ZoneId businessZone = java.time.ZoneId.of("Asia/Kolkata");
             LocalDate today = LocalDate.now(businessZone);
             if (date.isBefore(today)) throw new IllegalArgumentException("Appointment date cannot be in the past.");
+            if (type.equals("WALK_IN") && !date.equals(today))
+                throw new IllegalArgumentException("A walk-in eye test must use today's date.");
             LocalTime time = body.get("appointmentTime") == null || String.valueOf(body.get("appointmentTime")).isBlank()
                     ? (type.equals("WALK_IN") ? LocalTime.now(businessZone).withSecond(0).withNano(0) : null)
                     : LocalTime.parse(String.valueOf(body.get("appointmentTime")));
