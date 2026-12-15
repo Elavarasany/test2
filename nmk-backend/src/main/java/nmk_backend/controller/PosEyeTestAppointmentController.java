@@ -44,11 +44,10 @@ public class PosEyeTestAppointmentController {
             String type = upper(body.get("appointmentType"));
             if (!Set.of("WALK_IN", "SCHEDULED").contains(type))
                 throw new IllegalArgumentException("Appointment type must be WALK_IN or SCHEDULED.");
-            LocalDate date = body.get("appointmentDate") == null || String.valueOf(body.get("appointmentDate")).isBlank()
-                    ? (type.equals("WALK_IN") ? LocalDate.now() : null)
-                    : LocalDate.parse(String.valueOf(body.get("appointmentDate")));
-            if (date == null) throw new IllegalArgumentException("Choose an appointment date.");
             java.time.ZoneId businessZone = java.time.ZoneId.of("Asia/Kolkata");
+            LocalDate date = body.get("appointmentDate") == null || String.valueOf(body.get("appointmentDate")).isBlank()
+                    ? LocalDate.now(businessZone)
+                    : LocalDate.parse(String.valueOf(body.get("appointmentDate")));
             LocalDate today = LocalDate.now(businessZone);
             if (date.isBefore(today)) throw new IllegalArgumentException("Appointment date cannot be in the past.");
             if (type.equals("WALK_IN") && !date.equals(today))
@@ -61,6 +60,11 @@ public class PosEyeTestAppointmentController {
             if (type.equals("SCHEDULED") && date.equals(today) && !time.isAfter(LocalTime.now(businessZone)))
                 throw new IllegalArgumentException("Choose a future time for today's appointment.");
             Integer age = optionalAge(body.get("age"));
+            String gender = optionalText(body.get("gender"), 30, "Gender");
+            if (gender != null && !Set.of("Male", "Female", "Other", "Prefer not to say").contains(gender))
+                throw new IllegalArgumentException("Choose a valid gender option.");
+            String profession = optionalText(body.get("profession"), 100, "Profession");
+            String address = optionalText(body.get("address"), 1000, "Address");
             String examiner = optionalText(body.get("examiner"), 150, "Examiner");
             String remarks = optionalText(body.get("remarks"), 2000, "Remarks");
             String readings = normalizeReadings(body.get("powerReadings"));
@@ -72,17 +76,18 @@ public class PosEyeTestAppointmentController {
             jdbc.update(connection -> {
                 PreparedStatement ps = connection.prepareStatement("""
                     INSERT INTO pos_eye_test_appointments
-                    (location_id, customer_name, phone_normalized, age, appointment_type,
+                    (location_id, customer_name, phone_normalized, age, gender, profession, address, appointment_type,
                      appointment_date, appointment_time, status, examiner, power_readings,
                      remarks, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, Statement.RETURN_GENERATED_KEYS);
                 ps.setLong(1, locationId); ps.setString(2, name); ps.setString(3, phone);
                 if (age == null) ps.setNull(4, java.sql.Types.INTEGER); else ps.setInt(4, age);
-                ps.setString(5, type); ps.setObject(6, date);
-                if (time == null) ps.setNull(7, java.sql.Types.TIME); else ps.setObject(7, time);
-                ps.setString(8, status); ps.setString(9, examiner); ps.setString(10, savedReadings);
-                ps.setString(11, remarks); ps.setString(12, auth.getName());
+                ps.setString(5, gender); ps.setString(6, profession); ps.setString(7, address);
+                ps.setString(8, type); ps.setObject(9, date);
+                if (time == null) ps.setNull(10, java.sql.Types.TIME); else ps.setObject(10, time);
+                ps.setString(11, status); ps.setString(12, examiner); ps.setString(13, savedReadings);
+                ps.setString(14, remarks); ps.setString(15, auth.getName());
                 return ps;
             }, key);
             Number id = key.getKey();
@@ -91,6 +96,9 @@ public class PosEyeTestAppointmentController {
                     || !name.equals(saved.get("customer_name"))
                     || !phone.equals(saved.get("phone"))
                     || !Objects.equals(age, saved.get("age"))
+                    || !Objects.equals(gender, saved.get("gender"))
+                    || !Objects.equals(profession, saved.get("profession"))
+                    || !Objects.equals(address, saved.get("address"))
                     || !type.equals(saved.get("appointment_type"))
                     || !date.toString().equals(String.valueOf(saved.get("appointment_date")))) {
                 throw new IllegalStateException("The appointment could not be verified after creation; the transaction was rolled back.");
