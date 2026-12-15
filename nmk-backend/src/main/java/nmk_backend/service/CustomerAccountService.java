@@ -133,6 +133,20 @@ public class CustomerAccountService {
         return new PageImpl<>(content, pageable, total == null ? 0 : total);
     }
 
+    @Transactional(readOnly = true)
+    public Page<Map<String, Object>> getCustomerDirectory(Pageable pageable) {
+        Page<Customer> records = customerRepository.findAll(pageable);
+        List<Map<String, Object>> content = records.getContent().stream().map(customer -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", customer.getId());
+            item.put("name", customer.getName());
+            item.put("phone", normalizeCustomerPhone(customer.getMobileNormalized()));
+            item.put("email", customer.getEmail());
+            return item;
+        }).toList();
+        return new PageImpl<>(content, pageable, records.getTotalElements());
+    }
+
     /**
      * Online-store customer directory. Kept separate from the combined POS directory
      * so the Admin Dashboard never presents walk-in-only customers as website customers.
