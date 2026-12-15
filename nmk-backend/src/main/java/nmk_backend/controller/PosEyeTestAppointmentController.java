@@ -60,6 +60,8 @@ public class PosEyeTestAppointmentController {
             String examiner = optionalText(body.get("examiner"), 150, "Examiner");
             String remarks = optionalText(body.get("remarks"), 2000, "Remarks");
             String readings = normalizeReadings(body.get("powerReadings"));
+            if (type.equals("WALK_IN") && !hasFinalPower(readings))
+                throw new IllegalArgumentException("A walk-in eye test must include at least one Final Power SPH value.");
             String status = type.equals("WALK_IN") ? "CHECKED_IN" : "BOOKED";
             KeyHolder key = new GeneratedKeyHolder();
             final String savedReadings = readings;
@@ -142,6 +144,15 @@ public class PosEyeTestAppointmentController {
         result.remove("created_by"); result.remove("location_id");
         result.put("phone", row.get("phone_normalized"));
         return result;
+    }
+
+    private boolean hasFinalPower(String readings) {
+        if (readings == null || readings.isBlank()) return false;
+        try {
+            JsonNode finalPower = mapper.readTree(readings).path("finalPower");
+            return !text(finalPower.path("right").path("sph")).isBlank()
+                    || !text(finalPower.path("left").path("sph")).isBlank();
+        } catch (Exception ex) { return false; }
     }
 
     private String normalizeReadings(Object raw) {
