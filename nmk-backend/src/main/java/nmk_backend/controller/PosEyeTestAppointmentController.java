@@ -141,15 +141,28 @@ public class PosEyeTestAppointmentController {
             Map<String,Object> existing = jdbc.queryForMap("SELECT * FROM pos_eye_test_appointments WHERE id = ?", id);
             Long locationId = ((Number) existing.get("location_id")).longValue();
             assertLocation(auth, locationId);
-            String readings = normalizeReadings(body.get("powerReadings"));
-            String examiner = optionalText(body.get("examiner"), 150, "Examiner");
-            String remarks = optionalText(body.get("remarks"), 2000, "Remarks");
+            Object existingReadings = existing.get("power_readings");
+            String readings = body.containsKey("powerReadings")
+                    ? normalizeReadings(body.get("powerReadings"))
+                    : normalizeReadings(existingReadings);
+            String examiner = body.containsKey("examiner")
+                    ? optionalText(body.get("examiner"), 150, "Examiner")
+                    : (existing.get("examiner") == null ? null : String.valueOf(existing.get("examiner")));
+            String remarks = body.containsKey("remarks")
+                    ? optionalText(body.get("remarks"), 2000, "Remarks")
+                    : (existing.get("remarks") == null ? null : String.valueOf(existing.get("remarks")));
             String status = body.get("status") == null ? String.valueOf(existing.get("status")) : upper(body.get("status"));
             if (!Set.of("BOOKED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW").contains(status))
                 throw new IllegalArgumentException("Invalid appointment status.");
-            jdbc.update("UPDATE pos_eye_test_appointments SET power_readings = ?, examiner = ?, remarks = ?, status = ? WHERE id = ?",
+            int updated = jdbc.update("UPDATE pos_eye_test_appointments SET power_readings = ?, examiner = ?, remarks = ?, status = ? WHERE id = ?",
                     readings, examiner, remarks, status, id);
-            return ResponseEntity.ok(getOne(id, auth));
+            if (updated != 1) throw new IllegalStateException("The appointment could not be updated.");
+            Map<String, Object> saved = getOne(id, auth);
+            JsonNode expected = readings == null ? null : mapper.readTree(readings);
+            JsonNode actual = saved.get("powerReadings") == null ? null : mapper.valueToTree(saved.get("powerReadings"));
+            if (!Objects.equals(expected, actual))
+                throw new IllegalStateException("The appointment update did not persist the submitted power readings. Please refresh and try again.");
+            return ResponseEntity.ok(saved);
         } catch (org.springframework.dao.EmptyResultDataAccessException ex) {
             return ResponseEntity.notFound().build();
         } catch (IllegalArgumentException ex) {
