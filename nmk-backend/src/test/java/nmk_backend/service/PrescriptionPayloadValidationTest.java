@@ -107,32 +107,28 @@ class PrescriptionPayloadValidationTest {
         );
     }
     @Test
-    void acceptsPrescriptionImageFromApprovedCloudinaryFolder() {
-        assertDoesNotThrow(() -> {
-            if (!OrderService.isAllowedPrescriptionImageUrl(
-                    "https://res.cloudinary.com/nmk/image/upload/v123/nmk-prescriptions/rx.pdf")) {
-                throw new IllegalArgumentException("URL should be allowed");
-            }
-        });
+    void acceptsPrivateImageKitPrescriptionAssetWithValidProof() {
+        PrescriptionImageKitService storage =
+                new PrescriptionImageKitService("https://ik.imagekit.io/nmk", "test-private-key");
+        String fileId = "file_12345678";
+        String filePath = "/nmk-prescriptions/rx_" + "a".repeat(32) + ".png";
+        String proof = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                storage, "createAssetProof", fileId, filePath, "png");
+        Map<String,Object> asset = Map.of(
+                "fileId", fileId, "filePath", filePath, "format", "png", "assetProof", proof);
+        org.junit.jupiter.api.Assertions.assertTrue(storage.verifyUploadedAsset(asset));
     }
 
     @Test
-    void rejectsPrescriptionImagesFromUntrustedHostsOrFolders() {
-        org.junit.jupiter.api.Assertions.assertFalse(
-                OrderService.isAllowedPrescriptionImageUrl(
-                        "https://evil.example/nmk-prescriptions/rx.pdf"));
-        org.junit.jupiter.api.Assertions.assertFalse(
-                OrderService.isAllowedPrescriptionImageUrl(
-                        "https://res.cloudinary.com/nmk/image/upload/v123/other/rx.jpg"));
-        org.junit.jupiter.api.Assertions.assertFalse(
-                OrderService.isAllowedPrescriptionImageUrl(
-                        "https://user@res.cloudinary.com/nmk-prescriptions/rx.jpg"));
-        org.junit.jupiter.api.Assertions.assertFalse(
-                OrderService.isAllowedPrescriptionImageUrl(
-                        "https://res.cloudinary.com.evil.example/nmk-prescriptions/rx.jpg"));
-        org.junit.jupiter.api.Assertions.assertFalse(
-                OrderService.isAllowedPrescriptionImageUrl(
-                        "http://res.cloudinary.com/nmk-prescriptions/rx.jpg"));
+    void rejectsPrescriptionAssetsOutsideThePrivateImageKitFolder() {
+        PrescriptionImageKitService storage =
+                new PrescriptionImageKitService("https://ik.imagekit.io/nmk", "test-private-key");
+        Map<String,Object> asset = Map.of(
+                "fileId", "file_12345678",
+                "filePath", "/other/rx_" + "a".repeat(32) + ".png",
+                "format", "png",
+                "assetProof", "0".repeat(64));
+        org.junit.jupiter.api.Assertions.assertFalse(storage.verifyUploadedAsset(asset));
     }
 
 }
