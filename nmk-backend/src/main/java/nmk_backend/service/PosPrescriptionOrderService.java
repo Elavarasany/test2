@@ -199,6 +199,7 @@ public class PosPrescriptionOrderService {
     @Transactional
     public Map<String,Object> markReady(Long id, String username, String role) {
         Map<String,Object> order = lockOrder(id, username, role);
+        if ("READY_FOR_DELIVERY".equals(order.get("status"))) return get(id, username, role);
         if (!"PENDING".equals(order.get("status"))) throw new IllegalArgumentException("Only pending orders can be marked ready.");
         changeStatus(id, "PENDING", "READY_FOR_DELIVERY", "Product received and ready for collection", username);
         return get(id, username, role);
@@ -207,6 +208,7 @@ public class PosPrescriptionOrderService {
     @Transactional
     public Map<String,Object> cancel(Long id, String reason, Long shiftId, String username, String role) {
         Map<String,Object> order = lockOrder(id, username, role);
+        if ("CANCELLED".equals(order.get("status"))) return get(id, username, role);
         if (!Set.of("PENDING","READY_FOR_DELIVERY").contains(order.get("status"))) throw new IllegalArgumentException("Only undelivered orders can be cancelled.");
         String note = requiredText(reason, "Cancellation reason");
         if (note.length() > 500) throw new IllegalArgumentException("Cancellation reason is too long.");
