@@ -139,8 +139,11 @@ public class CustomerAccountService {
         List<Map<String, Object>> content = records.getContent().stream().map(customer -> {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", customer.getId());
-            item.put("name", customer.getName());
-            item.put("phone", normalizeCustomerPhone(customer.getMobileNormalized()));
+            item.put("name", customer.getName() == null || customer.getName().isBlank()
+                    ? customer.getCustomerName() : customer.getName());
+            String primaryPhone = customer.getMobileNormalized() == null || customer.getMobileNormalized().isBlank()
+                    ? customer.getMobileNumber() : customer.getMobileNormalized();
+            item.put("phone", normalizeCustomerPhone(primaryPhone));
             item.put("email", customer.getEmail());
             return item;
         }).toList();
