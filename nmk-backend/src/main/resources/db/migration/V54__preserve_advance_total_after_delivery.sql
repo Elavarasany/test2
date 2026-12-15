@@ -1,6 +1,14 @@
 ALTER TABLE pos_prescription_orders
     DROP CHECK chk_pos_prescription_order_amounts;
 
+UPDATE pos_prescription_orders o
+SET o.advance_total = (
+    SELECT COALESCE(SUM(p.amount), 0)
+    FROM pos_prescription_order_payments p
+    WHERE p.order_id = o.id AND p.payment_type = 'ADVANCE'
+)
+WHERE o.status = 'DELIVERED';
+
 ALTER TABLE pos_prescription_orders
     ADD CONSTRAINT chk_pos_prescription_order_amounts
     CHECK (
