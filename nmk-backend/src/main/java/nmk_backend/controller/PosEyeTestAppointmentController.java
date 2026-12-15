@@ -85,9 +85,15 @@ public class PosEyeTestAppointmentController {
             }, key);
             Number id = key.getKey();
             Map<String, Object> saved = getOne(id.longValue(), auth);
-            if (!readingsMatch(readings, saved.get("powerReadings")))
+            if (!readingsMatch(readings, saved.get("powerReadings"))
+                    || !name.equals(saved.get("customer_name"))
+                    || !phone.equals(saved.get("phone"))
+                    || !Objects.equals(age, saved.get("age"))
+                    || !type.equals(saved.get("appointment_type"))
+                    || !date.toString().equals(String.valueOf(saved.get("appointment_date")))) {
                 return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                        .body(Map.of("message", "The appointment was created but its power readings could not be confirmed from storage."));
+                        .body(Map.of("message", "The appointment was created but its saved visitor details and power readings could not be confirmed from storage."));
+            }
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
         } catch (IllegalArgumentException | java.time.DateTimeException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
