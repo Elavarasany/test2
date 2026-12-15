@@ -190,6 +190,7 @@ class PosCheckoutServiceTest {
     void checkoutPersistsContactLensPrescriptionWithSaleItem() {
         PosCheckoutRequest request = validRequest();
         PosSaleItemRequest item = request.getItems().get(0);
+        product.setCategory("Contact Lens");
         item.setPrescriptionType("Contact Lens");
         item.setLensKind("contact");
         Map<String, Object> right = new java.util.LinkedHashMap<>();
