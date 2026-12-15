@@ -1,0 +1,214 @@
+package nmk_backend.controller;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import nmk_backend.service.AdminLocationAccessService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/admin/pos/eye-test-appointments")
+public class PosEyeTestAppointmentController {
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+    private final AdminLocationAccessService locationAccess;
+
+    public PosEyeTestAppointmentController(JdbcTemplate jdbc, ObjectMapper mapper,
+                                           AdminLocationAccessService locationAccess) {
+        this.jdbc = jdbc;
+        this.mapper = mapper;
+        this.locationAccess = locationAccess;
+    }
+
+    @PostMapping
+    public ResponseEntity<?> create(@RequestBody Map<String, Object> body, Authentication auth) {
+        try {
+            String name = requiredText(body.get("customerName"), "Customer name", 150);
+            String phone = normalizePhone(String.valueOf(body.getOrDefault("phone", "")));
+            Long locationId = positiveLong(body.get("locationId"), "A valid POS location is required.");
+            assertLocation(auth, locationId);
+            String type = upper(body.get("appointmentType"));
+            if (!Set.of("WALK_IN", "SCHEDULED").contains(type))
+                throw new IllegalArgumentException("Appointment type must be WALK_IN or SCHEDULED.");
+            LocalDate date = body.get("appointmentDate") == null || String.valueOf(body.get("appointmentDate")).isBlank()
+                    ? (type.equals("WALK_IN") ? LocalDate.now() : null)
+                    : LocalDate.parse(String.valueOf(body.get("appointmentDate")));
+            if (date == null) throw new IllegalArgumentException("Choose an appointment date.");
+            if (date.isBefore(LocalDate.now())) throw new IllegalArgumentException("Appointment date cannot be in the past.");
+            LocalTime time = body.get("appointmentTime") == null || String.valueOf(body.get("appointmentTime")).isBlank()
+                    ? (type.equals("WALK_IN") ? LocalTime.now().withSecond(0).withNano(0) : null)
+                    : LocalTime.parse(String.valueOf(body.get("appointmentTime")));
+            if (type.equals("SCHEDULED") && time == null)
+                throw new IllegalArgumentException("Choose an appointment time for a scheduled visit.");
+            Integer age = optionalAge(body.get("age"));
+            String examiner = optionalText(body.get("examiner"), 150, "Examiner");
+            String remarks = optionalText(body.get("remarks"), 2000, "Remarks");
+            String readings = normalizeReadings(body.get("powerReadings"));
+            String status = type.equals("WALK_IN") ? "CHECKED_IN" : "BOOKED";
+            KeyHolder key = new GeneratedKeyHolder();
+            final String savedReadings = readings;
+            jdbc.update(connection -> {
+                PreparedStatement ps = connection.prepareStatement("""
+                    INSERT INTO pos_eye_test_appointments
+                    (location_id, customer_name, phone_normalized, age, appointment_type,
+                     appointment_date, appointment_time, status, examiner, power_readings,
+                     remarks, created_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, Statement.RETURN_GENERATED_KEYS);
+                ps.setLong(1, locationId); ps.setString(2, name); ps.setString(3, phone);
+                if (age == null) ps.setNull(4, java.sql.Types.INTEGER); else ps.setInt(4, age);
+                ps.setString(5, type); ps.setObject(6, date);
+                if (time == null) ps.setNull(7, java.sql.Types.TIME); else ps.setObject(7, time);
+                ps.setString(8, status); ps.setString(9, examiner); ps.setString(10, savedReadings);
+                ps.setString(11, remarks); ps.setString(12, auth.getName());
+                return ps;
+            }, key);
+            Number id = key.getKey();
+            return ResponseEntity.status(HttpStatus.CREATED).body(getOne(id.longValue(), auth));
+        } catch (IllegalArgumentException | java.time.DateTimeException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @GetMapping
+    public ResponseEntity<?> history(@RequestParam String phone, Authentication auth) {
+        try {
+            String normalized = normalizePhone(phone);
+            List<Long> locations = accessibleLocations(auth);
+            if (locations.isEmpty()) return ResponseEntity.ok(List.of());
+            String marks = String.join(",", Collections.nCopies(locations.size(), "?"));
+            List<Object> args = new ArrayList<>(); args.add(normalized); args.addAll(locations);
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT * FROM pos_eye_test_appointments WHERE phone_normalized = ? AND location_id IN (" + marks + ") ORDER BY appointment_date DESC, appointment_time DESC, id DESC",
+                args.toArray());
+            return ResponseEntity.ok(rows.stream().map(this::serializeRow).toList());
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<?> update(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication auth) {
+        try {
+            Map<String,Object> existing = jdbc.queryForMap("SELECT * FROM pos_eye_test_appointments WHERE id = ?", id);
+            Long locationId = ((Number) existing.get("location_id")).longValue();
+            assertLocation(auth, locationId);
+            String readings = normalizeReadings(body.get("powerReadings"));
+            String examiner = optionalText(body.get("examiner"), 150, "Examiner");
+            String remarks = optionalText(body.get("remarks"), 2000, "Remarks");
+            String status = body.get("status") == null ? String.valueOf(existing.get("status")) : upper(body.get("status"));
+            if (!Set.of("BOOKED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW").contains(status))
+                throw new IllegalArgumentException("Invalid appointment status.");
+            jdbc.update("UPDATE pos_eye_test_appointments SET power_readings = ?, examiner = ?, remarks = ?, status = ? WHERE id = ?",
+                    readings, examiner, remarks, status, id);
+            return ResponseEntity.ok(getOne(id, auth));
+        } catch (org.springframework.dao.EmptyResultDataAccessException ex) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    private Map<String,Object> getOne(long id, Authentication auth) {
+        Map<String,Object> row = jdbc.queryForMap("SELECT * FROM pos_eye_test_appointments WHERE id = ?", id);
+        assertLocation(auth, ((Number) row.get("location_id")).longValue());
+        return serializeRow(row);
+    }
+
+    private Map<String,Object> serializeRow(Map<String,Object> row) {
+        Map<String,Object> result = new LinkedHashMap<>(row);
+        Object raw = row.get("power_readings");
+        if (raw instanceof String json && !json.isBlank()) {
+            try { result.put("powerReadings", mapper.readTree(json)); }
+            catch (Exception ignored) { result.put("powerReadings", null); }
+        } else result.put("powerReadings", null);
+        result.remove("power_readings"); result.remove("phone_normalized");
+        result.remove("created_by"); result.remove("location_id");
+        result.put("phone", row.get("phone_normalized"));
+        return result;
+    }
+
+    private String normalizeReadings(Object raw) {
+        if (raw == null || String.valueOf(raw).isBlank()) return null;
+        try {
+            JsonNode root = raw instanceof String s ? mapper.readTree(s) : mapper.valueToTree(raw);
+            for (String section : List.of("oldPower", "arPower", "finalPower")) {
+                JsonNode reading = root.path(section);
+                if (reading.isMissingNode() || reading.isNull()) continue;
+                for (String eye : List.of("right", "left")) {
+                    JsonNode row = reading.path(eye);
+                    if (row.isMissingNode() || row.isNull()) continue;
+                    validateQuarter(row.path("sph"), new BigDecimal("-20"), new BigDecimal("20"), "SPH");
+                    validateQuarter(row.path("cyl"), new BigDecimal("-6"), BigDecimal.ZERO, "CYL");
+                    validateQuarter(row.path("add"), BigDecimal.ZERO, new BigDecimal("3.50"), "ADD");
+                    String cyl = text(row.path("cyl")), axis = text(row.path("axis"));
+                    if (cyl.isBlank() != axis.isBlank()) throw new IllegalArgumentException("CYL and Axis must both be entered or both left empty.");
+                    if (!axis.isBlank()) {
+                        int value = Integer.parseInt(axis);
+                        if (value < 0 || value > 180) throw new IllegalArgumentException("Axis must be between 0 and 180.");
+                    }
+                }
+            }
+            return mapper.writeValueAsString(root);
+        } catch (IllegalArgumentException ex) { throw ex; }
+        catch (Exception ex) { throw new IllegalArgumentException("Power readings must be valid JSON."); }
+    }
+
+    private void validateQuarter(JsonNode node, BigDecimal min, BigDecimal max, String label) {
+        String value = text(node); if (value.isBlank()) return;
+        BigDecimal n = new BigDecimal(value);
+        if (n.compareTo(min) < 0 || n.compareTo(max) > 0 || n.multiply(new BigDecimal("4")).stripTrailingZeros().scale() > 0)
+            throw new IllegalArgumentException(label + " must be within " + min + " to " + max + " in 0.25 steps.");
+    }
+    private String text(JsonNode n) { return n == null || n.isMissingNode() || n.isNull() ? "" : n.asText("").trim(); }
+    private String requiredText(Object raw, String label, int max) {
+        String v = raw == null ? "" : String.valueOf(raw).trim();
+        if (v.isBlank() || v.length() > max) throw new IllegalArgumentException(label + " is required and must be " + max + " characters or fewer.");
+        return v;
+    }
+    private String optionalText(Object raw, int max, String label) {
+        String v = raw == null ? "" : String.valueOf(raw).trim();
+        if (v.length() > max) throw new IllegalArgumentException(label + " must be " + max + " characters or fewer.");
+        return v.isBlank() ? null : v;
+    }
+    private Integer optionalAge(Object raw) {
+        if (raw == null || String.valueOf(raw).isBlank()) return null;
+        int age = Integer.parseInt(String.valueOf(raw));
+        if (age < 1 || age > 120) throw new IllegalArgumentException("Age must be between 1 and 120.");
+        return age;
+    }
+    private String normalizePhone(String raw) {
+        String digits = raw == null ? "" : raw.replaceAll("[^0-9]", "");
+        if (digits.length() == 12 && digits.startsWith("91")) digits = digits.substring(2);
+        if (!digits.matches("[6-9][0-9]{9}")) throw new IllegalArgumentException("Enter a valid 10-digit Indian mobile number.");
+        return digits;
+    }
+    private Long positiveLong(Object raw, String message) {
+        try { long value = Long.parseLong(String.valueOf(raw)); if (value > 0) return value; }
+        catch (Exception ignored) { }
+        throw new IllegalArgumentException(message);
+    }
+    private String upper(Object value) { return value == null ? "" : String.valueOf(value).trim().toUpperCase(Locale.ROOT); }
+    private List<Long> accessibleLocations(Authentication auth) {
+        String role = auth.getAuthorities().stream().map(a -> a.getAuthority()).filter(a -> a.startsWith("ROLE_"))
+                .map(a -> a.substring(5)).findFirst().orElse("");
+        return locationAccess.getAccessibleLocationIds(auth.getName(), role);
+    }
+    private void assertLocation(Authentication auth, Long locationId) {
+        String role = auth.getAuthorities().stream().map(a -> a.getAuthority()).filter(a -> a.startsWith("ROLE_"))
+                .map(a -> a.substring(5)).findFirst().orElse("");
+        locationAccess.assertCanAccess(auth.getName(), role, locationId);
+    }
+}
