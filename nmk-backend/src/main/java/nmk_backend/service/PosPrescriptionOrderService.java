@@ -98,6 +98,7 @@ public class PosPrescriptionOrderService {
         for (var item : sale.getItems()) {
             if (item == null || item.getProductId() == null || item.getVariantId() == null || item.getQuantity() == null || item.getQuantity() <= 0)
                 throw new IllegalArgumentException("Every order item needs a product, variant and positive quantity.");
+            checkout.validatePrescriptionOrderItem(item);
             BigDecimal price = jdbc.queryForObject("""
                 SELECT COALESCE(v.selling_price_override, p.price)
                 FROM products p JOIN product_variants v ON v.product_id = p.id
