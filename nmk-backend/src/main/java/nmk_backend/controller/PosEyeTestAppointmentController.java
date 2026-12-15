@@ -84,7 +84,11 @@ public class PosEyeTestAppointmentController {
                 return ps;
             }, key);
             Number id = key.getKey();
-            return ResponseEntity.status(HttpStatus.CREATED).body(getOne(id.longValue(), auth));
+            Map<String, Object> saved = getOne(id.longValue(), auth);
+            if (!readingsMatch(readings, saved.get("powerReadings")))
+                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                        .body(Map.of("message", "The appointment was created but its power readings could not be confirmed from storage."));
+            return ResponseEntity.status(HttpStatus.CREATED).body(saved);
         } catch (IllegalArgumentException | java.time.DateTimeException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
         }
@@ -158,9 +162,7 @@ public class PosEyeTestAppointmentController {
                     readings, examiner, remarks, status, id);
             if (updated != 1) throw new IllegalStateException("The appointment could not be updated.");
             Map<String, Object> saved = getOne(id, auth);
-            JsonNode expected = readings == null ? null : mapper.readTree(readings);
-            JsonNode actual = saved.get("powerReadings") == null ? null : mapper.valueToTree(saved.get("powerReadings"));
-            if (!Objects.equals(expected, actual))
+            if (!readingsMatch(readings, saved.get("powerReadings")))
                 throw new IllegalStateException("The appointment update did not persist the submitted power readings. Please refresh and try again.");
             return ResponseEntity.ok(saved);
         } catch (org.springframework.dao.EmptyResultDataAccessException ex) {
@@ -168,6 +170,12 @@ public class PosEyeTestAppointmentController {
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
         }
+    }
+
+    private boolean readingsMatch(String expectedJson, Object actualReadings) throws Exception {
+        JsonNode expected = expectedJson == null ? null : mapper.readTree(expectedJson);
+        JsonNode actual = actualReadings == null ? null : mapper.valueToTree(actualReadings);
+        return Objects.equals(expected, actual);
     }
 
     private Map<String,Object> getOne(long id, Authentication auth) {
