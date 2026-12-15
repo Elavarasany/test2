@@ -130,7 +130,6 @@ public class SecurityConfig {
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.PUT, "/api/admin/pos/eye-test-appointments/*")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
-                            .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.PUT, "/api/admin/pos/customers/whatsapp-consent")
                             .hasAnyAuthority("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_CASHIER")
                         .requestMatchers(HttpMethod.POST, "/api/admin/pos/sales/*/whatsapp-invoice-image")
