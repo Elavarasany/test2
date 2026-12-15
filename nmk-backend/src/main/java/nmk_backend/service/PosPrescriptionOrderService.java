@@ -184,6 +184,7 @@ public class PosPrescriptionOrderService {
     public Map<String,Object> addAdvance(Long id, Map<String,Object> payment, Long shiftId, String username, String role) {
         Map<String,Object> order = lockOrder(id, username, role);
         if (!Set.of("PENDING","READY_FOR_DELIVERY").contains(order.get("status"))) throw new IllegalArgumentException("Payments cannot be added to a completed or cancelled order.");
+        if (paymentAlreadyRecorded(id, "ADVANCE", payment)) return get(id, username, role);
         Long locationId = ((Number)order.get("location_id")).longValue();
         shifts.requireOpenShift(shiftId, locationId, username);
         BigDecimal amount = validatePayment(payment);
@@ -311,11 +312,30 @@ public class PosPrescriptionOrderService {
         return row;
     }
 
+    private boolean paymentAlreadyRecorded(Long orderId, String type, Map<String,Object> p) {
+        String method = Objects.toString(p.get("paymentMethod"), "").trim().toUpperCase(Locale.ROOT);
+        BigDecimal amount = validatePayment(p);
+        String key = requiredText(Objects.toString(p.get("idempotencyKey"), ""), "Payment idempotency key");
+        List<Map<String,Object>> existing = jdbc.queryForList(
+                "SELECT order_id, payment_type, payment_method, amount FROM pos_prescription_order_payments WHERE idempotency_key = ?",
+                key);
+        if (existing.isEmpty()) return false;
+        Map<String,Object> row = existing.get(0);
+        if (((Number)row.get("order_id")).longValue() != orderId
+                || !type.equals(row.get("payment_type"))
+                || !method.equals(row.get("payment_method"))
+                || ((BigDecimal)row.get("amount")).compareTo(amount) != 0) {
+            throw new IllegalArgumentException("This payment idempotency key was already used with different payment details.");
+        }
+        return true;
+    }
+
     private void recordPayment(Long orderId, String type, Map<String,Object> p, Long shiftId, String username, String role) {
         String method = Objects.toString(p.get("paymentMethod"), "").trim().toUpperCase(Locale.ROOT);
         BigDecimal amount = validatePayment(p);
         String key = requiredText(Objects.toString(p.get("idempotencyKey"), ""), "Payment idempotency key");
         if (key.length() > 150) throw new IllegalArgumentException("Payment idempotency key is too long.");
+        if (paymentAlreadyRecorded(orderId, type, p)) return;
         BigDecimal tendered = p.get("tenderedAmount") == null ? amount : new BigDecimal(p.get("tenderedAmount").toString());
         BigDecimal change = tendered.subtract(amount).max(ZERO);
         jdbc.update("""
