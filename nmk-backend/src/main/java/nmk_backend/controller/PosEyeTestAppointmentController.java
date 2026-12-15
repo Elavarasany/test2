@@ -169,7 +169,7 @@ public class PosEyeTestAppointmentController {
                     if (row.isMissingNode() || row.isNull()) continue;
                     validateQuarter(row.path("sph"), new BigDecimal("-20"), new BigDecimal("20"), "SPH");
                     validateQuarter(row.path("cyl"), new BigDecimal("-6"), BigDecimal.ZERO, "CYL");
-                    validateQuarter(row.path("add"), BigDecimal.ZERO, new BigDecimal("3.50"), "ADD");
+                    validateAdd(row.path("add"));
                     String cyl = text(row.path("cyl")), axis = text(row.path("axis"));
                     if (cyl.isBlank() != axis.isBlank()) throw new IllegalArgumentException("CYL and Axis must both be entered or both left empty.");
                     if (!axis.isBlank()) {
@@ -181,6 +181,18 @@ public class PosEyeTestAppointmentController {
             return mapper.writeValueAsString(root);
         } catch (IllegalArgumentException ex) { throw ex; }
         catch (Exception ex) { throw new IllegalArgumentException("Power readings must be valid JSON."); }
+    }
+
+    private void validateAdd(JsonNode node) {
+        String value = text(node);
+        if (value.isBlank()) return;
+        BigDecimal number = new BigDecimal(value);
+        if (number.compareTo(BigDecimal.ZERO) != 0
+                && (number.compareTo(new BigDecimal("0.75")) < 0
+                || number.compareTo(new BigDecimal("3.50")) > 0
+                || number.multiply(new BigDecimal("4")).stripTrailingZeros().scale() > 0)) {
+            throw new IllegalArgumentException("ADD must be 0.00 or between +0.75 and +3.50 in 0.25 steps.");
+        }
     }
 
     private void validateQuarter(JsonNode node, BigDecimal min, BigDecimal max, String label) {
