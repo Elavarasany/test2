@@ -350,7 +350,7 @@ public class PosCheckoutService {
             String authenticatedUsername,
             String authenticatedRole
     ) {
-        return checkout(request, authenticatedUsername, authenticatedRole, Set.of());
+        return checkout(request, authenticatedUsername, authenticatedRole, Map.of());
     }
 
     @Transactional
@@ -358,9 +358,9 @@ public class PosCheckoutService {
             PosCheckoutRequest request,
             String authenticatedUsername,
             String authenticatedRole,
-            Set<Integer> prepaidPaymentIndexes
+            Map<Integer, BigDecimal> prepaidCashAmounts
     ) {
-        Set<Integer> prepaidIndexes = prepaidPaymentIndexes == null ? Set.of() : Set.copyOf(prepaidPaymentIndexes);
+        Map<Integer, BigDecimal> prepaidAmounts = prepaidCashAmounts == null ? Map.of() : Map.copyOf(prepaidCashAmounts);
         if (request == null) {
             throw new IllegalArgumentException("Checkout request is required");
         }
@@ -796,12 +796,11 @@ public class PosCheckoutService {
         int paymentIndex = 0;
 
         for (PosPayment payment : sale.getPayments()) {
-            if (!prepaidIndexes.contains(paymentIndex)
-                    && "CASH".equals(payment.getPaymentMethod())
-                    && payment.getAmount().compareTo(ZERO) > 0) {
+            BigDecimal cashToRecord = payment.getAmount().subtract(prepaidAmounts.getOrDefault(paymentIndex, ZERO)).max(ZERO);
+            if ("CASH".equals(payment.getPaymentMethod()) && cashToRecord.compareTo(ZERO) > 0) {
                 shiftService.recordCashSale(
                         shift,
-                        payment.getAmount(),
+                        cashToRecord,
                         "POS-CASH:" + idempotencyKey + ":" + paymentIndex,
                         authenticatedUsername,
                         sale.getId());
