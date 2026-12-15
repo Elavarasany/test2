@@ -95,6 +95,7 @@ public class PosPrescriptionOrderService {
         if (!phone.matches("[6-9][0-9]{9}")) throw new IllegalArgumentException("Enter a valid 10-digit customer mobile number.");
         if (sale.getItems().size() > 50) throw new IllegalArgumentException("An order can contain at most 50 item lines.");
         BigDecimal subtotal = ZERO;
+        List<Map<String,Object>> priceSnapshot = new ArrayList<>();
         for (var item : sale.getItems()) {
             if (item == null || item.getProductId() == null || item.getVariantId() == null || item.getQuantity() == null || item.getQuantity() <= 0)
                 throw new IllegalArgumentException("Every order item needs a product, variant and positive quantity.");
@@ -104,6 +105,11 @@ public class PosPrescriptionOrderService {
                 FROM products p JOIN product_variants v ON v.product_id = p.id
                 WHERE p.id = ? AND v.id = ? AND p.active = 1 AND v.active = 1
                 """, BigDecimal.class, item.getProductId(), item.getVariantId());
+            priceSnapshot.add(Map.of(
+                    "productId", item.getProductId(),
+                    "variantId", item.getVariantId(),
+                    "unitPrice", price.toPlainString()
+            ));
             BigDecimal coatingTotal = ZERO;
             if (item.getCoatings() != null) {
                 if (item.getCoatings().size() > 20) throw new IllegalArgumentException("An order item can contain at most 20 coating entries.");
@@ -138,6 +144,7 @@ public class PosPrescriptionOrderService {
             Map<String,Object> itemSnapshot = new LinkedHashMap<>();
             itemSnapshot.put("checkout", sale);
             itemSnapshot.put("displayItems", body.get("displayItems") instanceof List<?> ? body.get("displayItems") : List.of());
+            itemSnapshot.put("priceSnapshot", priceSnapshot);
             itemsJson = mapper.writeValueAsString(itemSnapshot);
             prescriptionJson = prescription.isEmpty() ? null : mapper.writeValueAsString(prescription);
         } catch (Exception ex) { throw new IllegalArgumentException("Order details could not be saved."); }
@@ -224,6 +231,17 @@ public class PosPrescriptionOrderService {
         try {
             Map<String,Object> stored = mapper.readValue(snapshot, new TypeReference<Map<String,Object>>(){});
             PosCheckoutRequest sale = mapper.convertValue(stored.get("checkout"), PosCheckoutRequest.class);
+            Map<Long,BigDecimal> agreedPrices = new HashMap<>();
+            if (stored.get("priceSnapshot") instanceof List<?> savedPrices) {
+                for (Object raw : savedPrices) {
+                    if (raw instanceof Map<?,?> priceRow && priceRow.get("variantId") != null && priceRow.get("unitPrice") != null) {
+                        agreedPrices.put(Long.valueOf(priceRow.get("variantId").toString()),
+                                new BigDecimal(priceRow.get("unitPrice").toString()));
+                    }
+                }
+            }
+            if (agreedPrices.size() != sale.getItems().size())
+                throw new IllegalStateException("The agreed item price snapshot is incomplete; delivery is blocked for review.");
             sale.setShiftId(shiftId);
             sale.setIdempotencyKey("PRESCRIPTION-ORDER-" + id);
             Map<String,BigDecimal> combined = new TreeMap<>();
@@ -253,7 +271,7 @@ public class PosPrescriptionOrderService {
                 paymentIndex++;
             }
             sale.setPayments(payments);
-            PosSaleResponse result = checkout.checkout(sale, username, role, prepaidCashAmounts);
+            PosSaleResponse result = checkout.checkout(sale, username, role, prepaidCashAmounts, agreedPrices);
             jdbc.update("UPDATE pos_prescription_orders SET status = 'DELIVERED', sale_id = ?, delivered_by = ?, delivered_at = CURRENT_TIMESTAMP, advance_total = grand_total, balance_due = 0 WHERE id = ?",
                     result.id(), username, id);
             insertStatus(id, "READY_FOR_DELIVERY", "DELIVERED", "Delivered and final POS invoice " + result.invoiceNumber(), username);
