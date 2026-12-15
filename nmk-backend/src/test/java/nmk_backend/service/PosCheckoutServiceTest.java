@@ -34,7 +34,7 @@ class PosCheckoutServiceTest {
     private PosShiftService shiftService;
     private ObjectMapper objectMapper;
     private AdminLocationAccessService locationAccessService;
-    private PrescriptionCloudinaryService prescriptionStorage;
+    private PrescriptionImageKitService prescriptionStorage;
     private PosCheckoutService service;
     private CustomerIdentityService customerIdentityService;
 
@@ -56,7 +56,7 @@ class PosCheckoutServiceTest {
         shiftService = mock(PosShiftService.class);
         objectMapper = new ObjectMapper();
         locationAccessService = mock(AdminLocationAccessService.class);
-        prescriptionStorage = mock(PrescriptionCloudinaryService.class);
+        prescriptionStorage = mock(PrescriptionImageKitService.class);
 
         customerIdentityService = mock(CustomerIdentityService.class);
         when(customerIdentityService.getOrCreateCustomerId(anyString())).thenReturn("NMK-0001");
