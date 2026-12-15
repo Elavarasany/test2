@@ -350,6 +350,17 @@ public class PosCheckoutService {
             String authenticatedUsername,
             String authenticatedRole
     ) {
+        return checkout(request, authenticatedUsername, authenticatedRole, Set.of());
+    }
+
+    @Transactional
+    public PosSaleResponse checkout(
+            PosCheckoutRequest request,
+            String authenticatedUsername,
+            String authenticatedRole,
+            Set<Integer> prepaidPaymentIndexes
+    ) {
+        Set<Integer> prepaidIndexes = prepaidPaymentIndexes == null ? Set.of() : Set.copyOf(prepaidPaymentIndexes);
         if (request == null) {
             throw new IllegalArgumentException("Checkout request is required");
         }
@@ -785,7 +796,8 @@ public class PosCheckoutService {
         int paymentIndex = 0;
 
         for (PosPayment payment : sale.getPayments()) {
-            if ("CASH".equals(payment.getPaymentMethod())
+            if (!prepaidIndexes.contains(paymentIndex)
+                    && "CASH".equals(payment.getPaymentMethod())
                     && payment.getAmount().compareTo(ZERO) > 0) {
                 shiftService.recordCashSale(
                         shift,
