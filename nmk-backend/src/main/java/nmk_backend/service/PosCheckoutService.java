@@ -842,6 +842,15 @@ public class PosCheckoutService {
         Product product = productRepository.findById(item.getProductId())
                 .orElseThrow(() -> new InventoryNotFoundException("Prescription order product was not found."));
         validateRequiredPrescription(product, item);
+        String category = product.getCategory() == null ? "" : product.getCategory().trim().toLowerCase(Locale.ROOT);
+        if (category.contains("lens") && !category.contains("contact lens")) {
+            Map<String,Object> details = item.getLensDetails();
+            String brand = details != null && details.get("brand") instanceof String value ? trimToNull(value) : null;
+            String material = details != null && details.get("material") instanceof String value ? trimToNull(value) : null;
+            if (brand == null || material == null) {
+                throw new IllegalArgumentException("Optical lens orders require lens brand and material details before saving.");
+            }
+        }
     }
 
     private void validateRequiredPrescription(Product product, PosSaleItemRequest item) {
