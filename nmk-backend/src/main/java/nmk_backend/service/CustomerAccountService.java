@@ -398,7 +398,7 @@ public class CustomerAccountService {
                     com.fasterxml.jackson.databind.JsonNode row = reading.path(eye);
                     validatePowerValue(row.path("sph"), new java.math.BigDecimal("-20"), new java.math.BigDecimal("20"), "SPH");
                     validatePowerValue(row.path("cyl"), new java.math.BigDecimal("-6"), java.math.BigDecimal.ZERO, "CYL");
-                    validatePowerValue(row.path("add"), java.math.BigDecimal.ZERO, new java.math.BigDecimal("3.50"), "ADD");
+                    validateAddPowerValue(row.path("add"));
                     String cyl = row.path("cyl").asText("").trim();
                     String axis = row.path("axis").asText("").trim();
                     if (cyl.isEmpty() != axis.isEmpty()) {
@@ -414,6 +414,20 @@ public class CustomerAccountService {
             throw ex;
         } catch (Exception ex) {
             throw new IllegalArgumentException("Saved eye-power profile must contain valid power details.");
+        }
+    }
+
+    private void validateAddPowerValue(com.fasterxml.jackson.databind.JsonNode raw) {
+        String value = raw == null || raw.isMissingNode() || raw.isNull() ? "" : raw.asText("").trim();
+        if (value.isEmpty()) return;
+        java.math.BigDecimal number;
+        try { number = new java.math.BigDecimal(value); }
+        catch (NumberFormatException ex) { throw new IllegalArgumentException("ADD must be a valid number."); }
+        if (number.compareTo(java.math.BigDecimal.ZERO) != 0
+                && (number.compareTo(new java.math.BigDecimal("0.75")) < 0
+                || number.compareTo(new java.math.BigDecimal("3.50")) > 0
+                || number.multiply(new java.math.BigDecimal("4")).stripTrailingZeros().scale() > 0)) {
+            throw new IllegalArgumentException("ADD must be 0.00 or between +0.75 and +3.50 in 0.25 steps.");
         }
     }
 
