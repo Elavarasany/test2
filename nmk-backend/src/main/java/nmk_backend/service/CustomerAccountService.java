@@ -378,10 +378,56 @@ public class CustomerAccountService {
         updateProfileText(request, "gender", 40, customer::setGender);
         updateProfileText(request, "profession", 100, customer::setProfession);
         updateProfileText(request, "address", 1000, customer::setAddress);
+        if (request.containsKey("eyePowerProfile") && request.get("eyePowerProfile") != null) {
+            validateEyePowerProfile(String.valueOf(request.get("eyePowerProfile")));
+        }
         updateProfileText(request, "eyePowerProfile", 4000, customer::setEyePowerProfile);
         updateProfileText(request, "additionalDescription", 2000, customer::setAdditionalDescription);
         customerRepository.save(customer);
         return getCustomerProfile(normalized);
+    }
+
+    private void validateEyePowerProfile(String json) {
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            boolean split = root.has("oldPower") || root.has("arPower") || root.has("finalPower");
+            List<String> sections = split ? List.of("oldPower", "arPower", "finalPower") : List.of("");
+            for (String section : sections) {
+                com.fasterxml.jackson.databind.JsonNode reading = section.isEmpty() ? root : root.path(section);
+                for (String eye : List.of("right", "left")) {
+                    com.fasterxml.jackson.databind.JsonNode row = reading.path(eye);
+                    validatePowerValue(row.path("sph"), new java.math.BigDecimal("-20"), new java.math.BigDecimal("20"), "SPH");
+                    validatePowerValue(row.path("cyl"), new java.math.BigDecimal("-6"), java.math.BigDecimal.ZERO, "CYL");
+                    validatePowerValue(row.path("add"), java.math.BigDecimal.ZERO, new java.math.BigDecimal("3.50"), "ADD");
+                    String cyl = row.path("cyl").asText("").trim();
+                    String axis = row.path("axis").asText("").trim();
+                    if (cyl.isEmpty() != axis.isEmpty()) {
+                        throw new IllegalArgumentException("CYL and Axis must both be entered or both left empty.");
+                    }
+                    if (!axis.isEmpty()) {
+                        int value = Integer.parseInt(axis);
+                        if (value < 0 || value > 180) throw new IllegalArgumentException("Axis must be between 0 and 180.");
+                    }
+                }
+            }
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Saved eye-power profile must contain valid power details.");
+        }
+    }
+
+    private void validatePowerValue(com.fasterxml.jackson.databind.JsonNode raw,
+                                    java.math.BigDecimal min, java.math.BigDecimal max, String label) {
+        String value = raw == null || raw.isMissingNode() || raw.isNull() ? "" : raw.asText("").trim();
+        if (value.isEmpty()) return;
+        java.math.BigDecimal number;
+        try { number = new java.math.BigDecimal(value); }
+        catch (NumberFormatException ex) { throw new IllegalArgumentException(label + " must be a valid number."); }
+        if (number.compareTo(min) < 0 || number.compareTo(max) > 0
+                || number.multiply(new java.math.BigDecimal("4")).stripTrailingZeros().scale() > 0) {
+            throw new IllegalArgumentException(label + " must be within " + min + " to " + max + " in 0.25 steps.");
+        }
     }
 
     private void updateProfileText(Map<String, Object> request, String key, int maxLength,
