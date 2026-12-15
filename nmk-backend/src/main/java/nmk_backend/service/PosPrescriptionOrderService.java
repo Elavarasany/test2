@@ -103,7 +103,18 @@ public class PosPrescriptionOrderService {
                 FROM products p JOIN product_variants v ON v.product_id = p.id
                 WHERE p.id = ? AND v.id = ? AND p.active = 1 AND v.active = 1
                 """, BigDecimal.class, item.getProductId(), item.getVariantId());
-            subtotal = subtotal.add(price.multiply(BigDecimal.valueOf(item.getQuantity())));
+            BigDecimal coatingTotal = ZERO;
+            if (item.getCoatings() != null) {
+                if (item.getCoatings().size() > 20) throw new IllegalArgumentException("An order item can contain at most 20 coating entries.");
+                for (Map<String,Object> coating : item.getCoatings()) {
+                    if (coating == null || coating.get("price") == null)
+                        throw new IllegalArgumentException("Every coating needs a valid price.");
+                    BigDecimal coatingPrice = new BigDecimal(coating.get("price").toString()).setScale(2, RoundingMode.HALF_UP);
+                    if (coatingPrice.signum() < 0) throw new IllegalArgumentException("Coating price cannot be negative.");
+                    coatingTotal = coatingTotal.add(coatingPrice);
+                }
+            }
+            subtotal = subtotal.add(price.add(coatingTotal).multiply(BigDecimal.valueOf(item.getQuantity())));
         }
         subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
         BigDecimal discount = sale.getDiscountAmount() == null ? ZERO : sale.getDiscountAmount().setScale(2, RoundingMode.HALF_UP);
@@ -118,6 +129,7 @@ public class PosPrescriptionOrderService {
         if (advanceTotal.compareTo(total) > 0) throw new IllegalArgumentException("Advance payment cannot exceed the order total.");
         String expected = Objects.toString(body.get("expectedDeliveryDate"), "").trim();
         LocalDate expectedDate = expected.isBlank() ? null : LocalDate.parse(expected);
+        if (expectedDate != null && expectedDate.isBefore(LocalDate.now())) throw new IllegalArgumentException("Expected delivery date cannot be in the past.");
         Map<String,Object> prescription = body.get("prescription") instanceof Map<?,?> p ? (Map<String,Object>)p : Map.of();
         String itemsJson;
         String prescriptionJson;
