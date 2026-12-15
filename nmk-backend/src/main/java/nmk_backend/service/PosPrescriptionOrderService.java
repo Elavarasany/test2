@@ -225,16 +225,18 @@ public class PosPrescriptionOrderService {
             }
             if (combined.size() > 3) throw new IllegalArgumentException("The POS invoice supports up to three payment methods. Consolidate payments by method before delivery.");
             List<PosPaymentRequest> payments = new ArrayList<>();
-            Set<Integer> prepaidIndexes = new HashSet<>();
+            Map<Integer,BigDecimal> prepaidCashAmounts = new HashMap<>();
             int paymentIndex = 0;
             for (var entry : combined.entrySet()) {
                 payments.add(payment(entry.getKey(), entry.getValue(), references.get(entry.getKey())));
-                if ("CASH".equals(entry.getKey()) && old.stream().anyMatch(p -> "CASH".equals(p.get("payment_method"))))
-                    prepaidIndexes.add(paymentIndex);
+                if ("CASH".equals(entry.getKey())) {
+                    BigDecimal prepaidCash = old.stream().filter(p -> "CASH".equals(p.get("payment_method")))\n                            .map(p -> (BigDecimal)p.get("amount")).reduce(ZERO, BigDecimal::add);
+                    if (prepaidCash.signum() > 0) prepaidCashAmounts.put(paymentIndex, prepaidCash);
+                }
                 paymentIndex++;
             }
             sale.setPayments(payments);
-            PosSaleResponse result = checkout.checkout(sale, username, role, prepaidIndexes);
+            PosSaleResponse result = checkout.checkout(sale, username, role, prepaidCashAmounts);
             jdbc.update("UPDATE pos_prescription_orders SET status = 'DELIVERED', sale_id = ?, delivered_by = ?, delivered_at = CURRENT_TIMESTAMP, balance_due = 0 WHERE id = ?",
                     result.id(), username, id);
             insertStatus(id, "READY_FOR_DELIVERY", "DELIVERED", "Delivered and final POS invoice " + result.invoiceNumber(), username);
