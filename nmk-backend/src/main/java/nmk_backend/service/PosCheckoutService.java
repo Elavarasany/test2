@@ -360,7 +360,19 @@ public class PosCheckoutService {
             String authenticatedRole,
             Map<Integer, BigDecimal> prepaidCashAmounts
     ) {
+        return checkout(request, authenticatedUsername, authenticatedRole, prepaidCashAmounts, Map.of());
+    }
+
+    @Transactional
+    public PosSaleResponse checkout(
+            PosCheckoutRequest request,
+            String authenticatedUsername,
+            String authenticatedRole,
+            Map<Integer, BigDecimal> prepaidCashAmounts,
+            Map<Long, BigDecimal> agreedUnitPrices
+    ) {
         Map<Integer, BigDecimal> prepaidAmounts = prepaidCashAmounts == null ? Map.of() : Map.copyOf(prepaidCashAmounts);
+        Map<Long, BigDecimal> agreedPrices = agreedUnitPrices == null ? Map.of() : Map.copyOf(agreedUnitPrices);
         if (request == null) {
             throw new IllegalArgumentException("Checkout request is required");
         }
@@ -591,9 +603,12 @@ public class PosCheckoutService {
             }
             validateRequiredPrescription(product, itemRequest);
 
-            BigDecimal framePrice = variant.getSellingPriceOverride() != null
-                    ? variant.getSellingPriceOverride()
-                    : product.getPrice();
+            BigDecimal framePrice = agreedPrices.get(itemRequest.getVariantId());
+            if (framePrice == null) {
+                framePrice = variant.getSellingPriceOverride() != null
+                        ? variant.getSellingPriceOverride()
+                        : product.getPrice();
+            }
 
             if (framePrice == null || framePrice.compareTo(ZERO) <= 0) {
                 throw new IllegalArgumentException(
