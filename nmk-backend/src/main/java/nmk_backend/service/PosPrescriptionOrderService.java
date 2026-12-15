@@ -135,7 +135,10 @@ public class PosPrescriptionOrderService {
         String itemsJson;
         String prescriptionJson;
         try {
-            itemsJson = mapper.writeValueAsString(Map.of("checkout", sale));
+            Map<String,Object> itemSnapshot = new LinkedHashMap<>();
+            itemSnapshot.put("checkout", sale);
+            itemSnapshot.put("displayItems", body.get("displayItems") instanceof List<?> ? body.get("displayItems") : List.of());
+            itemsJson = mapper.writeValueAsString(itemSnapshot);
             prescriptionJson = prescription.isEmpty() ? null : mapper.writeValueAsString(prescription);
         } catch (Exception ex) { throw new IllegalArgumentException("Order details could not be saved."); }
         jdbc.update("""
