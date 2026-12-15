@@ -46,12 +46,16 @@ public class PosEyeTestAppointmentController {
                     ? (type.equals("WALK_IN") ? LocalDate.now() : null)
                     : LocalDate.parse(String.valueOf(body.get("appointmentDate")));
             if (date == null) throw new IllegalArgumentException("Choose an appointment date.");
-            if (date.isBefore(LocalDate.now())) throw new IllegalArgumentException("Appointment date cannot be in the past.");
+            java.time.ZoneId businessZone = java.time.ZoneId.of("Asia/Kolkata");
+            LocalDate today = LocalDate.now(businessZone);
+            if (date.isBefore(today)) throw new IllegalArgumentException("Appointment date cannot be in the past.");
             LocalTime time = body.get("appointmentTime") == null || String.valueOf(body.get("appointmentTime")).isBlank()
-                    ? (type.equals("WALK_IN") ? LocalTime.now().withSecond(0).withNano(0) : null)
+                    ? (type.equals("WALK_IN") ? LocalTime.now(businessZone).withSecond(0).withNano(0) : null)
                     : LocalTime.parse(String.valueOf(body.get("appointmentTime")));
             if (type.equals("SCHEDULED") && time == null)
                 throw new IllegalArgumentException("Choose an appointment time for a scheduled visit.");
+            if (type.equals("SCHEDULED") && date.equals(today) && !time.isAfter(LocalTime.now(businessZone)))
+                throw new IllegalArgumentException("Choose a future time for today's appointment.");
             Integer age = optionalAge(body.get("age"));
             String examiner = optionalText(body.get("examiner"), 150, "Examiner");
             String remarks = optionalText(body.get("remarks"), 2000, "Remarks");
