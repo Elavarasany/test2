@@ -91,17 +91,45 @@ public class PosEyeTestAppointmentController {
     }
 
     @GetMapping
-    public ResponseEntity<?> history(@RequestParam String phone, Authentication auth) {
+    public ResponseEntity<?> history(
+            @RequestParam(required = false) String phone,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            Authentication auth
+    ) {
         try {
-            String normalized = normalizePhone(phone);
             List<Long> locations = accessibleLocations(auth);
-            if (locations.isEmpty()) return ResponseEntity.ok(List.of());
+            if (locations.isEmpty()) {
+                if (phone != null && !phone.isBlank()) return ResponseEntity.ok(List.of());
+                return ResponseEntity.ok(new org.springframework.data.domain.PageImpl<>(List.of(),
+                        org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100))), 0));
+            }
             String marks = String.join(",", Collections.nCopies(locations.size(), "?"));
-            List<Object> args = new ArrayList<>(); args.add(normalized); args.addAll(locations);
+            List<Object> args = new ArrayList<>();
+            String where = " WHERE location_id IN (" + marks + ")";
+            args.addAll(locations);
+            if (phone != null && !phone.isBlank()) {
+                String normalized = normalizePhone(phone);
+                where += " AND phone_normalized = ?";
+                args.add(normalized);
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT * FROM pos_eye_test_appointments" + where
+                                + " ORDER BY appointment_date DESC, appointment_time DESC, id DESC", args.toArray());
+                return ResponseEntity.ok(rows.stream().map(this::serializeRow).toList());
+            }
+            if (page < 0 || size < 1 || size > 100)
+                return ResponseEntity.badRequest().body(Map.of("message", "Page must be non-negative and size must be between 1 and 100."));
+            Long total = jdbc.queryForObject("SELECT COUNT(*) FROM pos_eye_test_appointments" + where, Long.class, args.toArray());
+            List<Object> pageArgs = new ArrayList<>(args);
+            pageArgs.add(size);
+            pageArgs.add((long) page * size);
             List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT * FROM pos_eye_test_appointments WHERE phone_normalized = ? AND location_id IN (" + marks + ") ORDER BY appointment_date DESC, appointment_time DESC, id DESC",
-                args.toArray());
-            return ResponseEntity.ok(rows.stream().map(this::serializeRow).toList());
+                    "SELECT * FROM pos_eye_test_appointments" + where
+                            + " ORDER BY appointment_date DESC, appointment_time DESC, id DESC LIMIT ? OFFSET ?",
+                    pageArgs.toArray());
+            List<Map<String, Object>> content = rows.stream().map(this::serializeRow).toList();
+            return ResponseEntity.ok(new org.springframework.data.domain.PageImpl<>(content,
+                    org.springframework.data.domain.PageRequest.of(page, size), total == null ? 0 : total));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
         }
