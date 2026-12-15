@@ -164,6 +164,26 @@ public class PosController {
         return ResponseEntity.ok(customerAccountService.getCustomers(pageable, allowedLocations, normalizedPeriod));
     }
 
+    @GetMapping("/customers/directory")
+    public ResponseEntity<?> getCustomerDirectory(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size
+    ) {
+        if (page < 0 || size < 1 || size > 100) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Page must be non-negative and size must be between 1 and 100."
+            ));
+        }
+        if (customerAccountService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                    "message", "Customer directory is unavailable."
+            ));
+        }
+        return ResponseEntity.ok(customerAccountService.getCustomerDirectory(
+                PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "name").and(Sort.by(Sort.Direction.ASC, "id")))
+        ));
+    }
+
     @GetMapping("/customers/profile")
     public ResponseEntity<?> getCustomerProfile(@RequestParam String phone) {
         if (customerAccountService == null) {
