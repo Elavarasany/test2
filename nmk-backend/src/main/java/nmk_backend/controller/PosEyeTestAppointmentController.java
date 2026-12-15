@@ -181,7 +181,7 @@ public class PosEyeTestAppointmentController {
         Map<String,Object> result = new LinkedHashMap<>(row);
         Object raw = row.get("power_readings");
         if (raw instanceof String json && !json.isBlank()) {
-            try { result.put("powerReadings", mapper.readTree(json)); }
+            try { result.put("powerReadings", mapper.convertValue(mapper.readTree(json), Object.class)); }
             catch (Exception ignored) { result.put("powerReadings", null); }
         } else result.put("powerReadings", null);
         result.remove("power_readings"); result.remove("phone_normalized"); result.remove("status");
