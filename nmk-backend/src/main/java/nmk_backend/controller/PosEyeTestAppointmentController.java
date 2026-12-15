@@ -158,7 +158,18 @@ public class PosEyeTestAppointmentController {
     private boolean readingsMatch(String expectedJson, Object actualReadings) {
         try {
             JsonNode expected = expectedJson == null ? null : mapper.readTree(expectedJson);
-            JsonNode actual = actualReadings == null ? null : mapper.valueToTree(actualReadings);
+            JsonNode actual;
+            if (actualReadings == null) {
+                actual = null;
+            } else if (actualReadings instanceof JsonNode node) {
+                // getOne() already parses the database TEXT column into a JsonNode.
+                // Compare that tree directly instead of serializing it a second time.
+                actual = node;
+            } else if (actualReadings instanceof String json) {
+                actual = mapper.readTree(json);
+            } else {
+                actual = mapper.valueToTree(actualReadings);
+            }
             return Objects.equals(expected, actual);
         } catch (Exception ex) {
             return false;
