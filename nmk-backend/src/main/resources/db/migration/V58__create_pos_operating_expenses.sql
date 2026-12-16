@@ -1,0 +1,21 @@
+CREATE TABLE pos_operating_expenses (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    expense_number VARCHAR(32) NOT NULL,
+    location_id BIGINT NOT NULL,
+    item_name VARCHAR(180) NOT NULL,
+    category VARCHAR(30) NOT NULL,
+    payment_mode VARCHAR(30) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    expense_date DATE NOT NULL,
+    notes VARCHAR(500) NULL,
+    created_by VARCHAR(100) NOT NULL,
+    recorded_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_pos_operating_expense_number (expense_number),
+    KEY idx_pos_operating_expense_location_date (location_id, expense_date, id),
+    KEY idx_pos_operating_expense_category (location_id, category, expense_date),
+    CONSTRAINT fk_pos_operating_expense_location FOREIGN KEY (location_id) REFERENCES inventory_locations(id),
+    CONSTRAINT chk_pos_operating_expense_amount CHECK (amount > 0),
+    CONSTRAINT chk_pos_operating_expense_category CHECK (category IN ('FIXED_PAYROLL','FIXED_RENT','UTILITIES','OPERATIONS','MAINTENANCE','OTHER')),
+    CONSTRAINT chk_pos_operating_expense_payment CHECK (payment_mode IN ('CASH','UPI','CARD','BANK_TRANSFER','CHEQUE'))
+) ENGINE=InnoDB;
