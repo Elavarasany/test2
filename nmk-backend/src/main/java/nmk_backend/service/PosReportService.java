@@ -484,7 +484,7 @@ public class PosReportService {
             throw new IllegalArgumentException("Choose a valid wastage reason.");
         }
         String key = idempotencyKey == null ? "" : idempotencyKey.trim();
-        if (key.isBlank() || key.length() > 150) {
+        if (key.isBlank() || key.length() > 140) {
             throw new IllegalArgumentException("A valid operation key is required. Refresh the form and try again.");
         }
         String detail = reasonDetail == null ? "" : reasonDetail.trim();
@@ -508,7 +508,7 @@ public class PosReportService {
             stock = jdbcTemplate.queryForMap("""
                     SELECT b.on_hand_quantity AS onHandQuantity,
                            b.reserved_quantity AS reservedQuantity,
-                           b.cost_initialized AS costInitialized,
+                           CASE WHEN b.cost_initialized=1 THEN 1 ELSE 0 END AS costInitialized,
                            b.average_unit_cost AS averageUnitCost,
                            v.product_id AS productId,v.variant_name AS variantName,
                            v.sku,p.name AS productName
