@@ -929,11 +929,26 @@ public class PosReportService {
                 SELECT
                   COALESCE((SELECT SUM(subtotal) FROM pos_sales
                     WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0)
-                  + COALESCE((SELECT SUM(total_amount) FROM customer_orders
-                    WHERE inventory_location_id=? AND payment_status='PAID' AND order_date>=? AND order_date<?),0) AS grossSales,
+                  + COALESCE((SELECT SUM(lines.gross_amount) FROM (
+                      SELECT i.order_id,SUM(i.quantity*i.price) AS gross_amount
+                      FROM order_items i JOIN customer_orders o ON o.id=i.order_id
+                      WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
+                      GROUP BY i.order_id
+                    ) lines),0) AS grossSales,
                   COALESCE((SELECT SUM(discount_amount) FROM pos_sales
-                    WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0) AS discounts
-                """, locationId,start,end,locationId,start,end,locationId,start,end);
+                    WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0)
+                  + GREATEST(0,
+                    COALESCE((SELECT SUM(lines.gross_amount) FROM (
+                      SELECT i.order_id,SUM(i.quantity*i.price) AS gross_amount
+                      FROM order_items i JOIN customer_orders o ON o.id=i.order_id
+                      WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
+                      GROUP BY i.order_id
+                    ) lines),0)
+                    - COALESCE((SELECT SUM(total_amount) FROM customer_orders
+                      WHERE inventory_location_id=? AND payment_status='PAID' AND order_date>=? AND order_date<?),0)
+                  ) AS discounts
+                """,locationId,start,end,locationId,start,end,locationId,start,end,
+                locationId,start,end,locationId,start,end,locationId,start,end);
         Map<String, Object> returnCost = jdbcTemplate.queryForMap("""
                 SELECT
                   (SELECT COALESCE(SUM(i.quantity*i.unit_cost_snapshot),0)
@@ -1008,13 +1023,20 @@ public class PosReportService {
                   FROM pos_sales s WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
                   GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
                   UNION ALL
-                  SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),SUM(o.total_amount),0,0,0,0,0,0,0
-                  FROM customer_orders o WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
+                  SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),
+                         SUM(lines.gross_amount),
+                         GREATEST(0,SUM(lines.gross_amount)-SUM(o.total_amount)),
+                         0,0,0,0,0,0
+                  FROM customer_orders o JOIN (
+                    SELECT order_id,SUM(quantity*price) AS gross_amount
+                    FROM order_items GROUP BY order_id
+                  ) lines ON lines.order_id=o.id
+                  WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
                   GROUP BY DATE_FORMAT(o.order_date,'%Y-%m-01')
                   UNION ALL
                   SELECT DATE_FORMAT(r.created_at,'%Y-%m-01'),0,0,SUM(r.refund_total),0,0,0,0,0
                   FROM pos_returns r JOIN pos_sales s ON s.id=r.sale_id
-                  WHERE s.location_id=? AND r.status='COMPLETED' AND r.return_type='RETURN' AND r.created_at>=? AND r.created_at<?
+                  WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
                   GROUP BY DATE_FORMAT(r.created_at,'%Y-%m-01')
                   UNION ALL
                   SELECT DATE_FORMAT(r.created_at,'%Y-%m-01'),0,0,SUM(r.amount_paise)/100.0,0,0,0,0,0
