@@ -243,6 +243,155 @@ public class PosReportService {
         return result;
     }
 
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getCustomerAnalytics(
+            Long locationId, LocalDate from, LocalDate to, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || from == null || to == null || to.isBefore(from)) {
+            throw new IllegalArgumentException("Location and a valid date range are required");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new IllegalArgumentException("Customer analytics date range cannot exceed 367 calendar days");
+        }
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+
+        var start = from.atStartOfDay();
+        var end = to.plusDays(1).atStartOfDay();
+        String activityCte = """
+                WITH activity AS (
+                    SELECT COALESCE(
+                               NULLIF(TRIM(s.nmk_customer_id), ''),
+                               CASE WHEN s.customer_id IS NOT NULL THEN CONCAT('CUSTOMER-', s.customer_id) END,
+                               CASE WHEN LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10
+                                    THEN CONCAT('PHONE-', RIGHT(REGEXP_REPLACE(s.customer_phone, '[^0-9]', ''), 10)) END
+                           ) AS customer_key,
+                           COALESCE(NULLIF(TRIM(s.customer_name), ''), NULLIF(TRIM(c.name), ''), 'POS customer') AS customer_name,
+                           s.customer_id AS customer_id, c.age AS age,
+                           s.created_at AS purchased_at, s.grand_total AS amount
+                    FROM pos_sales s
+                    LEFT JOIN customers c ON c.id = s.customer_id
+                    WHERE s.location_id = ? AND s.status = 'COMPLETED'
+                    UNION ALL
+                    SELECT COALESCE(
+                               NULLIF(TRIM(o.nmk_customer_id), ''),
+                               CASE WHEN o.customer_id IS NOT NULL THEN CONCAT('CUSTOMER-', o.customer_id) END,
+                               CASE WHEN LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
+                                    THEN CONCAT('PHONE-', RIGHT(REGEXP_REPLACE(o.phone, '[^0-9]', ''), 10)) END
+                           ) AS customer_key,
+                           COALESCE(NULLIF(TRIM(c.name), ''), 'Online customer') AS customer_name,
+                           o.customer_id AS customer_id, c.age AS age,
+                           o.order_date AS purchased_at, o.total_amount AS amount
+                    FROM customer_orders o
+                    LEFT JOIN customers c ON c.id = o.customer_id
+                    WHERE o.inventory_location_id = ? AND o.payment_status = 'PAID'
+                ),
+                customer_totals AS (
+                    SELECT customer_key, MAX(customer_name) AS customer_name, MAX(customer_id) AS customer_id,
+                           MAX(age) AS age, COUNT(*) AS lifetime_visits,
+                           SUM(amount) AS lifetime_spend, MIN(purchased_at) AS first_purchase,
+                           MAX(purchased_at) AS last_purchase,
+                           SUM(CASE WHEN purchased_at >= ? AND purchased_at < ? THEN 1 ELSE 0 END) AS period_visits,
+                           SUM(CASE WHEN purchased_at >= ? AND purchased_at < ? THEN amount ELSE 0 END) AS period_spend
+                    FROM activity
+                    WHERE customer_key IS NOT NULL
+                    GROUP BY customer_key
+                )
+                """;
+        List<Object> baseArgs = List.of(locationId, locationId, start, end, start, end);
+
+        Map<String, Object> totals = jdbcTemplate.queryForMap(activityCte + """
+                SELECT COUNT(*) AS totalCustomers,
+                       SUM(CASE WHEN period_visits > 0 THEN 1 ELSE 0 END) AS activeCustomers,
+                       SUM(CASE WHEN period_visits > 0 AND first_purchase >= ? THEN 1 ELSE 0 END) AS newCustomers,
+                       SUM(CASE WHEN period_visits > 0 AND first_purchase < ? THEN 1 ELSE 0 END) AS repeatCustomers,
+                       COALESCE(SUM(period_spend), 0) AS periodSpend,
+                       COALESCE(SUM(period_visits), 0) AS periodVisits,
+                       COALESCE(AVG(CASE WHEN period_visits > 0 THEN period_spend END), 0) AS averageCustomerSpend,
+                       COALESCE(AVG(CASE WHEN period_visits > 0 THEN period_visits END), 0) AS averageVisits
+                FROM customer_totals
+                """, locationId, locationId, start, end, start, end, start, start);
+
+        List<Map<String, Object>> regularCustomers = jdbcTemplate.queryForList(activityCte + """
+                SELECT customer_key AS customerId, customer_name AS customerName,
+                       lifetime_visits AS visits, lifetime_spend AS totalSpent,
+                       last_purchase AS lastVisit, period_visits AS periodVisits,
+                       period_spend AS periodSpend
+                FROM customer_totals
+                WHERE period_visits > 0
+                ORDER BY period_visits DESC, lifetime_spend DESC, last_purchase DESC
+                LIMIT 10
+                """, baseArgs.toArray());
+
+        List<Map<String, Object>> ageDistribution = jdbcTemplate.queryForList(activityCte + """
+                SELECT CASE
+                           WHEN age < 18 THEN 'Under 18'
+                           WHEN age BETWEEN 18 AND 30 THEN '18 – 30 yrs'
+                           WHEN age BETWEEN 31 AND 45 THEN '31 – 45 yrs'
+                           WHEN age BETWEEN 46 AND 60 THEN '46 – 60 yrs'
+                           ELSE '60+ yrs'
+                       END AS ageGroup,
+                       COUNT(*) AS customerCount
+                FROM customer_totals
+                WHERE age IS NOT NULL AND age > 0
+                GROUP BY ageGroup
+                ORDER BY MIN(age)
+                """, baseArgs.toArray());
+
+        List<Map<String, Object>> monthlyTrends = jdbcTemplate.queryForList(activityCte + """
+                SELECT DATE_FORMAT(a.purchased_at, '%Y-%m-01') AS month,
+                       COUNT(DISTINCT a.customer_key) AS activeCustomers,
+                       COUNT(DISTINCT CASE WHEN a.purchased_at > f.first_purchase THEN a.customer_key END) AS repeatCustomers,
+                       COALESCE(SUM(a.amount), 0) AS sales,
+                       COALESCE(AVG(CASE WHEN f.first_purchase < DATE_FORMAT(a.purchased_at, '%Y-%m-01')
+                                         THEN a.amount END), 0) AS repeatAverageSpend,
+                       COALESCE(AVG(CASE WHEN f.first_purchase >= DATE_FORMAT(a.purchased_at, '%Y-%m-01')
+                                         THEN a.amount END), 0) AS newAverageSpend
+                FROM activity a
+                JOIN customer_totals f ON f.customer_key = a.customer_key
+                WHERE a.purchased_at >= ? AND a.purchased_at < ?
+                GROUP BY DATE_FORMAT(a.purchased_at, '%Y-%m-01')
+                ORDER BY month
+                """, baseArgs.toArray());
+
+        long active = ((Number) totals.get("activeCustomers")).longValue();
+        long repeat = ((Number) totals.get("repeatCustomers")).longValue();
+        long newCount = ((Number) totals.get("newCustomers")).longValue();
+        long total = ((Number) totals.get("totalCustomers")).longValue();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("locationId", locationId);
+        result.put("from", from);
+        result.put("to", to);
+        result.put("totalCustomers", total);
+        result.put("activeCustomers", active);
+        result.put("newCustomers", newCount);
+        result.put("repeatCustomers", repeat);
+        result.put("repeatRate", active == 0 ? 0 : repeat * 100.0 / active);
+        result.put("newCustomerShare", active == 0 ? 0 : newCount * 100.0 / active);
+        result.put("averageCustomerSpend", totals.get("averageCustomerSpend"));
+        result.put("averageVisits", totals.get("averageVisits"));
+        result.put("averageFirstBill", jdbcTemplate.queryForObject(activityCte + """
+                SELECT COALESCE(AVG(first_bill), 0) FROM (
+                    SELECT customer_key, MIN(purchased_at) AS first_purchase,
+                           SUBSTRING_INDEX(GROUP_CONCAT(amount ORDER BY purchased_at ASC), ',', 1) AS first_bill
+                    FROM activity
+                    WHERE customer_key IS NOT NULL
+                    GROUP BY customer_key
+                    HAVING MIN(purchased_at) >= ? AND MIN(purchased_at) < ?
+                ) first_purchases
+                """, BigDecimal.class, locationId, locationId, start, end, start, end, start, end));
+        result.put("ageDistribution", ageDistribution);
+        result.put("recordedAgeCustomers", ageDistribution.stream()
+                .mapToLong(row -> ((Number) row.get("customerCount")).longValue()).sum());
+        result.put("regularCustomers", regularCustomers);
+        result.put("monthlyTrends", monthlyTrends);
+        result.put("periodVisits", totals.get("periodVisits"));
+        result.put("periodSpend", totals.get("periodSpend"));
+        return result;
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> getCustomerSummary(
             Long locationId, LocalDate from, LocalDate to, String username, String role
