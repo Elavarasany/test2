@@ -51,7 +51,7 @@ public record PosInventoryReportResponse(
                 sorted.stream().mapToLong(VariantStock::onHandQuantity).sum(),
                 sorted.stream().mapToLong(VariantStock::reservedQuantity).sum(),
                 sorted.stream().mapToLong(VariantStock::availableQuantity).sum(),
-                (int) sorted.stream().filter(VariantStock::lowStock).count(),
+                (int) sorted.stream().filter(row -> row.lowStock() && row.availableQuantity() > 0).count(),
                 (int) sorted.stream().filter(row -> row.availableQuantity() <= 0).count(),
                 0, sorted.size(), false, sorted
         );
