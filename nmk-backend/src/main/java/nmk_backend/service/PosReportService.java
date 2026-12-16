@@ -1122,7 +1122,7 @@ public class PosReportService {
     @Transactional
     public Map<String,Object> recordOperatingExpense(
             Long locationId,String item,String category,String paymentMode,BigDecimal amount,
-            LocalDate expenseDate,String notes,String username,String role
+            LocalDate expenseDate,String notes,String idempotencyKey,String username,String role
     ){
         if(locationId==null||locationId<=0||item==null||item.isBlank()||item.trim().length()>180
                 ||category==null||paymentMode==null||amount==null||amount.signum()<=0
@@ -1135,17 +1135,33 @@ public class PosReportService {
         if(!categories.contains(cat)||!modes.contains(mode))throw new IllegalArgumentException("Choose a supported expense category and payment mode.");
         if(expenseDate.isAfter(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))))throw new IllegalArgumentException("Expense date cannot be in the future.");
         if(notes!=null&&notes.length()>500)throw new IllegalArgumentException("Expense notes cannot exceed 500 characters.");
+        String operationKey=idempotencyKey==null?"":idempotencyKey.trim();
+        if(operationKey.isBlank()||operationKey.length()>150)throw new IllegalArgumentException("A valid expense operation key is required.");
         if(locationAccessService!=null)locationAccessService.assertCanAccess(username,role,locationId);
+        List<Map<String,Object>> previous=jdbcTemplate.queryForList(
+                "SELECT expense_number AS voucher,amount,category FROM pos_operating_expenses WHERE idempotency_key=?",
+                operationKey
+        );
+        if(!previous.isEmpty()){
+            Map<String,Object> existing=previous.get(0);
+            if(new BigDecimal(String.valueOf(existing.get("amount"))).compareTo(amount)!=0
+                    ||!cat.equals(String.valueOf(existing.get("category")))){
+                throw new IllegalArgumentException("This expense operation key was already used for a different entry.");
+            }
+            Map<String,Object> replay=new LinkedHashMap<>(existing);
+            replay.put("duplicate",true);
+            return replay;
+        }
         locationRepository.findById(locationId).orElseThrow(()->new InventoryNotFoundException("Inventory location was not found"));
         String voucher="EXP-"+UUID.randomUUID().toString().replace("-","").substring(0,12).toUpperCase(Locale.ROOT);
         jdbcTemplate.update("""
                 INSERT INTO pos_operating_expenses
-                  (expense_number,location_id,item_name,category,payment_mode,amount,expense_date,notes,created_by)
-                VALUES (?,?,?,?,?,?,?,?,?)
-                """,voucher,locationId,item.trim(),cat,mode,amount,expenseDate,notes==null||notes.isBlank()?null:notes.trim(),username);
+                  (expense_number,location_id,item_name,category,payment_mode,amount,expense_date,notes,created_by,idempotency_key)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+                """,voucher,locationId,item.trim(),cat,mode,amount,expenseDate,notes==null||notes.isBlank()?null:notes.trim(),username,operationKey);
         Map<String,Object> response=new LinkedHashMap<>();
         response.put("voucher",voucher);response.put("amount",amount);
-        response.put("category",cat);response.put("expenseDate",expenseDate);
+        response.put("category",cat);response.put("expenseDate",expenseDate);response.put("duplicate",false);
         return response;
     }
 
