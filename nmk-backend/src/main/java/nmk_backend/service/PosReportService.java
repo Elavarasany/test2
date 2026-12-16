@@ -1009,6 +1009,79 @@ public class PosReportService {
                 WHERE location_id=? AND expense_date>=? AND expense_date<?
                 ORDER BY expense_date DESC,id DESC LIMIT 500
                 """,locationId,from,to.plusDays(1));
+        Map<String,Object> supplierPurchaseTotals = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS billCount, COALESCE(SUM(b.amount),0) AS purchaseAmount
+                FROM supplier_bills b
+                LEFT JOIN purchase_orders po ON po.id=b.purchase_order_id
+                WHERE COALESCE(b.location_id,po.location_id)=?
+                  AND b.status='POSTED' AND b.invoice_date>=? AND b.invoice_date<?
+                """,locationId,from,to.plusDays(1));
+        Map<String,Object> supplierPaymentTotals = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS paymentCount, COALESCE(SUM(p.amount),0) AS paidAmount
+                FROM supplier_payments p
+                JOIN supplier_bills b ON b.id=p.supplier_bill_id
+                LEFT JOIN purchase_orders po ON po.id=b.purchase_order_id
+                WHERE COALESCE(b.location_id,po.location_id)=?
+                  AND p.status='CONFIRMED' AND b.status='POSTED'
+                  AND p.paid_at>=? AND p.paid_at<?
+                """,locationId,start,end);
+        BigDecimal supplierOutstanding = Optional.ofNullable(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(GREATEST(b.amount-COALESCE(pay.paid,0)-COALESCE(credit.credited,0),0)),0)
+                FROM supplier_bills b
+                LEFT JOIN purchase_orders po ON po.id=b.purchase_order_id
+                LEFT JOIN (
+                    SELECT supplier_bill_id,SUM(amount) AS paid
+                    FROM supplier_payments
+                    WHERE status='CONFIRMED' AND paid_at<?
+                    GROUP BY supplier_bill_id
+                ) pay ON pay.supplier_bill_id=b.id
+                LEFT JOIN (
+                    SELECT supplier_bill_id,SUM(amount) AS credited
+                    FROM supplier_bill_credit_notes
+                    WHERE status='CONFIRMED' AND issue_date<?
+                    GROUP BY supplier_bill_id
+                ) credit ON credit.supplier_bill_id=b.id
+                WHERE COALESCE(b.location_id,po.location_id)=?
+                  AND b.status='POSTED' AND b.invoice_date<?
+                """,BigDecimal.class,end,end,locationId,end)).orElse(ZERO);
+        List<Map<String,Object>> supplierBills = jdbcTemplate.queryForList("""
+                SELECT b.id,b.invoice_number AS invoiceNumber,b.invoice_date AS invoiceDate,
+                       b.due_date AS dueDate,b.amount,b.bill_type AS billType,
+                       b.bill_type_label AS billTypeLabel,s.name AS supplierName,
+                       COALESCE(pay.paid,0) AS paidToDate,
+                       GREATEST(b.amount-COALESCE(pay.paid,0)-COALESCE(credit.credited,0),0) AS outstandingAsOfEnd
+                FROM supplier_bills b
+                JOIN suppliers s ON s.id=b.supplier_id
+                LEFT JOIN purchase_orders po ON po.id=b.purchase_order_id
+                LEFT JOIN (
+                    SELECT supplier_bill_id,SUM(amount) AS paid
+                    FROM supplier_payments
+                    WHERE status='CONFIRMED' AND paid_at<?
+                    GROUP BY supplier_bill_id
+                ) pay ON pay.supplier_bill_id=b.id
+                LEFT JOIN (
+                    SELECT supplier_bill_id,SUM(amount) AS credited
+                    FROM supplier_bill_credit_notes
+                    WHERE status='CONFIRMED' AND issue_date<?
+                    GROUP BY supplier_bill_id
+                ) credit ON credit.supplier_bill_id=b.id
+                WHERE COALESCE(b.location_id,po.location_id)=?
+                  AND b.status='POSTED' AND b.invoice_date>=? AND b.invoice_date<?
+                ORDER BY b.invoice_date DESC,b.id DESC LIMIT 500
+                """,end,end,locationId,from,to.plusDays(1));
+        List<Map<String,Object>> supplierPaymentEntries = jdbcTemplate.queryForList("""
+                SELECT p.id,s.name AS supplierName,b.invoice_number AS invoiceNumber,
+                       p.payment_method AS paymentMethod,p.reference,p.amount,
+                       p.paid_at AS paidAt,p.created_by_username AS recordedBy
+                FROM supplier_payments p
+                JOIN supplier_bills b ON b.id=p.supplier_bill_id
+                JOIN suppliers s ON s.id=p.supplier_id
+                LEFT JOIN purchase_orders po ON po.id=b.purchase_order_id
+                WHERE COALESCE(b.location_id,po.location_id)=?
+                  AND p.status='CONFIRMED' AND b.status='POSTED'
+                  AND p.paid_at>=? AND p.paid_at<?
+                ORDER BY p.paid_at DESC,p.id DESC LIMIT 500
+                """,locationId,start,end);
         List<Map<String,Object>> monthlyRows = jdbcTemplate.queryForList("""
                 SELECT month_start AS periodStart,
                        SUM(gross_sales) AS grossSales,SUM(discounts) AS discounts,
@@ -1116,6 +1189,13 @@ public class PosReportService {
         result.put("uncostedInventoryVariants",inventory.get("uncostedVariants"));
         result.put("monthlyTrends",trends);result.put("expenseBreakdown",expenseBreakdown);
         result.put("expenseEntries",expenseEntries);
+        result.put("supplierPurchaseAmount",supplierPurchaseTotals.get("purchaseAmount"));
+        result.put("supplierBillCount",supplierPurchaseTotals.get("billCount"));
+        result.put("supplierPaymentsMade",supplierPaymentTotals.get("paidAmount"));
+        result.put("supplierPaymentCount",supplierPaymentTotals.get("paymentCount"));
+        result.put("supplierOutstandingPayable",supplierOutstanding);
+        result.put("supplierBills",supplierBills);
+        result.put("supplierPaymentEntries",supplierPaymentEntries);
         return result;
     }
 
