@@ -993,6 +993,15 @@ public class InventoryService {
             Long locationId, Long variantId, int quantityDelta,
             String idempotencyKey, Long actorAdminId, String reason
     ) {
+        return adjustStockByAdmin(locationId, variantId, quantityDelta, idempotencyKey,
+                actorAdminId, reason, null);
+    }
+
+    @Transactional
+    public InventoryBalance adjustStockByAdmin(
+            Long locationId, Long variantId, int quantityDelta,
+            String idempotencyKey, Long actorAdminId, String reason, BigDecimal unitCost
+    ) {
         if (actorAdminId == null || actorAdminId <= 0) {
             throw new InvalidInventoryOperationException("A valid admin identity is required");
         }
@@ -1006,10 +1015,17 @@ public class InventoryService {
                     "A stock adjustment reason of 1 to 500 characters is required"
             );
         }
+        if (quantityDelta > 0) {
+            validateUnitCost(unitCost);
+        } else if (unitCost != null) {
+            throw new InvalidInventoryOperationException(
+                    "Purchase unit cost can only be supplied when adding stock"
+            );
+        }
         return execute(
                 locationId, variantId, 1, idempotencyKey,
                 null, actorAdminId, reason.trim(), "ADJUSTMENT",
-                quantityDelta, 0, false, null, null
+                quantityDelta, 0, false, null, null, unitCost
         );
     }
 
@@ -1428,7 +1444,8 @@ public class InventoryService {
 
         BigDecimal valuationUnitCost = null;
         if (quantityDelta > 0 && ("RECEIPT".equals(movementType)
-                || "CUSTOMER_RETURN_RESTOCK".equals(movementType))) {
+                || "CUSTOMER_RETURN_RESTOCK".equals(movementType)
+                || ("ADJUSTMENT".equals(movementType) && movementUnitCost != null))) {
             BigDecimal effectiveUnitCost = movementUnitCost;
             if (effectiveUnitCost == null && balance.getCostInitialized()) {
                 effectiveUnitCost = balance.getAverageUnitCost();
