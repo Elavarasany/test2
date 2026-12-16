@@ -315,8 +315,8 @@ public class PosReportService {
                        COALESCE(SUM(sold.quantity),0) AS unitsSold,
                        COALESCE(SUM(sold.line_value),0) AS salesValue,
                        COALESCE(MAX(b.on_hand_quantity-b.reserved_quantity),0) AS availableQuantity,
-                       COALESCE(MAX(CASE WHEN b.cost_initialized=1
-                           THEN b.on_hand_quantity*b.average_unit_cost ELSE NULL END),0) AS stockValue
+                       MAX(CASE WHEN b.cost_initialized=1
+                           THEN b.on_hand_quantity*b.average_unit_cost ELSE NULL END) AS stockValue
                 FROM (
                     SELECT i.product_id,i.variant_id,i.product_name,i.sku,i.quantity,i.line_total AS line_value
                     FROM pos_sale_items i JOIN pos_sales s ON s.id=i.sale_id
