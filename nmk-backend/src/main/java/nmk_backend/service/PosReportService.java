@@ -1138,13 +1138,15 @@ public class PosReportService {
         String operationKey=idempotencyKey==null?"":idempotencyKey.trim();
         if(operationKey.isBlank()||operationKey.length()>150)throw new IllegalArgumentException("A valid expense operation key is required.");
         if(locationAccessService!=null)locationAccessService.assertCanAccess(username,role,locationId);
+        locationRepository.findById(locationId).orElseThrow(()->new InventoryNotFoundException("Inventory location was not found"));
         List<Map<String,Object>> previous=jdbcTemplate.queryForList(
-                "SELECT expense_number AS voucher,amount,category,item_name AS item,payment_mode AS paymentMode,expense_date AS expenseDate,COALESCE(notes,'') AS notes FROM pos_operating_expenses WHERE idempotency_key=?",
+                "SELECT location_id AS locationId,expense_number AS voucher,amount,category,item_name AS item,payment_mode AS paymentMode,expense_date AS expenseDate,COALESCE(notes,'') AS notes FROM pos_operating_expenses WHERE idempotency_key=?",
                 operationKey
         );
         if(!previous.isEmpty()){
             Map<String,Object> existing=previous.get(0);
-            if(new BigDecimal(String.valueOf(existing.get("amount"))).compareTo(amount)!=0
+            if(((Number)existing.get("locationId")).longValue()!=locationId
+                    ||new BigDecimal(String.valueOf(existing.get("amount"))).compareTo(amount)!=0
                     ||!cat.equals(String.valueOf(existing.get("category")))
                     ||!item.trim().equals(String.valueOf(existing.get("item")))
                     ||!mode.equals(String.valueOf(existing.get("paymentMode")))
@@ -1156,7 +1158,6 @@ public class PosReportService {
             replay.put("duplicate",true);
             return replay;
         }
-        locationRepository.findById(locationId).orElseThrow(()->new InventoryNotFoundException("Inventory location was not found"));
         String voucher="EXP-"+UUID.randomUUID().toString().replace("-","").substring(0,12).toUpperCase(Locale.ROOT);
         jdbcTemplate.update("""
                 INSERT INTO pos_operating_expenses
