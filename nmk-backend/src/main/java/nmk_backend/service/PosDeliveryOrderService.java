@@ -82,6 +82,7 @@ public class PosDeliveryOrderService {
         Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         jdbc.update("UPDATE pos_delivery_orders SET order_number = ? WHERE id = ?",
                 "NMK-DO-" + String.format(Locale.ROOT, "%06d", id), id);
+        jdbc.update("INSERT INTO pos_delivery_order_status_history (delivery_order_id, from_status, to_status, changed_by) VALUES (?, NULL, 'PENDING', ?)", id, username);
     }
 
     @Transactional(readOnly = true)
@@ -124,6 +125,7 @@ public class PosDeliveryOrderService {
               completed_at = CASE WHEN ? = 'COMPLETED' THEN CURRENT_TIMESTAMP ELSE completed_at END,
               version = version + 1 WHERE id = ?
             """, next, username, next, id);
+        jdbc.update("INSERT INTO pos_delivery_order_status_history (delivery_order_id, from_status, to_status, changed_by) VALUES (?, ?, ?, ?)", id, current, next, username);
         return jdbc.queryForMap("""
             SELECT id, order_number AS orderNumber, sale_id AS saleId, status,
                    customer_name AS customerName, customer_phone AS customerPhone,
