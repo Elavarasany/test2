@@ -270,7 +270,7 @@ public class PosReportService {
                        COALESCE(SUM(b.on_hand_quantity),0) AS onHandQuantity,
                        COALESCE(SUM(b.reserved_quantity),0) AS reservedQuantity,
                        COALESCE(SUM(b.on_hand_quantity-b.reserved_quantity),0) AS availableQuantity,
-                       COALESCE(SUM(CASE WHEN p.active=1 AND p.archived_at IS NULL AND b.reorder_level>0 AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level THEN 1 ELSE 0 END),0) AS lowStockCount,
+                       COUNT(DISTINCT CASE WHEN p.active=1 AND p.archived_at IS NULL AND b.reorder_level>0 AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level THEN p.id END) AS lowStockCount,
                        COALESCE(SUM(CASE WHEN p.active=1 AND p.archived_at IS NULL AND b.on_hand_quantity-b.reserved_quantity<=0 THEN 1 ELSE 0 END),0) AS outOfStockCount,
                        COALESCE(SUM(CASE WHEN b.cost_initialized=1 THEN 1 ELSE 0 END),0) AS costedVariants,
                        COALESCE(SUM(CASE WHEN b.cost_initialized=0 THEN 1 ELSE 0 END),0) AS uncostedVariants,
