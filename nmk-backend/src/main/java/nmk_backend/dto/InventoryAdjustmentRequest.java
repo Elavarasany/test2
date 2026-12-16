@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.DecimalMin;
+import java.math.BigDecimal;
 
 public class InventoryAdjustmentRequest {
 
@@ -30,6 +32,9 @@ public class InventoryAdjustmentRequest {
     @Size(max = 500)
     private String reason;
 
+    @DecimalMin(value = "0.0001", message = "Purchase unit cost must be greater than zero")
+    private BigDecimal unitCost;
+
     public Long getLocationId() { return locationId; }
     public void setLocationId(Long locationId) { this.locationId = locationId; }
 
@@ -44,4 +49,7 @@ public class InventoryAdjustmentRequest {
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
+
+    public BigDecimal getUnitCost() { return unitCost; }
+    public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
 }
