@@ -84,6 +84,24 @@ public class PosReportController {
             ));
         }
     }
+    @GetMapping("/sales-analytics")
+    public ResponseEntity<?> getSalesAnalyticsExtras(
+            @RequestParam Long locationId,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            Authentication authentication
+    ) {
+        try {
+            return ResponseEntity.ok(reportService.getSalesAnalyticsExtras(
+                    locationId, from, to, authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null ? "Invalid sales analytics request" : exception.getMessage()
+            ));
+        }
+    }
+
     @GetMapping("/customers")
     public ResponseEntity<?> getCustomerSummary(
             @RequestParam Long locationId,
