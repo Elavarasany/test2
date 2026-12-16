@@ -290,8 +290,9 @@ public class PosReportService {
         String bucketExpression = "weekly".equals(grouping)
                 ? "DATE_SUB(DATE(created_at), INTERVAL WEEKDAY(created_at) DAY)"
                 : "DATE(created_at)";
-        List<Map<String, Object>> movementTrends = jdbcTemplate.queryForList("""
-                SELECT """ + bucketExpression + """ AS periodStart,
+        List<Map<String, Object>> movementTrends = jdbcTemplate.queryForList(
+                "SELECT " + bucketExpression + """
+                       AS periodStart,
                        COALESCE(SUM(CASE WHEN quantity_delta>0 THEN quantity_delta ELSE 0 END),0) AS stockIn,
                        COALESCE(SUM(CASE WHEN quantity_delta<0 THEN -quantity_delta ELSE 0 END),0) AS stockOut
                 FROM stock_movements
