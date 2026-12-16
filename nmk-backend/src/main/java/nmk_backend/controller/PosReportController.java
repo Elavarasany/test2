@@ -212,6 +212,7 @@ public class PosReportController {
                     String.valueOf(request.getOrDefault("paymentMode","")),
                     amount,expenseDate,
                     String.valueOf(request.getOrDefault("notes","")),
+                    String.valueOf(request.getOrDefault("idempotencyKey","")),
                     authentication.getName(),role(authentication)
             ));
         } catch (IllegalArgumentException exception) {
