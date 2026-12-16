@@ -29,6 +29,11 @@ public class PosDeliveryOrderService {
 
     @Transactional
     public void createFromSale(Long saleId, String username) {
+        Integer trackerTableCount = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM information_schema.tables
+            WHERE table_schema = DATABASE() AND table_name = 'pos_delivery_orders'
+            """, Integer.class);
+        if (trackerTableCount == null || trackerTableCount == 0) return;
         Map<String,Object> sale = jdbc.queryForMap("""
             SELECT id, invoice_number, location_id, customer_name, customer_phone,
                    grand_total, balance_due, cashier_username
