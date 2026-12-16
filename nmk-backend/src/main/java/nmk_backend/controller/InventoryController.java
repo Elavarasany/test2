@@ -167,7 +167,8 @@ public class InventoryController {
                     request.getQuantityDelta(),
                     request.getIdempotencyKey(),
                     admin.getId(),
-                    request.getReason()
+                    request.getReason(),
+                    request.getUnitCost()
             );
             return ResponseEntity.ok(InventoryBalanceResponse.from(balance));
         } catch (DataIntegrityViolationException exception) {
