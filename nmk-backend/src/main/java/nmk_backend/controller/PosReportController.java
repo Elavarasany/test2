@@ -176,6 +176,51 @@ public class PosReportController {
         }
     }
 
+
+    @GetMapping("/wastage-analytics")
+    public ResponseEntity<?> getWastageAnalytics(
+            @RequestParam Long locationId,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            Authentication authentication
+    ) {
+        try {
+            return ResponseEntity.ok(reportService.getWastageAnalytics(
+                    locationId, from, to, authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null ? "Invalid wastage report request" : exception.getMessage()
+            ));
+        }
+    }
+
+    @PostMapping("/wastage")
+    public ResponseEntity<?> recordWastage(
+            @RequestBody Map<String, Object> request,
+            Authentication authentication
+    ) {
+        try {
+            Long locationId = request.get("locationId") == null ? null
+                    : Long.valueOf(String.valueOf(request.get("locationId")));
+            Long variantId = request.get("variantId") == null ? null
+                    : Long.valueOf(String.valueOf(request.get("variantId")));
+            Integer quantity = request.get("quantity") == null ? null
+                    : Integer.valueOf(String.valueOf(request.get("quantity")));
+            return ResponseEntity.ok(reportService.recordWastage(
+                    locationId, variantId, quantity,
+                    String.valueOf(request.getOrDefault("reasonCode", "")),
+                    String.valueOf(request.getOrDefault("reasonDetail", "")),
+                    String.valueOf(request.getOrDefault("idempotencyKey", "")),
+                    authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null ? "Invalid wastage entry" : exception.getMessage()
+            ));
+        }
+    }
+
     private String role(Authentication authentication) {
         return authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
                 .filter(value -> value.startsWith("ROLE_")).map(value -> value.substring(5))
