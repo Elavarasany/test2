@@ -102,6 +102,26 @@ public class PosReportController {
         }
     }
 
+    @GetMapping("/inventory-analytics")
+    public ResponseEntity<?> getInventoryAnalytics(
+            @RequestParam Long locationId,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            @RequestParam(defaultValue = "daily") String period,
+            Authentication authentication
+    ) {
+        try {
+            return ResponseEntity.ok(reportService.getInventoryAnalytics(
+                    locationId, from, to, period, authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null
+                            ? "Invalid inventory analytics request" : exception.getMessage()
+            ));
+        }
+    }
+
     @GetMapping("/customer-analytics")
     public ResponseEntity<?> getCustomerAnalytics(
             @RequestParam Long locationId,
