@@ -102,6 +102,24 @@ public class PosReportController {
         }
     }
 
+    @GetMapping("/customer-analytics")
+    public ResponseEntity<?> getCustomerAnalytics(
+            @RequestParam Long locationId,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            Authentication authentication
+    ) {
+        try {
+            return ResponseEntity.ok(reportService.getCustomerAnalytics(
+                    locationId, from, to, authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null ? "Invalid customer analytics request" : exception.getMessage()
+            ));
+        }
+    }
+
     @GetMapping("/customers")
     public ResponseEntity<?> getCustomerSummary(
             @RequestParam Long locationId,
