@@ -1095,15 +1095,14 @@ public class PosReportService {
         if(notes!=null&&notes.length()>500)throw new IllegalArgumentException("Expense notes cannot exceed 500 characters.");
         if(locationAccessService!=null)locationAccessService.assertCanAccess(username,role,locationId);
         locationRepository.findById(locationId).orElseThrow(()->new InventoryNotFoundException("Inventory location was not found"));
-        Long id=jdbcTemplate.queryForObject("""
+        String voucher="EXP-"+UUID.randomUUID().toString().replace("-","").substring(0,12).toUpperCase(Locale.ROOT);
+        jdbcTemplate.update("""
                 INSERT INTO pos_operating_expenses
-                  (location_id,item_name,category,payment_mode,amount,expense_date,notes,created_by)
-                VALUES (?,?,?,?,?,?,?,?)
-                """,Long.class,locationId,item.trim(),cat,mode,amount,expenseDate,notes==null||notes.isBlank()?null:notes.trim(),username);
-        String voucher="EXP-"+String.format(Locale.ROOT,"%06d",id);
-        jdbcTemplate.update("UPDATE pos_operating_expenses SET expense_number=? WHERE id=?",voucher,id);
+                  (expense_number,location_id,item_name,category,payment_mode,amount,expense_date,notes,created_by)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                """,voucher,locationId,item.trim(),cat,mode,amount,expenseDate,notes==null||notes.isBlank()?null:notes.trim(),username);
         Map<String,Object> response=new LinkedHashMap<>();
-        response.put("id",id);response.put("voucher",voucher);response.put("amount",amount);
+        response.put("voucher",voucher);response.put("amount",amount);
         response.put("category",cat);response.put("expenseDate",expenseDate);
         return response;
     }
