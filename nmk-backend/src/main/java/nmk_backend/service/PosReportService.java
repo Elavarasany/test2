@@ -106,7 +106,7 @@ public class PosReportService {
                 onHandQuantity += row.onHandQuantity();
                 reservedQuantity += row.reservedQuantity();
                 availableQuantity += row.availableQuantity();
-                if (row.lowStock()) lowStockCount++;
+                if (row.lowStock() && row.availableQuantity() > 0) lowStockCount++;
                 if (firstPageRows.size() < INVENTORY_FIRST_PAGE_SIZE) firstPageRows.add(row);
             }
             // Keep only the first display page in memory while accumulating scalar totals.
@@ -294,6 +294,18 @@ public class PosReportService {
                 JOIN products p ON p.id=v.product_id
                 WHERE b.location_id=?
                 """, locationId);
+        Map<String, Object> stockStatus = jdbcTemplate.queryForMap("""
+                SELECT COALESCE(SUM(CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)>0
+                           AND COALESCE(b.reorder_level,0)>0
+                           AND COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=COALESCE(b.reorder_level,0)
+                           THEN 1 ELSE 0 END),0) AS lowStockCount,
+                       COALESCE(SUM(CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0
+                           THEN 1 ELSE 0 END),0) AS outOfStockCount
+                FROM product_variants v
+                JOIN products p ON p.id=v.product_id
+                LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=?
+                WHERE p.active=1 AND p.archived_at IS NULL
+                """, locationId);
         long tracked = ((Number) stock.get("trackedVariants")).longValue();
         long costed = ((Number) stock.get("costedVariants")).longValue();
         long uncosted = ((Number) stock.get("uncostedVariants")).longValue();
@@ -376,8 +388,8 @@ public class PosReportService {
         result.put("onHandQuantity", stock.get("onHandQuantity"));
         result.put("reservedQuantity", stock.get("reservedQuantity"));
         result.put("availableQuantity", stock.get("availableQuantity"));
-        result.put("lowStockCount", stock.get("lowStockCount"));
-        result.put("outOfStockCount", stock.get("outOfStockCount"));
+        result.put("lowStockCount", stockStatus.get("lowStockCount"));
+        result.put("outOfStockCount", stockStatus.get("outOfStockCount"));
         result.put("costedVariants", costed);
         result.put("uncostedVariants", uncosted);
         result.put("costCoveragePercent", tracked == 0 ? 100 : costed * 100.0 / tracked);
