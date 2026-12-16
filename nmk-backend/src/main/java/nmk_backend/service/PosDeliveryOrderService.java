@@ -196,7 +196,7 @@ public class PosDeliveryOrderService {
             """, saleId, key, paymentId, amount, method);
         if ("CASH".equals(method)) {
             shifts.recordCashMovement(shiftId, new PosCashMovementRequest(
-                    "CASH_IN", amount, "POS-ADDITIONAL-PAYMENT-" + key,
+                    "CASH_IN", amount, "POS-ADDITIONAL-PAYMENT-" + UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                     "Additional payment for POS sale " + saleId), username, role);
         }
         jdbc.update("""
