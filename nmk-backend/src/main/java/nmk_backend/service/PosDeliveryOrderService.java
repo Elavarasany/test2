@@ -133,7 +133,7 @@ public class PosDeliveryOrderService {
                      s.customer_name AS customerName, s.customer_phone AS customerPhone,
                      s.invoice_number AS invoiceNumber, s.created_at AS purchasedAt,
                      s.grand_total AS grandTotal, s.balance_due AS balanceDue,
-                     p.category AS category,
+                     GROUP_CONCAT(DISTINCT p.category ORDER BY p.category SEPARATOR ', ') AS category,
                      CASE
                        WHEN NULLIF(TRIM(s.nmk_customer_id), '') IS NOT NULL THEN CONCAT('ID:', s.nmk_customer_id)
                        WHEN LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10
@@ -147,6 +147,8 @@ public class PosDeliveryOrderService {
                 AND (LOWER(p.category) LIKE '%eyeglass%'
                   OR LOWER(p.category) LIKE '%power sunglasses%'
                   OR LOWER(p.category) LIKE '%optical%lens%')
+              GROUP BY s.id, s.nmk_customer_id, s.customer_name, s.customer_phone,
+                       s.invoice_number, s.created_at, s.grand_total, s.balance_due
             ), ranked AS (
               SELECT e.*,
                 ROW_NUMBER() OVER (PARTITION BY customerKey ORDER BY purchasedAt DESC, saleId DESC) AS rn,
