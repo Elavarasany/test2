@@ -202,6 +202,48 @@ public class PosReportService {
     }
 
     @Transactional(readOnly = true)
+    public Map<String, Object> getSalesAnalyticsExtras(
+            Long locationId, LocalDate from, LocalDate to, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || from == null || to == null || to.isBefore(from)) {
+            throw new IllegalArgumentException("Location and a valid date range are required");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new IllegalArgumentException("Sales analytics date range cannot exceed 367 calendar days");
+        }
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+        var start = from.atStartOfDay();
+        var end = to.plusDays(1).atStartOfDay();
+
+        List<Map<String, Object>> hourly = jdbcTemplate.queryForList("""
+                SELECT HOUR(created_at) AS hourOfDay, COUNT(*) AS bills,
+                       COALESCE(SUM(grand_total), 0) AS revenue
+                FROM pos_sales
+                WHERE location_id = ? AND status = 'COMPLETED'
+                  AND created_at >= ? AND created_at < ?
+                GROUP BY HOUR(created_at)
+                ORDER BY hourOfDay
+                """, locationId, start, end);
+        Map<String, Object> online = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS orderCount, COALESCE(SUM(total_amount), 0) AS grossSales
+                FROM customer_orders
+                WHERE inventory_location_id = ? AND payment_status = 'PAID'
+                  AND order_date >= ? AND order_date < ?
+                """, locationId, start, end);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("locationId", locationId);
+        result.put("from", from);
+        result.put("to", to);
+        result.put("hourlySales", hourly);
+        result.put("onlineOrderCount", ((Number) online.get("orderCount")).longValue());
+        result.put("onlineGrossSales", online.get("grossSales"));
+        return result;
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> getCustomerSummary(
             Long locationId, LocalDate from, LocalDate to, String username, String role
     ) {
