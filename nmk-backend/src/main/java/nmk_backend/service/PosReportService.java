@@ -537,6 +537,7 @@ public class PosReportService {
         String variantName = String.valueOf(stock.get("variantName"));
         String sku = String.valueOf(stock.get("sku"));
         String movementReason = normalizedReason + (detail.isBlank() ? "" : ": " + detail);
+        if (movementReason.length() > 500) movementReason = movementReason.substring(0, 500);
         int updated = jdbcTemplate.update("""
                 UPDATE inventory_balances
                 SET on_hand_quantity=?, version=version+1
