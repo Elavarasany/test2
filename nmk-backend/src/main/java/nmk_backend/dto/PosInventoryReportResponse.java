@@ -7,7 +7,7 @@ import java.util.Map;
 
 public record PosInventoryReportResponse(
         Long locationId, String locationCode, String locationName, int variantCount,
-        long onHandQuantity, long reservedQuantity, long availableQuantity, int lowStockCount,
+        long onHandQuantity, long reservedQuantity, long availableQuantity, int lowStockCount, int outOfStockCount,
         long totalItems, int itemsPage, int itemsSize, boolean itemsHasNext,
         List<VariantStock> items
 ) {
@@ -52,7 +52,20 @@ public record PosInventoryReportResponse(
                 sorted.stream().mapToLong(VariantStock::reservedQuantity).sum(),
                 sorted.stream().mapToLong(VariantStock::availableQuantity).sum(),
                 (int) sorted.stream().filter(VariantStock::lowStock).count(),
+                (int) sorted.stream().filter(row -> row.availableQuantity() <= 0).count(),
                 0, sorted.size(), false, sorted
+        );
+    }
+
+    public static PosInventoryReportResponse fromAggregates(
+            Long locationId, String locationCode, String locationName, long totalItems,
+            long onHandQuantity, long reservedQuantity, long availableQuantity, int lowStockCount,
+            int outOfStockCount, int page, int size, boolean hasNext, List<VariantStock> rows
+    ) {
+        return new PosInventoryReportResponse(
+                locationId, locationCode, locationName, Math.toIntExact(totalItems),
+                onHandQuantity, reservedQuantity, availableQuantity, lowStockCount, outOfStockCount,
+                totalItems, page, size, hasNext, List.copyOf(rows)
         );
     }
 
@@ -61,10 +74,7 @@ public record PosInventoryReportResponse(
             long onHandQuantity, long reservedQuantity, long availableQuantity, int lowStockCount,
             int page, int size, boolean hasNext, List<VariantStock> rows
     ) {
-        return new PosInventoryReportResponse(
-                locationId, locationCode, locationName, Math.toIntExact(totalItems),
-                onHandQuantity, reservedQuantity, availableQuantity, lowStockCount,
-                totalItems, page, size, hasNext, List.copyOf(rows)
-        );
+        return fromAggregates(locationId, locationCode, locationName, totalItems, onHandQuantity,
+                reservedQuantity, availableQuantity, lowStockCount, 0, page, size, hasNext, rows);
     }
 }
