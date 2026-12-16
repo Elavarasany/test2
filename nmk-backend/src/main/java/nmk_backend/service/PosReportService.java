@@ -1038,12 +1038,12 @@ public class PosReportService {
                 LEFT JOIN (
                     SELECT supplier_bill_id,SUM(amount) AS credited
                     FROM supplier_bill_credit_notes
-                    WHERE status='CONFIRMED' AND issue_date<?
+                    WHERE status='CONFIRMED' AND issue_date<? AND created_at<?
                     GROUP BY supplier_bill_id
                 ) credit ON credit.supplier_bill_id=b.id
                 WHERE COALESCE(b.location_id,po.location_id)=?
                   AND b.status='POSTED' AND b.invoice_date<? AND b.created_at<?
-                """,BigDecimal.class,end,end,locationId,end,end)).orElse(ZERO);
+                """,BigDecimal.class,end,end,end,locationId,end,end)).orElse(ZERO);
         List<Map<String,Object>> supplierBills = jdbcTemplate.queryForList("""
                 SELECT b.id,b.invoice_number AS invoiceNumber,b.invoice_date AS invoiceDate,
                        b.due_date AS dueDate,b.amount,b.bill_type AS billType,
@@ -1062,13 +1062,13 @@ public class PosReportService {
                 LEFT JOIN (
                     SELECT supplier_bill_id,SUM(amount) AS credited
                     FROM supplier_bill_credit_notes
-                    WHERE status='CONFIRMED' AND issue_date<?
+                    WHERE status='CONFIRMED' AND issue_date<? AND created_at<?
                     GROUP BY supplier_bill_id
                 ) credit ON credit.supplier_bill_id=b.id
                 WHERE COALESCE(b.location_id,po.location_id)=?
                   AND b.status='POSTED' AND b.invoice_date>=? AND b.invoice_date<? AND b.created_at<?
                 ORDER BY b.invoice_date DESC,b.id DESC LIMIT 500
-                """,end,end,locationId,from,to.plusDays(1),end);
+                """,end,end,end,locationId,from,to.plusDays(1),end);
         List<Map<String,Object>> supplierPaymentEntries = jdbcTemplate.queryForList("""
                 SELECT p.id,s.name AS supplierName,b.invoice_number AS invoiceNumber,
                        p.payment_method AS paymentMethod,p.reference,p.amount,
