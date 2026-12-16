@@ -119,12 +119,12 @@ public class PosDeliveryOrderService {
     public List<Map<String,Object>> customerActivity(Long locationId, String period,
             String search, String username, String role) {
         access.assertCanAccess(username, role, locationId);
-        int days = switch (period == null ? "" : period.trim().toLowerCase(Locale.ROOT)) {
+        int days = switch (period == null ? "all" : period.trim().toLowerCase(Locale.ROOT)) {
+            case "all" -> 0;
             case "week", "7d", "week_ago" -> 7;
             case "month", "30d", "month_ago" -> 30;
-            case "6months", "180d", "six_months" -> 180;
-            case "1year", "365d", "one_year" -> 365;
-            default -> throw new IllegalArgumentException("Choose Week ago, Month ago, 6 months ago or 1 year ago.");
+            case "1year", "year", "365d", "one_year" -> 365;
+            default -> throw new IllegalArgumentException("Choose All, Week ago, Month ago or Year ago.");
         };
         String term = search == null ? "" : search.trim();
         return jdbc.queryForList("""
@@ -162,11 +162,11 @@ public class PosDeliveryOrderService {
                    grandTotal AS latestPurchaseTotal, balanceDue AS latestBalanceDue,
                    prescriptionPurchaseCount, prescriptionSpend
             FROM ranked
-            WHERE rn = 1 AND purchasedAt >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ? DAY)
+            WHERE rn = 1 AND (? = 0 OR purchasedAt <= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ? DAY))
               AND (? = '' OR customerName LIKE ? OR customerPhone LIKE ? OR nmkCustomerId LIKE ? OR invoiceNumber LIKE ?)
             ORDER BY purchasedAt DESC, customerName
             LIMIT 500
-            """, locationId, days, term, "%"+term+"%", "%"+term+"%", "%"+term+"%", "%"+term+"%");
+            """, locationId, days, days, term, "%"+term+"%", "%"+term+"%", "%"+term+"%", "%"+term+"%");
     }
 
     @Transactional(readOnly = true)
