@@ -245,6 +245,138 @@ public class PosReportService {
 
 
     @Transactional(readOnly = true)
+    public Map<String, Object> getInventoryAnalytics(
+            Long locationId, LocalDate from, LocalDate to, String period, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || from == null || to == null || to.isBefore(from)) {
+            throw new IllegalArgumentException("Location and a valid date range are required");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new IllegalArgumentException("Inventory analytics date range cannot exceed 367 calendar days");
+        }
+        String grouping = "weekly".equalsIgnoreCase(period) ? "weekly" : "daily";
+        if (period != null && !period.isBlank()
+                && !List.of("daily", "weekly").contains(period.toLowerCase(Locale.ROOT))) {
+            throw new IllegalArgumentException("Inventory movement period must be daily or weekly");
+        }
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+        var start = from.atStartOfDay();
+        var end = to.plusDays(1).atStartOfDay();
+        Map<String, Object> stock = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS trackedVariants,
+                       COUNT(DISTINCT CASE WHEN p.active=1 AND p.archived_at IS NULL THEN p.id END) AS activeProducts,
+                       COALESCE(SUM(b.on_hand_quantity),0) AS onHandQuantity,
+                       COALESCE(SUM(b.reserved_quantity),0) AS reservedQuantity,
+                       COALESCE(SUM(b.on_hand_quantity-b.reserved_quantity),0) AS availableQuantity,
+                       COALESCE(SUM(CASE WHEN b.reorder_level>0 AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level THEN 1 ELSE 0 END),0) AS lowStockCount,
+                       COALESCE(SUM(CASE WHEN b.on_hand_quantity-b.reserved_quantity<=0 THEN 1 ELSE 0 END),0) AS outOfStockCount,
+                       COALESCE(SUM(CASE WHEN b.cost_initialized=1 THEN 1 ELSE 0 END),0) AS costedVariants,
+                       COALESCE(SUM(CASE WHEN b.cost_initialized=0 THEN 1 ELSE 0 END),0) AS uncostedVariants,
+                       COALESCE(SUM(CASE WHEN b.cost_initialized=1 THEN b.on_hand_quantity*b.average_unit_cost ELSE 0 END),0) AS knownInventoryValue,
+                       COALESCE(SUM(b.on_hand_quantity*COALESCE(v.selling_price_override,p.price)),0) AS retailValue
+                FROM inventory_balances b
+                JOIN product_variants v ON v.id=b.variant_id
+                JOIN products p ON p.id=v.product_id
+                WHERE b.location_id=?
+                """, locationId);
+        long tracked = ((Number) stock.get("trackedVariants")).longValue();
+        long costed = ((Number) stock.get("costedVariants")).longValue();
+        long uncosted = ((Number) stock.get("uncostedVariants")).longValue();
+        BigDecimal knownValue = new BigDecimal(String.valueOf(stock.get("knownInventoryValue")))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        boolean valuationComplete = uncosted == 0;
+        String bucketExpression = "weekly".equals(grouping)
+                ? "DATE_SUB(DATE(created_at), INTERVAL WEEKDAY(created_at) DAY)"
+                : "DATE(created_at)";
+        List<Map<String, Object>> movementTrends = jdbcTemplate.queryForList("""
+                SELECT """ + bucketExpression + """ AS periodStart,
+                       COALESCE(SUM(CASE WHEN quantity_delta>0 THEN quantity_delta ELSE 0 END),0) AS stockIn,
+                       COALESCE(SUM(CASE WHEN quantity_delta<0 THEN -quantity_delta ELSE 0 END),0) AS stockOut
+                FROM stock_movements
+                WHERE location_id=? AND created_at>=? AND created_at<?
+                  AND quantity_delta<>0
+                GROUP BY periodStart
+                ORDER BY periodStart
+                """, locationId, start, end);
+        Map<String, Object> movementTotals = jdbcTemplate.queryForMap("""
+                SELECT COALESCE(SUM(CASE WHEN quantity_delta>0 THEN quantity_delta ELSE 0 END),0) AS stockIn,
+                       COALESCE(SUM(CASE WHEN quantity_delta<0 THEN -quantity_delta ELSE 0 END),0) AS stockOut,
+                       COUNT(*) AS movementCount
+                FROM stock_movements
+                WHERE location_id=? AND created_at>=? AND created_at<?
+                  AND quantity_delta<>0
+                """, locationId, start, end);
+        List<Map<String, Object>> productVelocity = jdbcTemplate.queryForList("""
+                SELECT i.product_id AS productId, MAX(i.product_name) AS productName,
+                       i.variant_id AS variantId, MAX(i.sku) AS sku,
+                       COALESCE(SUM(i.quantity),0) AS unitsSold,
+                       COALESCE(SUM(i.line_total),0) AS salesValue,
+                       COALESCE(MAX(b.on_hand_quantity-b.reserved_quantity),0) AS availableQuantity,
+                       COALESCE(MAX(CASE WHEN b.cost_initialized=1
+                           THEN b.on_hand_quantity*b.average_unit_cost ELSE NULL END),0) AS stockValue
+                FROM pos_sale_items i
+                JOIN pos_sales s ON s.id=i.sale_id
+                LEFT JOIN inventory_balances b ON b.location_id=s.location_id AND b.variant_id=i.variant_id
+                WHERE s.location_id=? AND s.status='COMPLETED'
+                  AND s.created_at>=? AND s.created_at<?
+                GROUP BY i.product_id,i.variant_id
+                ORDER BY unitsSold DESC,salesValue DESC
+                LIMIT 30
+                """, locationId, start, end);
+        List<Map<String, Object>> restockWatchlist = jdbcTemplate.queryForList("""
+                SELECT p.id AS productId,p.name AS productName,v.id AS variantId,
+                       v.sku AS sku,v.variant_name AS variantName,
+                       b.on_hand_quantity AS onHandQuantity,
+                       b.reserved_quantity AS reservedQuantity,
+                       b.on_hand_quantity-b.reserved_quantity AS availableQuantity,
+                       b.reorder_level AS reorderLevel,
+                       CASE WHEN b.on_hand_quantity-b.reserved_quantity<=0 THEN 'OUT'
+                            ELSE 'LOW' END AS stockStatus
+                FROM inventory_balances b
+                JOIN product_variants v ON v.id=b.variant_id
+                JOIN products p ON p.id=v.product_id
+                WHERE b.location_id=? AND p.active=1 AND p.archived_at IS NULL
+                  AND (b.on_hand_quantity-b.reserved_quantity<=0
+                       OR (b.reorder_level>0 AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level))
+                ORDER BY CASE WHEN b.on_hand_quantity-b.reserved_quantity<=0 THEN 0 ELSE 1 END,
+                         (b.on_hand_quantity-b.reserved_quantity) ASC,p.name,v.sku
+                LIMIT 25
+                """, locationId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("locationId", locationId);
+        result.put("from", from);
+        result.put("to", to);
+        result.put("period", grouping);
+        result.put("activeProducts", stock.get("activeProducts"));
+        result.put("trackedVariants", tracked);
+        result.put("onHandQuantity", stock.get("onHandQuantity"));
+        result.put("reservedQuantity", stock.get("reservedQuantity"));
+        result.put("availableQuantity", stock.get("availableQuantity"));
+        result.put("lowStockCount", stock.get("lowStockCount"));
+        result.put("outOfStockCount", stock.get("outOfStockCount"));
+        result.put("costedVariants", costed);
+        result.put("uncostedVariants", uncosted);
+        result.put("costCoveragePercent", tracked == 0 ? 100 : costed * 100.0 / tracked);
+        result.put("knownInventoryValue", knownValue);
+        result.put("inventoryValuationComplete", valuationComplete);
+        result.put("inventoryValue", valuationComplete ? knownValue : null);
+        result.put("retailValue", new BigDecimal(String.valueOf(stock.get("retailValue"))).setScale(2, java.math.RoundingMode.HALF_UP));
+        result.put("movementTrends", movementTrends);
+        result.put("stockIn", movementTotals.get("stockIn"));
+        result.put("stockOut", movementTotals.get("stockOut"));
+        result.put("netMovement", ((Number) movementTotals.get("stockIn")).longValue()
+                - ((Number) movementTotals.get("stockOut")).longValue());
+        result.put("movementCount", movementTotals.get("movementCount"));
+        result.put("productVelocity", productVelocity);
+        result.put("restockWatchlist", restockWatchlist);
+        result.put("ageingAvailable", false);
+        result.put("ageingNote", "Accurate stock ageing requires lot-level or FIFO quantity tracking. Current balances are variant-level aggregates, so ageing buckets are intentionally not estimated.");
+        return result;
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> getCustomerAnalytics(
             Long locationId, LocalDate from, LocalDate to, String username, String role
     ) {
