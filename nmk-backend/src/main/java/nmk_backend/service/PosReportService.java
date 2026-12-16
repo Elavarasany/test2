@@ -113,10 +113,18 @@ public class PosReportService {
             entityManager.clear();
         } while (page.hasNext());
 
+        int outOfStockCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM product_variants v
+                JOIN products p ON p.id=v.product_id
+                LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=?
+                WHERE p.active=1 AND p.archived_at IS NULL
+                  AND COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0
+                """, Integer.class, locationId);
         return PosInventoryReportResponse.fromAggregates(
                 reportLocationId, locationCode, locationName, variantCount,
                 onHandQuantity, reservedQuantity, availableQuantity, lowStockCount,
-                0, INVENTORY_FIRST_PAGE_SIZE, variantCount > INVENTORY_FIRST_PAGE_SIZE, firstPageRows
+                outOfStockCount, 0, INVENTORY_FIRST_PAGE_SIZE, variantCount > INVENTORY_FIRST_PAGE_SIZE, firstPageRows
         );
     }
 
@@ -270,8 +278,13 @@ public class PosReportService {
                        COALESCE(SUM(b.on_hand_quantity),0) AS onHandQuantity,
                        COALESCE(SUM(b.reserved_quantity),0) AS reservedQuantity,
                        COALESCE(SUM(b.on_hand_quantity-b.reserved_quantity),0) AS availableQuantity,
-                       COUNT(DISTINCT CASE WHEN p.active=1 AND p.archived_at IS NULL AND b.reorder_level>0 AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level THEN p.id END) AS lowStockCount,
-                       COALESCE(SUM(CASE WHEN p.active=1 AND p.archived_at IS NULL AND b.on_hand_quantity-b.reserved_quantity<=0 THEN 1 ELSE 0 END),0) AS outOfStockCount,
+                       COALESCE(SUM(CASE WHEN p.active=1 AND p.archived_at IS NULL
+                           AND b.reorder_level>0
+                           AND b.on_hand_quantity-b.reserved_quantity>0
+                           AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level
+                           THEN 1 ELSE 0 END),0) AS lowStockCount,
+                       COALESCE(SUM(CASE WHEN p.active=1 AND p.archived_at IS NULL
+                           AND b.on_hand_quantity-b.reserved_quantity<=0 THEN 1 ELSE 0 END),0) AS outOfStockCount,
                        COALESCE(SUM(CASE WHEN b.cost_initialized=1 THEN 1 ELSE 0 END),0) AS costedVariants,
                        COALESCE(SUM(CASE WHEN b.cost_initialized=0 THEN 1 ELSE 0 END),0) AS uncostedVariants,
                        COALESCE(SUM(CASE WHEN b.cost_initialized=1 THEN b.on_hand_quantity*b.average_unit_cost ELSE 0 END),0) AS knownInventoryValue,
@@ -336,20 +349,21 @@ public class PosReportService {
         List<Map<String, Object>> restockWatchlist = jdbcTemplate.queryForList("""
                 SELECT p.id AS productId,p.name AS productName,v.id AS variantId,
                        v.sku AS sku,v.variant_name AS variantName,
-                       b.on_hand_quantity AS onHandQuantity,
-                       b.reserved_quantity AS reservedQuantity,
-                       b.on_hand_quantity-b.reserved_quantity AS availableQuantity,
-                       b.reorder_level AS reorderLevel,
-                       CASE WHEN b.on_hand_quantity-b.reserved_quantity<=0 THEN 'OUT'
+                       COALESCE(b.on_hand_quantity,0) AS onHandQuantity,
+                       COALESCE(b.reserved_quantity,0) AS reservedQuantity,
+                       COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0) AS availableQuantity,
+                       COALESCE(b.reorder_level,0) AS reorderLevel,
+                       CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0 THEN 'OUT'
                             ELSE 'LOW' END AS stockStatus
-                FROM inventory_balances b
-                JOIN product_variants v ON v.id=b.variant_id
+                FROM product_variants v
                 JOIN products p ON p.id=v.product_id
-                WHERE b.location_id=? AND p.active=1 AND p.archived_at IS NULL
-                  AND (b.on_hand_quantity-b.reserved_quantity<=0
-                       OR (b.reorder_level>0 AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level))
-                ORDER BY CASE WHEN b.on_hand_quantity-b.reserved_quantity<=0 THEN 0 ELSE 1 END,
-                         (b.on_hand_quantity-b.reserved_quantity) ASC,p.name,v.sku
+                LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=?
+                WHERE p.active=1 AND p.archived_at IS NULL
+                  AND (COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0
+                       OR (COALESCE(b.reorder_level,0)>0
+                           AND COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=COALESCE(b.reorder_level,0)))
+                ORDER BY CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0 THEN 0 ELSE 1 END,
+                         (COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)) ASC,p.name,v.sku
                 LIMIT 25
                 """, locationId);
         Map<String, Object> result = new LinkedHashMap<>();
