@@ -1,0 +1,43 @@
+CREATE TABLE pos_delivery_orders (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    order_number VARCHAR(40) NOT NULL,
+    sale_id BIGINT NOT NULL,
+    location_id BIGINT NOT NULL,
+    customer_name VARCHAR(150) NULL,
+    customer_phone VARCHAR(30) NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    item_snapshot_json LONGTEXT NOT NULL,
+    prescription_snapshot_json LONGTEXT NULL,
+    grand_total DECIMAL(12,2) NOT NULL,
+    paid_total DECIMAL(12,2) NOT NULL,
+    balance_due DECIMAL(12,2) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    updated_by VARCHAR(100) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    completed_at DATETIME NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_pos_delivery_order_number (order_number),
+    UNIQUE KEY uk_pos_delivery_order_sale (sale_id),
+    KEY idx_pos_delivery_location_status (location_id, status, created_at, id),
+    KEY idx_pos_delivery_phone (customer_phone, created_at),
+    CONSTRAINT fk_pos_delivery_sale FOREIGN KEY (sale_id) REFERENCES pos_sales(id),
+    CONSTRAINT fk_pos_delivery_location FOREIGN KEY (location_id) REFERENCES inventory_locations(id),
+    CONSTRAINT chk_pos_delivery_status CHECK (status IN ('PENDING','FOR_DELIVERY','COMPLETED')),
+    CONSTRAINT chk_pos_delivery_amounts CHECK (grand_total >= 0 AND paid_total >= 0 AND balance_due >= 0)
+);
+
+CREATE TABLE pos_sale_payment_idempotency (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    sale_id BIGINT NOT NULL,
+    idempotency_key VARCHAR(150) NOT NULL,
+    payment_id BIGINT NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    payment_method VARCHAR(20) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_pos_sale_payment_idempotency (idempotency_key),
+    CONSTRAINT fk_pos_sale_payment_idem_sale FOREIGN KEY (sale_id) REFERENCES pos_sales(id),
+    CONSTRAINT fk_pos_sale_payment_idem_payment FOREIGN KEY (payment_id) REFERENCES pos_payments(id)
+);
