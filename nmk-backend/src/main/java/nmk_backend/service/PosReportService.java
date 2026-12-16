@@ -586,6 +586,10 @@ public class PosReportService {
                 .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
     }
 
+    private static long numberAsLong(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> getCustomerAnalytics(
             Long locationId, LocalDate from, LocalDate to, String username, String role
@@ -698,10 +702,10 @@ public class PosReportService {
                 ORDER BY month
                 """, locationId, locationId, start, end, start, end, start, end);
 
-        long active = ((Number) totals.get("activeCustomers")).longValue();
-        long repeat = ((Number) totals.get("repeatCustomers")).longValue();
-        long newCount = ((Number) totals.get("newCustomers")).longValue();
-        long total = ((Number) totals.get("totalCustomers")).longValue();
+        long active = numberAsLong(totals.get("activeCustomers"));
+        long repeat = numberAsLong(totals.get("repeatCustomers"));
+        long newCount = numberAsLong(totals.get("newCustomers"));
+        long total = numberAsLong(totals.get("totalCustomers"));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("locationId", locationId);
         result.put("from", from);
