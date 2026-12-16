@@ -58,6 +58,9 @@ public class PosCheckoutService {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired(required = false)
+    private PosDeliveryOrderService deliveryOrderService;
+
+    @Autowired(required = false)
     private WhatsAppBillService whatsAppBillService;
 
     @Autowired
