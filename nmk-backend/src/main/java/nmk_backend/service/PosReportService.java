@@ -1139,13 +1139,17 @@ public class PosReportService {
         if(operationKey.isBlank()||operationKey.length()>150)throw new IllegalArgumentException("A valid expense operation key is required.");
         if(locationAccessService!=null)locationAccessService.assertCanAccess(username,role,locationId);
         List<Map<String,Object>> previous=jdbcTemplate.queryForList(
-                "SELECT expense_number AS voucher,amount,category FROM pos_operating_expenses WHERE idempotency_key=?",
+                "SELECT expense_number AS voucher,amount,category,item_name AS item,payment_mode AS paymentMode,expense_date AS expenseDate,COALESCE(notes,'') AS notes FROM pos_operating_expenses WHERE idempotency_key=?",
                 operationKey
         );
         if(!previous.isEmpty()){
             Map<String,Object> existing=previous.get(0);
             if(new BigDecimal(String.valueOf(existing.get("amount"))).compareTo(amount)!=0
-                    ||!cat.equals(String.valueOf(existing.get("category")))){
+                    ||!cat.equals(String.valueOf(existing.get("category")))
+                    ||!item.trim().equals(String.valueOf(existing.get("item")))
+                    ||!mode.equals(String.valueOf(existing.get("paymentMode")))
+                    ||!expenseDate.toString().equals(String.valueOf(existing.get("expenseDate")))
+                    ||!(notes==null?"":notes.trim()).equals(String.valueOf(existing.get("notes")))){
                 throw new IllegalArgumentException("This expense operation key was already used for a different entry.");
             }
             Map<String,Object> replay=new LinkedHashMap<>(existing);
