@@ -384,6 +384,207 @@ public class PosReportService {
         return result;
     }
 
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getWastageAnalytics(
+            Long locationId, LocalDate from, LocalDate to, String username, String role
+    ) {
+        validateWastageReportAccess(locationId, from, to, username, role);
+        var start = from.atStartOfDay();
+        var end = to.plusDays(1).atStartOfDay();
+        Map<String, Object> totals = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS entryCount,
+                       COALESCE(SUM(quantity),0) AS totalQuantity,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NOT NULL
+                           THEN quantity*unit_cost_snapshot ELSE 0 END),0) AS knownLossCost,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NULL
+                           THEN quantity ELSE 0 END),0) AS uncostedQuantity,
+                       COALESCE(SUM(CASE WHEN reason_code='DAMAGED' THEN quantity ELSE 0 END),0) AS damagedQuantity,
+                       COALESCE(SUM(CASE WHEN reason_code='EXPIRED' THEN quantity ELSE 0 END),0) AS expiredQuantity,
+                       COALESCE(SUM(CASE WHEN reason_code='LOST_MISSING' THEN quantity ELSE 0 END),0) AS missingQuantity,
+                       COALESCE(SUM(CASE WHEN reason_code='SUPPLIER_DAMAGED' THEN quantity ELSE 0 END),0) AS supplierDamagedQuantity
+                FROM pos_wastage_entries
+                WHERE location_id=? AND recorded_at>=? AND recorded_at<?
+                """, locationId, start, end);
+        List<Map<String, Object>> monthlyTrends = jdbcTemplate.queryForList("""
+                SELECT DATE_FORMAT(recorded_at,'%Y-%m-01') AS periodStart,
+                       COALESCE(SUM(quantity),0) AS quantity,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NOT NULL
+                           THEN quantity*unit_cost_snapshot ELSE 0 END),0) AS knownCost,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NULL
+                           THEN quantity ELSE 0 END),0) AS uncostedQuantity
+                FROM pos_wastage_entries
+                WHERE location_id=? AND recorded_at>=? AND recorded_at<?
+                GROUP BY DATE_FORMAT(recorded_at,'%Y-%m-01')
+                ORDER BY periodStart
+                """, locationId, start, end);
+        List<Map<String, Object>> reasonBreakdown = jdbcTemplate.queryForList("""
+                SELECT reason_code AS reasonCode, COUNT(*) AS entryCount,
+                       COALESCE(SUM(quantity),0) AS quantity,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NOT NULL
+                           THEN quantity*unit_cost_snapshot ELSE 0 END),0) AS knownCost,
+                       COALESCE(SUM(CASE WHEN unit_cost_snapshot IS NULL
+                           THEN quantity ELSE 0 END),0) AS uncostedQuantity
+                FROM pos_wastage_entries
+                WHERE location_id=? AND recorded_at>=? AND recorded_at<?
+                GROUP BY reason_code
+                ORDER BY quantity DESC, reason_code
+                """, locationId, start, end);
+        List<Map<String, Object>> entries = jdbcTemplate.queryForList("""
+                SELECT w.id, w.product_id AS productId, w.variant_id AS variantId,
+                       w.product_name AS productName, w.variant_name AS variantName,
+                       w.sku, w.reason_code AS reasonCode, w.reason_detail AS reasonDetail,
+                       w.quantity, w.unit_cost_snapshot AS unitCost,
+                       CASE WHEN w.unit_cost_snapshot IS NULL THEN NULL
+                            ELSE w.quantity*w.unit_cost_snapshot END AS estimatedCost,
+                       w.created_by AS recordedBy, w.recorded_at AS recordedAt
+                FROM pos_wastage_entries w
+                WHERE w.location_id=? AND w.recorded_at>=? AND w.recorded_at<?
+                ORDER BY w.recorded_at DESC,w.id DESC
+                LIMIT 500
+                """, locationId, start, end);
+        List<Map<String, Object>> variants = jdbcTemplate.queryForList("""
+                SELECT p.id AS productId,p.name AS productName,v.id AS variantId,
+                       v.variant_name AS variantName,v.sku,
+                       b.on_hand_quantity AS onHandQuantity,
+                       b.reserved_quantity AS reservedQuantity,
+                       b.on_hand_quantity-b.reserved_quantity AS availableQuantity,
+                       CASE WHEN b.cost_initialized=1 THEN b.average_unit_cost ELSE NULL END AS unitCost
+                FROM inventory_balances b
+                JOIN product_variants v ON v.id=b.variant_id
+                JOIN products p ON p.id=v.product_id
+                WHERE b.location_id=? AND p.active=1 AND p.archived_at IS NULL
+                ORDER BY p.name,v.variant_name,v.sku
+                """, locationId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("locationId", locationId);
+        result.put("from", from);
+        result.put("to", to);
+        result.putAll(totals);
+        result.put("monthlyTrends", monthlyTrends);
+        result.put("reasonBreakdown", reasonBreakdown);
+        result.put("entries", entries);
+        result.put("variants", variants);
+        result.put("costCoverageComplete", ((Number) totals.get("uncostedQuantity")).longValue() == 0);
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> recordWastage(
+            Long locationId, Long variantId, Integer quantity, String reasonCode,
+            String reasonDetail, String idempotencyKey, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || variantId == null || variantId <= 0
+                || quantity == null || quantity <= 0 || quantity > 100000) {
+            throw new IllegalArgumentException("Choose a product variant and enter a valid wastage quantity.");
+        }
+        Set<String> allowedReasons = Set.of("DAMAGED", "EXPIRED", "LOST_MISSING", "SUPPLIER_DAMAGED");
+        String normalizedReason = reasonCode == null ? "" : reasonCode.trim().toUpperCase(Locale.ROOT);
+        if (!allowedReasons.contains(normalizedReason)) {
+            throw new IllegalArgumentException("Choose a valid wastage reason.");
+        }
+        String key = idempotencyKey == null ? "" : idempotencyKey.trim();
+        if (key.isBlank() || key.length() > 150) {
+            throw new IllegalArgumentException("A valid operation key is required. Refresh the form and try again.");
+        }
+        String detail = reasonDetail == null ? "" : reasonDetail.trim();
+        if (detail.length() > 500) throw new IllegalArgumentException("Wastage notes cannot exceed 500 characters.");
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+
+        List<Map<String, Object>> prior = jdbcTemplate.queryForList(
+                "SELECT id,quantity,reason_code AS reasonCode FROM pos_wastage_entries WHERE idempotency_key=?",
+                key
+        );
+        if (!prior.isEmpty()) {
+            Map<String, Object> replay = new LinkedHashMap<>(prior.get(0));
+            replay.put("duplicate", true);
+            return replay;
+        }
+
+        Map<String, Object> stock;
+        try {
+            stock = jdbcTemplate.queryForMap("""
+                    SELECT b.on_hand_quantity AS onHandQuantity,
+                           b.reserved_quantity AS reservedQuantity,
+                           b.cost_initialized AS costInitialized,
+                           b.average_unit_cost AS averageUnitCost,
+                           v.product_id AS productId,v.variant_name AS variantName,
+                           v.sku,p.name AS productName
+                    FROM inventory_balances b
+                    JOIN product_variants v ON v.id=b.variant_id
+                    JOIN products p ON p.id=v.product_id
+                    WHERE b.location_id=? AND b.variant_id=?
+                      AND p.active=1 AND p.archived_at IS NULL
+                    FOR UPDATE
+                    """, locationId, variantId);
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new IllegalArgumentException("The selected product variant has no active stock record at this location.");
+        }
+        int onHand = ((Number) stock.get("onHandQuantity")).intValue();
+        int reserved = ((Number) stock.get("reservedQuantity")).intValue();
+        int available = onHand - reserved;
+        if (available < quantity) {
+            throw new IllegalArgumentException("Only " + available + " unreserved units are available. Wastage cannot consume reserved stock.");
+        }
+        int newOnHand = onHand - quantity;
+        boolean costInitialized = Boolean.TRUE.equals(stock.get("costInitialized"))
+                || "1".equals(String.valueOf(stock.get("costInitialized")));
+        BigDecimal unitCost = costInitialized && stock.get("averageUnitCost") != null
+                ? new BigDecimal(String.valueOf(stock.get("averageUnitCost"))) : null;
+        String productName = String.valueOf(stock.get("productName"));
+        String variantName = String.valueOf(stock.get("variantName"));
+        String sku = String.valueOf(stock.get("sku"));
+        String movementReason = normalizedReason + (detail.isBlank() ? "" : ": " + detail);
+        int updated = jdbcTemplate.update("""
+                UPDATE inventory_balances
+                SET on_hand_quantity=?, version=version+1
+                WHERE location_id=? AND variant_id=?
+                  AND on_hand_quantity=? AND reserved_quantity=?
+                """, newOnHand, locationId, variantId, onHand, reserved);
+        if (updated != 1) throw new IllegalArgumentException("Stock changed while recording wastage. Refresh and try again.");
+
+        jdbcTemplate.update("""
+                INSERT INTO pos_wastage_entries
+                  (location_id,product_id,variant_id,product_name,variant_name,sku,
+                   reason_code,reason_detail,quantity,unit_cost_snapshot,idempotency_key,created_by)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                """, locationId, stock.get("productId"), variantId, productName, variantName, sku,
+                normalizedReason, detail.isBlank() ? null : detail, quantity, unitCost, key, username);
+        Long wastageId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        jdbcTemplate.update("""
+                INSERT INTO stock_movements
+                  (location_id,variant_id,movement_type,quantity_delta,reserved_delta,
+                   on_hand_after,reserved_after,reference_type,reference_id,idempotency_key,reason)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                """, locationId, variantId, "WASTAGE", -quantity, 0, newOnHand, reserved,
+                "WASTAGE", wastageId, "wastage-" + key, movementReason);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("id", wastageId);
+        response.put("quantity", quantity);
+        response.put("reasonCode", normalizedReason);
+        response.put("onHandQuantity", newOnHand);
+        response.put("availableQuantity", newOnHand - reserved);
+        response.put("estimatedCost", unitCost == null ? null : unitCost.multiply(BigDecimal.valueOf(quantity)));
+        response.put("duplicate", false);
+        return response;
+    }
+
+    private void validateWastageReportAccess(
+            Long locationId, LocalDate from, LocalDate to, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || from == null || to == null || to.isBefore(from)) {
+            throw new IllegalArgumentException("Location and a valid date range are required.");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new IllegalArgumentException("Wastage report date range cannot exceed 367 calendar days.");
+        }
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> getCustomerAnalytics(
             Long locationId, LocalDate from, LocalDate to, String username, String role
