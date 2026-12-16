@@ -650,9 +650,9 @@ public class PosReportService {
 
         Map<String, Object> totals = jdbcTemplate.queryForMap(activityCte + """
                 SELECT COUNT(*) AS totalCustomers,
-                       SUM(CASE WHEN period_visits > 0 THEN 1 ELSE 0 END) AS activeCustomers,
-                       SUM(CASE WHEN period_visits > 0 AND first_purchase >= ? THEN 1 ELSE 0 END) AS newCustomers,
-                       SUM(CASE WHEN period_visits > 0 AND first_purchase < ? THEN 1 ELSE 0 END) AS repeatCustomers,
+                       COALESCE(SUM(CASE WHEN period_visits > 0 THEN 1 ELSE 0 END), 0) AS activeCustomers,
+                       COALESCE(SUM(CASE WHEN period_visits > 0 AND first_purchase >= ? THEN 1 ELSE 0 END), 0) AS newCustomers,
+                       COALESCE(SUM(CASE WHEN period_visits > 0 AND first_purchase < ? THEN 1 ELSE 0 END), 0) AS repeatCustomers,
                        COALESCE(SUM(period_spend), 0) AS periodSpend,
                        COALESCE(SUM(period_visits), 0) AS periodVisits,
                        COALESCE(AVG(CASE WHEN period_visits > 0 THEN period_spend END), 0) AS averageCustomerSpend,
