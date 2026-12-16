@@ -115,6 +115,89 @@ public class PosDeliveryOrderService {
                 "%"+term+"%", "%"+term+"%");
     }
 
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> customerActivity(Long locationId, String period,
+            String search, String username, String role) {
+        access.assertCanAccess(username, role, locationId);
+        int days = switch (period == null ? "" : period.trim().toLowerCase(Locale.ROOT)) {
+            case "week", "7d", "week_ago" -> 7;
+            case "month", "30d", "month_ago" -> 30;
+            case "6months", "180d", "six_months" -> 180;
+            case "1year", "365d", "one_year" -> 365;
+            default -> throw new IllegalArgumentException("Choose Week ago, Month ago, 6 months ago or 1 year ago.");
+        };
+        String term = search == null ? "" : search.trim();
+        return jdbc.queryForList("""
+            WITH eligible AS (
+              SELECT s.id AS saleId, s.nmk_customer_id AS nmkCustomerId,
+                     s.customer_name AS customerName, s.customer_phone AS customerPhone,
+                     s.invoice_number AS invoiceNumber, s.created_at AS purchasedAt,
+                     s.grand_total AS grandTotal, s.balance_due AS balanceDue,
+                     p.category AS category,
+                     CASE
+                       WHEN NULLIF(TRIM(s.nmk_customer_id), '') IS NOT NULL THEN CONCAT('ID:', s.nmk_customer_id)
+                       WHEN LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10
+                         THEN CONCAT('PHONE:', RIGHT(REGEXP_REPLACE(s.customer_phone, '[^0-9]', ''), 10))
+                       ELSE CONCAT('SALE:', s.id)
+                     END AS customerKey
+              FROM pos_sales s
+              JOIN pos_sale_items si ON si.sale_id = s.id
+              JOIN products p ON p.id = si.product_id
+              WHERE s.location_id = ? AND UPPER(s.status) = 'COMPLETED'
+                AND (LOWER(p.category) LIKE '%eyeglass%'
+                  OR LOWER(p.category) LIKE '%power sunglasses%'
+                  OR LOWER(p.category) LIKE '%optical%lens%')
+            ), ranked AS (
+              SELECT e.*,
+                ROW_NUMBER() OVER (PARTITION BY customerKey ORDER BY purchasedAt DESC, saleId DESC) AS rn,
+                COUNT(*) OVER (PARTITION BY customerKey) AS prescriptionPurchaseCount,
+                SUM(grandTotal) OVER (PARTITION BY customerKey) AS prescriptionSpend
+              FROM eligible e
+            )
+            SELECT customerKey, nmkCustomerId, customerName, customerPhone,
+                   saleId AS latestSaleId, invoiceNumber AS latestInvoiceNumber,
+                   purchasedAt AS lastPurchaseAt, category AS latestCategory,
+                   grandTotal AS latestPurchaseTotal, balanceDue AS latestBalanceDue,
+                   prescriptionPurchaseCount, prescriptionSpend
+            FROM ranked
+            WHERE rn = 1 AND purchasedAt >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ? DAY)
+              AND (? = '' OR customerName LIKE ? OR customerPhone LIKE ? OR nmkCustomerId LIKE ? OR invoiceNumber LIKE ?)
+            ORDER BY purchasedAt DESC, customerName
+            LIMIT 500
+            """, locationId, days, term, "%"+term+"%", "%"+term+"%", "%"+term+"%", "%"+term+"%");
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> customerActivityDetails(Long locationId, String customerKey,
+            String username, String role) {
+        access.assertCanAccess(username, role, locationId);
+        if (customerKey == null || customerKey.isBlank() || customerKey.length() > 80)
+            throw new IllegalArgumentException("Invalid customer activity reference.");
+        return jdbc.queryForList("""
+            SELECT s.id AS saleId, s.invoice_number AS invoiceNumber, s.created_at AS purchasedAt,
+                   s.grand_total AS grandTotal, s.balance_due AS balanceDue,
+                   s.customer_name AS customerName, s.customer_phone AS customerPhone,
+                   si.id AS saleItemId, si.product_name AS productName, si.quantity,
+                   si.line_total AS lineTotal, p.category,
+                   si.prescription_json AS prescriptionJson, si.lens_details_json AS lensDetailsJson,
+                   si.prescription_type AS prescriptionType, si.lens_type AS lensType
+            FROM pos_sales s
+            JOIN pos_sale_items si ON si.sale_id = s.id
+            JOIN products p ON p.id = si.product_id
+            WHERE s.location_id = ? AND UPPER(s.status) = 'COMPLETED'
+              AND (LOWER(p.category) LIKE '%eyeglass%'
+                OR LOWER(p.category) LIKE '%power sunglasses%'
+                OR LOWER(p.category) LIKE '%optical%lens%')
+              AND CASE
+                WHEN NULLIF(TRIM(s.nmk_customer_id), '') IS NOT NULL THEN CONCAT('ID:', s.nmk_customer_id)
+                WHEN LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10
+                  THEN CONCAT('PHONE:', RIGHT(REGEXP_REPLACE(s.customer_phone, '[^0-9]', ''), 10))
+                ELSE CONCAT('SALE:', s.id)
+              END = ?
+            ORDER BY s.created_at DESC, s.id DESC, si.id
+            """, locationId, customerKey);
+    }
+
     @Transactional
     public Map<String,Object> updateStatus(Long id, String nextStatus, String username, String role) {
         Map<String,Object> order = jdbc.queryForMap(
