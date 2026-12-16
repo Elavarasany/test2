@@ -948,7 +948,7 @@ public class PosReportService {
                       WHERE inventory_location_id=? AND payment_status='PAID' AND order_date>=? AND order_date<?),0)
                   ) AS discounts
                 """,locationId,start,end,locationId,start,end,locationId,start,end,
-                locationId,start,end,locationId,start,end,locationId,start,end);
+                locationId,start,end,locationId,start,end);
         Map<String, Object> returnCost = jdbcTemplate.queryForMap("""
                 SELECT
                   (SELECT COALESCE(SUM(i.quantity*i.unit_cost_snapshot),0)
