@@ -202,6 +202,65 @@ public class PosReportService {
     }
 
     @Transactional(readOnly = true)
+    public Map<String, Object> getCustomerSummary(
+            Long locationId, LocalDate from, LocalDate to, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || from == null || to == null || to.isBefore(from)) {
+            throw new IllegalArgumentException("Location and a valid date range are required");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new IllegalArgumentException("Customer summary date range cannot exceed 367 calendar days");
+        }
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+
+        var start = from.atStartOfDay();
+        var end = to.plusDays(1).atStartOfDay();
+        Map<String, Object> summary = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS activeCustomers,
+                       COALESCE(SUM(CASE WHEN first_purchase >= ? THEN 1 ELSE 0 END), 0) AS newCustomers,
+                       COALESCE(SUM(CASE WHEN first_purchase < ? THEN 1 ELSE 0 END), 0) AS repeatCustomers
+                FROM (
+                    SELECT customer_key, MIN(purchased_at) AS first_purchase
+                    FROM (
+                        SELECT COALESCE(
+                                   NULLIF(TRIM(s.nmk_customer_id), ''),
+                                   CASE WHEN s.customer_id IS NOT NULL THEN CONCAT('CUSTOMER-', s.customer_id) END,
+                                   CASE WHEN LENGTH(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '')) >= 10
+                                        THEN CONCAT('PHONE-', RIGHT(REGEXP_REPLACE(s.customer_phone, '[^0-9]', ''), 10)) END
+                               ) AS customer_key,
+                               s.created_at AS purchased_at
+                        FROM pos_sales s
+                        WHERE s.location_id = ? AND s.status = 'COMPLETED'
+                        UNION ALL
+                        SELECT COALESCE(
+                                   NULLIF(TRIM(o.nmk_customer_id), ''),
+                                   CASE WHEN o.customer_id IS NOT NULL THEN CONCAT('CUSTOMER-', o.customer_id) END,
+                                   CASE WHEN LENGTH(REGEXP_REPLACE(COALESCE(o.phone, ''), '[^0-9]', '')) >= 10
+                                        THEN CONCAT('PHONE-', RIGHT(REGEXP_REPLACE(o.phone, '[^0-9]', ''), 10)) END
+                               ) AS customer_key,
+                               o.order_date AS purchased_at
+                        FROM customer_orders o
+                        WHERE o.inventory_location_id = ? AND o.payment_status = 'PAID'
+                    ) customer_activity
+                    WHERE customer_key IS NOT NULL
+                    GROUP BY customer_key
+                    HAVING SUM(CASE WHEN purchased_at >= ? AND purchased_at < ? THEN 1 ELSE 0 END) > 0
+                ) active_customer_activity
+                """, start, start, locationId, locationId, start, end);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("locationId", locationId);
+        result.put("from", from);
+        result.put("to", to);
+        result.put("activeCustomers", ((Number) summary.get("activeCustomers")).longValue());
+        result.put("newCustomers", ((Number) summary.get("newCustomers")).longValue());
+        result.put("repeatCustomers", ((Number) summary.get("repeatCustomers")).longValue());
+        return result;
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> getCostingReport(
             Long locationId, LocalDate from, LocalDate to, String username, String role
     ) {
