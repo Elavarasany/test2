@@ -908,6 +908,206 @@ public class PosReportService {
         return result;
     }
 
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getFinancialReports(
+            Long locationId, LocalDate from, LocalDate to, String username, String role
+    ) {
+        if (locationId == null || locationId <= 0 || from == null || to == null || to.isBefore(from)) {
+            throw new IllegalArgumentException("Location and a valid date range are required.");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new IllegalArgumentException("Financial report date range cannot exceed 367 calendar days.");
+        }
+        if (locationAccessService != null) locationAccessService.assertCanAccess(username, role, locationId);
+        locationRepository.findById(locationId)
+                .orElseThrow(() -> new InventoryNotFoundException("Inventory location was not found"));
+        var start = from.atStartOfDay();
+        var end = to.plusDays(1).atStartOfDay();
+
+        Map<String, Object> sales = jdbcTemplate.queryForMap("""
+                SELECT
+                  COALESCE((SELECT SUM(subtotal) FROM pos_sales
+                    WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0)
+                  + COALESCE((SELECT SUM(total_amount) FROM customer_orders
+                    WHERE inventory_location_id=? AND payment_status='PAID' AND order_date>=? AND order_date<?),0) AS grossSales,
+                  COALESCE((SELECT SUM(discount_amount) FROM pos_sales
+                    WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0) AS discounts
+                """, locationId,start,end,locationId,start,end,locationId,start,end);
+        Map<String, Object> returnCost = jdbcTemplate.queryForMap("""
+                SELECT COALESCE(SUM(CASE WHEN i.restock_disposition='RESTOCK'
+                                  THEN i.quantity*i.unit_cost_snapshot ELSE 0 END),0) AS returnedStockCost,
+                       COALESCE(SUM(CASE WHEN i.restock_disposition='RESTOCK'
+                                  AND i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedRestockLines,
+                       COALESCE(SUM(CASE WHEN r.return_type='RETURN' THEN r.refund_total ELSE 0 END),0) AS posRefunds
+                FROM pos_returns r JOIN pos_sales s ON s.id=r.sale_id
+                LEFT JOIN pos_return_items i ON i.return_id=r.id
+                WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
+                """,locationId,start,end);
+        BigDecimal onlineRefunds = Optional.ofNullable(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(amount_paise),0)/100.0 FROM order_refunds r
+                JOIN customer_orders o ON o.id=r.order_id
+                WHERE o.inventory_location_id=? AND r.status='PROCESSED' AND r.created_at>=? AND r.created_at<?
+                """,BigDecimal.class,locationId,start,end)).orElse(ZERO);
+        Map<String,Object> cost = jdbcTemplate.queryForMap("""
+                SELECT
+                  (SELECT COALESCE(SUM(quantity*unit_cost_snapshot),0) FROM pos_sale_items i
+                   JOIN pos_sales s ON s.id=i.sale_id
+                   WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?) +
+                  (SELECT COALESCE(SUM(quantity*unit_cost_snapshot),0) FROM order_items i
+                   JOIN customer_orders o ON o.id=i.order_id
+                   WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?) AS grossCogs,
+                  (SELECT COUNT(*) FROM pos_sale_items i JOIN pos_sales s ON s.id=i.sale_id
+                   WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<? AND i.unit_cost_snapshot IS NULL) +
+                  (SELECT COUNT(*) FROM order_items i JOIN customer_orders o ON o.id=i.order_id
+                   WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<? AND i.unit_cost_snapshot IS NULL) AS uncostedSaleLines
+                """,locationId,start,end,locationId,start,end,locationId,start,end,locationId,start,end);
+        Map<String,Object> inventory = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS trackedVariants,
+                       COALESCE(SUM(CASE WHEN cost_initialized=1 THEN 1 ELSE 0 END),0) AS costedVariants,
+                       COALESCE(SUM(CASE WHEN cost_initialized=0 AND on_hand_quantity>0 THEN 1 ELSE 0 END),0) AS uncostedVariants,
+                       COALESCE(SUM(CASE WHEN cost_initialized=1 THEN on_hand_quantity*average_unit_cost ELSE 0 END),0) AS knownInventoryValue
+                FROM inventory_balances WHERE location_id=?
+                """,locationId);
+        Map<String,Object> expenseTotals = jdbcTemplate.queryForMap("""
+                SELECT COUNT(*) AS expenseCount,COALESCE(SUM(amount),0) AS totalExpenses
+                FROM pos_operating_expenses
+                WHERE location_id=? AND expense_date>=? AND expense_date<?
+                """,locationId,from,to.plusDays(1));
+        List<Map<String,Object>> expenseBreakdown = jdbcTemplate.queryForList("""
+                SELECT category,COUNT(*) AS entryCount,SUM(amount) AS amount
+                FROM pos_operating_expenses
+                WHERE location_id=? AND expense_date>=? AND expense_date<?
+                GROUP BY category ORDER BY amount DESC,category
+                """,locationId,from,to.plusDays(1));
+        List<Map<String,Object>> expenseEntries = jdbcTemplate.queryForList("""
+                SELECT id,expense_number AS voucher,item_name AS item,category,
+                       payment_mode AS paymentMode,amount,expense_date AS expenseDate,
+                       notes,created_by AS recordedBy,recorded_at AS recordedAt
+                FROM pos_operating_expenses
+                WHERE location_id=? AND expense_date>=? AND expense_date<?
+                ORDER BY expense_date DESC,id DESC LIMIT 500
+                """,locationId,from,to.plusDays(1));
+        List<Map<String,Object>> monthlyRows = jdbcTemplate.queryForList("""
+                SELECT month_start AS periodStart,
+                       SUM(gross_sales) AS grossSales,SUM(discounts) AS discounts,
+                       SUM(refunds) AS refunds,SUM(cogs) AS grossCogs,
+                       SUM(uncosted_lines) AS uncostedSaleLines,
+                       SUM(expenses) AS expenses
+                FROM (
+                  SELECT DATE_FORMAT(s.created_at,'%Y-%m-01') AS month_start,
+                         SUM(s.subtotal) AS gross_sales,SUM(s.discount_amount) AS discounts,
+                         0 AS refunds,0 AS cogs,0 AS uncosted_lines,0 AS expenses
+                  FROM pos_sales s WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
+                  GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
+                  UNION ALL
+                  SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),SUM(o.total_amount),0,0,0,0,0
+                  FROM customer_orders o WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
+                  GROUP BY DATE_FORMAT(o.order_date,'%Y-%m-01')
+                  UNION ALL
+                  SELECT DATE_FORMAT(s.created_at,'%Y-%m-01'),0,0,
+                         SUM(CASE WHEN r.return_type='RETURN' THEN r.refund_total ELSE 0 END),0,0,0
+                  FROM pos_returns r JOIN pos_sales s ON s.id=r.sale_id
+                  WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
+                  GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
+                  UNION ALL
+                  SELECT DATE_FORMAT(s.created_at,'%Y-%m-01'),0,0,0,
+                         SUM(i.quantity*i.unit_cost_snapshot),SUM(CASE WHEN i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0
+                  FROM pos_sale_items i JOIN pos_sales s ON s.id=i.sale_id
+                  WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
+                  GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
+                  UNION ALL
+                  SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),0,0,0,
+                         SUM(i.quantity*i.unit_cost_snapshot),SUM(CASE WHEN i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0
+                  FROM order_items i JOIN customer_orders o ON o.id=i.order_id
+                  WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
+                  GROUP BY DATE_FORMAT(o.order_date,'%Y-%m-01')
+                  UNION ALL
+                  SELECT DATE_FORMAT(e.expense_date,'%Y-%m-01'),0,0,0,0,0,SUM(e.amount)
+                  FROM pos_operating_expenses e WHERE e.location_id=? AND e.expense_date>=? AND e.expense_date<?
+                  GROUP BY DATE_FORMAT(e.expense_date,'%Y-%m-01')
+                ) monthly
+                GROUP BY month_start ORDER BY month_start
+                """,locationId,start,end,locationId,start,end,locationId,start,end,
+                locationId,start,end,locationId,start,end,locationId,from,to.plusDays(1));
+        BigDecimal grossSales=new BigDecimal(String.valueOf(sales.get("grossSales")));
+        BigDecimal discounts=new BigDecimal(String.valueOf(sales.get("discounts")));
+        BigDecimal refunds=new BigDecimal(String.valueOf(returnCost.get("posRefunds"))).add(onlineRefunds);
+        BigDecimal netSales=grossSales.subtract(discounts).subtract(refunds);
+        BigDecimal grossCogs=new BigDecimal(String.valueOf(cost.get("grossCogs")));
+        BigDecimal returnedCost=new BigDecimal(String.valueOf(returnCost.get("returnedStockCost")));
+        BigDecimal netCogs=grossCogs.subtract(returnedCost);
+        BigDecimal expenses=new BigDecimal(String.valueOf(expenseTotals.get("totalExpenses")));
+        long uncostedSaleLines=((Number)cost.get("uncostedSaleLines")).longValue();
+        long uncostedRestockLines=((Number)returnCost.get("uncostedRestockLines")).longValue();
+        boolean costingComplete=uncostedSaleLines==0 && uncostedRestockLines==0;
+        BigDecimal grossProfit=costingComplete?netSales.subtract(netCogs):null;
+        BigDecimal operatingProfit=costingComplete?grossProfit.subtract(expenses):null;
+        boolean inventoryComplete=((Number)inventory.get("uncostedVariants")).longValue()==0;
+        BigDecimal knownInventory=new BigDecimal(String.valueOf(inventory.get("knownInventoryValue")));
+        List<Map<String,Object>> trends=new ArrayList<>();
+        for(Map<String,Object> row:monthlyRows){
+            BigDecimal mGross=new BigDecimal(String.valueOf(row.get("grossSales")));
+            BigDecimal mDiscount=new BigDecimal(String.valueOf(row.get("discounts")));
+            BigDecimal mRefund=new BigDecimal(String.valueOf(row.get("refunds")));
+            BigDecimal mCogs=new BigDecimal(String.valueOf(row.get("grossCogs")));
+            BigDecimal mExpense=new BigDecimal(String.valueOf(row.get("expenses")));
+            boolean mCostingComplete=((Number)row.get("uncostedSaleLines")).longValue()==0;
+            Map<String,Object> point=new LinkedHashMap<>();
+            point.put("periodStart",row.get("periodStart"));
+            point.put("netSales",mGross.subtract(mDiscount).subtract(mRefund));
+            point.put("grossProfit",mCostingComplete?mGross.subtract(mDiscount).subtract(mRefund).subtract(mCogs):null);
+            point.put("operatingExpenses",mExpense);
+            point.put("netOperatingProfit",mCostingComplete?mGross.subtract(mDiscount).subtract(mRefund).subtract(mCogs).subtract(mExpense):null);
+            trends.add(point);
+        }
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("locationId",locationId);result.put("from",from);result.put("to",to);
+        result.put("grossSales",grossSales);result.put("discounts",discounts);result.put("refunds",refunds);
+        result.put("netSales",netSales);result.put("grossCogs",grossCogs);result.put("returnedStockCost",returnedCost);
+        result.put("netCogs",netCogs);result.put("grossProfit",grossProfit);result.put("operatingExpenses",expenses);
+        result.put("expenseCount",expenseTotals.get("expenseCount"));result.put("netOperatingProfit",operatingProfit);
+        result.put("profitabilityComplete",costingComplete);result.put("uncostedSaleLines",uncostedSaleLines);
+        result.put("uncostedRestockLines",uncostedRestockLines);
+        result.put("inventoryValue",inventoryComplete?knownInventory.setScale(2,java.math.RoundingMode.HALF_UP):null);
+        result.put("knownInventoryValue",knownInventory);result.put("inventoryValuationComplete",inventoryComplete);
+        result.put("uncostedInventoryVariants",inventory.get("uncostedVariants"));
+        result.put("monthlyTrends",trends);result.put("expenseBreakdown",expenseBreakdown);
+        result.put("expenseEntries",expenseEntries);
+        return result;
+    }
+
+    @Transactional
+    public Map<String,Object> recordOperatingExpense(
+            Long locationId,String item,String category,String paymentMode,BigDecimal amount,
+            LocalDate expenseDate,String notes,String username,String role
+    ){
+        if(locationId==null||locationId<=0||item==null||item.isBlank()||item.trim().length()>180
+                ||category==null||paymentMode==null||amount==null||amount.signum()<=0
+                ||amount.scale()>2||amount.compareTo(new BigDecimal("999999999.99"))>0||expenseDate==null){
+            throw new IllegalArgumentException("Enter a valid expense item, category, payment mode, amount and date.");
+        }
+        Set<String> categories=Set.of("FIXED_PAYROLL","FIXED_RENT","UTILITIES","OPERATIONS","MAINTENANCE","OTHER");
+        Set<String> modes=Set.of("CASH","UPI","CARD","BANK_TRANSFER","CHEQUE");
+        String cat=category.trim().toUpperCase(Locale.ROOT),mode=paymentMode.trim().toUpperCase(Locale.ROOT);
+        if(!categories.contains(cat)||!modes.contains(mode))throw new IllegalArgumentException("Choose a supported expense category and payment mode.");
+        if(expenseDate.isAfter(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))))throw new IllegalArgumentException("Expense date cannot be in the future.");
+        if(notes!=null&&notes.length()>500)throw new IllegalArgumentException("Expense notes cannot exceed 500 characters.");
+        if(locationAccessService!=null)locationAccessService.assertCanAccess(username,role,locationId);
+        locationRepository.findById(locationId).orElseThrow(()->new InventoryNotFoundException("Inventory location was not found"));
+        Long id=jdbcTemplate.queryForObject("""
+                INSERT INTO pos_operating_expenses
+                  (location_id,item_name,category,payment_mode,amount,expense_date,notes,created_by)
+                VALUES (?,?,?,?,?,?,?,?)
+                """,Long.class,locationId,item.trim(),cat,mode,amount,expenseDate,notes==null||notes.isBlank()?null:notes.trim(),username);
+        String voucher="EXP-"+String.format(Locale.ROOT,"%06d",id);
+        jdbcTemplate.update("UPDATE pos_operating_expenses SET expense_number=? WHERE id=?",voucher,id);
+        Map<String,Object> response=new LinkedHashMap<>();
+        response.put("id",id);response.put("voucher",voucher);response.put("amount",amount);
+        response.put("category",cat);response.put("expenseDate",expenseDate);
+        return response;
+    }
+
     private static class ReportAccumulator {
         private int transactionCount;
         private BigDecimal subtotal = ZERO;
