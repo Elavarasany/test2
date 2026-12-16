@@ -354,7 +354,7 @@ public class PosReportService {
                 WHERE a.purchased_at >= ? AND a.purchased_at < ?
                 GROUP BY DATE_FORMAT(a.purchased_at, '%Y-%m-01')
                 ORDER BY month
-                """, baseArgs.toArray());
+                """, locationId, locationId, start, end, start, end, start, end);
 
         long active = ((Number) totals.get("activeCustomers")).longValue();
         long repeat = ((Number) totals.get("repeatCustomers")).longValue();
