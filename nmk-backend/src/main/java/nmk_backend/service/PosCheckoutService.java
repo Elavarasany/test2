@@ -778,7 +778,7 @@ public class PosCheckoutService {
             sale.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
         }
 
-        saleRepository.saveAndFlush(sale);
+        saleRepository.saveAndFlush(sale);\n\n        // Delivery tracking is linked to the completed POS sale; payment and collection remain separate.\n        if (deliveryOrderService != null) {\n            deliveryOrderService.createFromSale(sale.getId(), authenticatedUsername);\n        }
 
         if (customerKey != null
                 && (walletEarned.compareTo(ZERO) > 0 || walletRedeem.compareTo(ZERO) > 0)) {
