@@ -25,6 +25,27 @@ public class PosDeliveryOrderController {
         }
     }
 
+    @GetMapping("/delivery-orders/customer-activity")
+    public ResponseEntity<?> customerActivity(@RequestParam Long locationId,
+            @RequestParam(defaultValue = "month") String period,
+            @RequestParam(defaultValue = "") String search, Authentication auth) {
+        try {
+            return ResponseEntity.ok(service.customerActivity(locationId, period, search, auth.getName(), role(auth)));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @GetMapping("/delivery-orders/customer-activity/{customerKey}")
+    public ResponseEntity<?> customerActivityDetails(@RequestParam Long locationId,
+            @PathVariable String customerKey, Authentication auth) {
+        try {
+            return ResponseEntity.ok(service.customerActivityDetails(locationId, customerKey, auth.getName(), role(auth)));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        }
+    }
+
     @PatchMapping("/delivery-orders/{id}/status")
     public ResponseEntity<?> status(@PathVariable Long id, @RequestBody Map<String,Object> body,
                                     Authentication auth) {
