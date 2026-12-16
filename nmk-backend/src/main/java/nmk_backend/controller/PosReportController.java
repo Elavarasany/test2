@@ -84,6 +84,24 @@ public class PosReportController {
             ));
         }
     }
+    @GetMapping("/customers")
+    public ResponseEntity<?> getCustomerSummary(
+            @RequestParam Long locationId,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            Authentication authentication
+    ) {
+        try {
+            return ResponseEntity.ok(reportService.getCustomerSummary(
+                    locationId, from, to, authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null ? "Invalid customer summary request" : exception.getMessage()
+            ));
+        }
+    }
+
     @GetMapping("/costing")
     public ResponseEntity<?> getCostingReport(
             @RequestParam Long locationId,
