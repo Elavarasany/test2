@@ -929,21 +929,21 @@ public class PosReportService {
                 SELECT
                   COALESCE((SELECT SUM(subtotal) FROM pos_sales
                     WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0)
-                  + COALESCE((SELECT SUM(lines.gross_amount) FROM (
+                  + COALESCE((SELECT SUM(order_totals.gross_amount) FROM (
                       SELECT i.order_id,SUM(i.quantity*i.price) AS gross_amount
                       FROM order_items i JOIN customer_orders o ON o.id=i.order_id
                       WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
                       GROUP BY i.order_id
-                    ) lines),0) AS grossSales,
+                    ) order_totals),0) AS grossSales,
                   COALESCE((SELECT SUM(discount_amount) FROM pos_sales
                     WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0)
                   + GREATEST(0,
-                    COALESCE((SELECT SUM(lines.gross_amount) FROM (
+                    COALESCE((SELECT SUM(order_totals.gross_amount) FROM (
                       SELECT i.order_id,SUM(i.quantity*i.price) AS gross_amount
                       FROM order_items i JOIN customer_orders o ON o.id=i.order_id
                       WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
                       GROUP BY i.order_id
-                    ) lines),0)
+                    ) order_totals),0)
                     - COALESCE((SELECT SUM(total_amount) FROM customer_orders
                       WHERE inventory_location_id=? AND payment_status='PAID' AND order_date>=? AND order_date<?),0)
                   ) AS discounts
@@ -1024,13 +1024,13 @@ public class PosReportService {
                   GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
                   UNION ALL
                   SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),
-                         SUM(lines.gross_amount),
-                         GREATEST(0,SUM(lines.gross_amount)-SUM(o.total_amount)),
+                         SUM(order_totals.gross_amount),
+                         GREATEST(0,SUM(order_totals.gross_amount)-SUM(o.total_amount)),
                          0,0,0,0,0,0
                   FROM customer_orders o JOIN (
                     SELECT order_id,SUM(quantity*price) AS gross_amount
                     FROM order_items GROUP BY order_id
-                  ) lines ON lines.order_id=o.id
+                  ) order_totals ON order_totals.order_id=o.id
                   WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
                   GROUP BY DATE_FORMAT(o.order_date,'%Y-%m-01')
                   UNION ALL
