@@ -310,22 +310,29 @@ public class PosReportService {
                   AND quantity_delta<>0
                 """, locationId, start, end);
         List<Map<String, Object>> productVelocity = jdbcTemplate.queryForList("""
-                SELECT i.product_id AS productId, MAX(i.product_name) AS productName,
-                       i.variant_id AS variantId, MAX(i.sku) AS sku,
-                       COALESCE(SUM(i.quantity),0) AS unitsSold,
-                       COALESCE(SUM(i.line_total),0) AS salesValue,
+                SELECT sold.product_id AS productId, MAX(sold.product_name) AS productName,
+                       sold.variant_id AS variantId, MAX(sold.sku) AS sku,
+                       COALESCE(SUM(sold.quantity),0) AS unitsSold,
+                       COALESCE(SUM(sold.line_value),0) AS salesValue,
                        COALESCE(MAX(b.on_hand_quantity-b.reserved_quantity),0) AS availableQuantity,
                        COALESCE(MAX(CASE WHEN b.cost_initialized=1
                            THEN b.on_hand_quantity*b.average_unit_cost ELSE NULL END),0) AS stockValue
-                FROM pos_sale_items i
-                JOIN pos_sales s ON s.id=i.sale_id
-                LEFT JOIN inventory_balances b ON b.location_id=s.location_id AND b.variant_id=i.variant_id
-                WHERE s.location_id=? AND s.status='COMPLETED'
-                  AND s.created_at>=? AND s.created_at<?
-                GROUP BY i.product_id,i.variant_id
+                FROM (
+                    SELECT i.product_id,i.variant_id,i.product_name,i.sku,i.quantity,i.line_total AS line_value
+                    FROM pos_sale_items i JOIN pos_sales s ON s.id=i.sale_id
+                    WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
+                    UNION ALL
+                    SELECT i.product_id,i.variant_id,i.product_name,i.variant_sku AS sku,
+                           i.quantity,(i.quantity*i.price) AS line_value
+                    FROM order_items i JOIN customer_orders o ON o.id=i.order_id
+                    WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
+                      AND i.variant_id IS NOT NULL
+                ) sold
+                LEFT JOIN inventory_balances b ON b.location_id=? AND b.variant_id=sold.variant_id
+                GROUP BY sold.product_id,sold.variant_id
                 ORDER BY unitsSold DESC,salesValue DESC
                 LIMIT 30
-                """, locationId, start, end);
+                """, locationId, start, end, locationId, start, end, locationId);
         List<Map<String, Object>> restockWatchlist = jdbcTemplate.queryForList("""
                 SELECT p.id AS productId,p.name AS productName,v.id AS variantId,
                        v.sku AS sku,v.variant_name AS variantName,
