@@ -5,7 +5,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;\nimport java.util.Objects;
+import java.util.Map;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/api/admin/pos")
