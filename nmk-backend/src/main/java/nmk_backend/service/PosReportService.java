@@ -935,15 +935,21 @@ public class PosReportService {
                     WHERE location_id=? AND status='COMPLETED' AND created_at>=? AND created_at<?),0) AS discounts
                 """, locationId,start,end,locationId,start,end,locationId,start,end);
         Map<String, Object> returnCost = jdbcTemplate.queryForMap("""
-                SELECT COALESCE(SUM(CASE WHEN i.restock_disposition='RESTOCK'
-                                  THEN i.quantity*i.unit_cost_snapshot ELSE 0 END),0) AS returnedStockCost,
-                       COALESCE(SUM(CASE WHEN i.restock_disposition='RESTOCK'
-                                  AND i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0) AS uncostedRestockLines,
-                       COALESCE(SUM(CASE WHEN r.return_type='RETURN' THEN r.refund_total ELSE 0 END),0) AS posRefunds
-                FROM pos_returns r JOIN pos_sales s ON s.id=r.sale_id
-                LEFT JOIN pos_return_items i ON i.return_id=r.id
-                WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
-                """,locationId,start,end);
+                SELECT
+                  (SELECT COALESCE(SUM(i.quantity*i.unit_cost_snapshot),0)
+                   FROM pos_return_items i JOIN pos_returns r ON r.id=i.return_id
+                   JOIN pos_sales s ON s.id=r.sale_id
+                   WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
+                     AND i.restock_disposition='RESTOCK') AS returnedStockCost,
+                  (SELECT COUNT(*) FROM pos_return_items i JOIN pos_returns r ON r.id=i.return_id
+                   JOIN pos_sales s ON s.id=r.sale_id
+                   WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
+                     AND i.restock_disposition='RESTOCK' AND i.unit_cost_snapshot IS NULL) AS uncostedRestockLines,
+                  (SELECT COALESCE(SUM(r.refund_total),0) FROM pos_returns r
+                   JOIN pos_sales s ON s.id=r.sale_id
+                   WHERE s.location_id=? AND r.status='COMPLETED' AND r.return_type='RETURN'
+                     AND r.created_at>=? AND r.created_at<?) AS posRefunds
+                """,locationId,start,end,locationId,start,end,locationId,start,end);
         BigDecimal onlineRefunds = Optional.ofNullable(jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(amount_paise),0)/100.0 FROM order_refunds r
                 JOIN customer_orders o ON o.id=r.order_id
@@ -991,45 +997,59 @@ public class PosReportService {
         List<Map<String,Object>> monthlyRows = jdbcTemplate.queryForList("""
                 SELECT month_start AS periodStart,
                        SUM(gross_sales) AS grossSales,SUM(discounts) AS discounts,
-                       SUM(refunds) AS refunds,SUM(cogs) AS grossCogs,
-                       SUM(uncosted_lines) AS uncostedSaleLines,
-                       SUM(expenses) AS expenses
+                       SUM(refunds) AS refunds,SUM(gross_cogs) AS grossCogs,
+                       SUM(uncosted_lines) AS uncostedSaleLines,SUM(expenses) AS expenses,
+                       SUM(returned_cost) AS returnedStockCost,
+                       SUM(uncosted_return_lines) AS uncostedRestockLines
                 FROM (
                   SELECT DATE_FORMAT(s.created_at,'%Y-%m-01') AS month_start,
                          SUM(s.subtotal) AS gross_sales,SUM(s.discount_amount) AS discounts,
-                         0 AS refunds,0 AS cogs,0 AS uncosted_lines,0 AS expenses
+                         0 AS refunds,0 AS gross_cogs,0 AS uncosted_lines,0 AS expenses,0 AS returned_cost,0 AS uncosted_return_lines
                   FROM pos_sales s WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
                   GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
                   UNION ALL
-                  SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),SUM(o.total_amount),0,0,0,0,0
+                  SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),SUM(o.total_amount),0,0,0,0,0,0,0
                   FROM customer_orders o WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
                   GROUP BY DATE_FORMAT(o.order_date,'%Y-%m-01')
                   UNION ALL
-                  SELECT DATE_FORMAT(s.created_at,'%Y-%m-01'),0,0,
-                         SUM(CASE WHEN r.return_type='RETURN' THEN r.refund_total ELSE 0 END),0,0,0
+                  SELECT DATE_FORMAT(r.created_at,'%Y-%m-01'),0,0,SUM(r.refund_total),0,0,0,0,0
                   FROM pos_returns r JOIN pos_sales s ON s.id=r.sale_id
-                  WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
-                  GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
+                  WHERE s.location_id=? AND r.status='COMPLETED' AND r.return_type='RETURN' AND r.created_at>=? AND r.created_at<?
+                  GROUP BY DATE_FORMAT(r.created_at,'%Y-%m-01')
+                  UNION ALL
+                  SELECT DATE_FORMAT(r.created_at,'%Y-%m-01'),0,0,SUM(r.amount_paise)/100.0,0,0,0,0,0
+                  FROM order_refunds r JOIN customer_orders o ON o.id=r.order_id
+                  WHERE o.inventory_location_id=? AND r.status='PROCESSED' AND r.created_at>=? AND r.created_at<?
+                  GROUP BY DATE_FORMAT(r.created_at,'%Y-%m-01')
                   UNION ALL
                   SELECT DATE_FORMAT(s.created_at,'%Y-%m-01'),0,0,0,
-                         SUM(i.quantity*i.unit_cost_snapshot),SUM(CASE WHEN i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0
+                         COALESCE(SUM(i.quantity*i.unit_cost_snapshot),0),SUM(CASE WHEN i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0,0,0
                   FROM pos_sale_items i JOIN pos_sales s ON s.id=i.sale_id
                   WHERE s.location_id=? AND s.status='COMPLETED' AND s.created_at>=? AND s.created_at<?
                   GROUP BY DATE_FORMAT(s.created_at,'%Y-%m-01')
                   UNION ALL
                   SELECT DATE_FORMAT(o.order_date,'%Y-%m-01'),0,0,0,
-                         SUM(i.quantity*i.unit_cost_snapshot),SUM(CASE WHEN i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0
+                         COALESCE(SUM(i.quantity*i.unit_cost_snapshot),0),SUM(CASE WHEN i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END),0,0,0
                   FROM order_items i JOIN customer_orders o ON o.id=i.order_id
                   WHERE o.inventory_location_id=? AND o.payment_status='PAID' AND o.order_date>=? AND o.order_date<?
                   GROUP BY DATE_FORMAT(o.order_date,'%Y-%m-01')
                   UNION ALL
-                  SELECT DATE_FORMAT(e.expense_date,'%Y-%m-01'),0,0,0,0,0,SUM(e.amount)
+                  SELECT DATE_FORMAT(r.created_at,'%Y-%m-01'),0,0,0,0,0,0,
+                         COALESCE(SUM(i.quantity*i.unit_cost_snapshot),0),
+                         SUM(CASE WHEN i.unit_cost_snapshot IS NULL THEN 1 ELSE 0 END)
+                  FROM pos_return_items i JOIN pos_returns r ON r.id=i.return_id
+                  JOIN pos_sales s ON s.id=r.sale_id
+                  WHERE s.location_id=? AND r.status='COMPLETED' AND r.created_at>=? AND r.created_at<?
+                    AND i.restock_disposition='RESTOCK'
+                  GROUP BY DATE_FORMAT(r.created_at,'%Y-%m-01')
+                  UNION ALL
+                  SELECT DATE_FORMAT(e.expense_date,'%Y-%m-01'),0,0,0,0,0,SUM(e.amount),0,0
                   FROM pos_operating_expenses e WHERE e.location_id=? AND e.expense_date>=? AND e.expense_date<?
                   GROUP BY DATE_FORMAT(e.expense_date,'%Y-%m-01')
                 ) monthly
                 GROUP BY month_start ORDER BY month_start
-                """,locationId,start,end,locationId,start,end,locationId,start,end,
-                locationId,start,end,locationId,start,end,locationId,from,to.plusDays(1));
+                """,locationId,start,end,locationId,start,end,locationId,start,end,locationId,start,end,
+                locationId,start,end,locationId,start,end,locationId,start,end,locationId,from,to.plusDays(1));
         BigDecimal grossSales=new BigDecimal(String.valueOf(sales.get("grossSales")));
         BigDecimal discounts=new BigDecimal(String.valueOf(sales.get("discounts")));
         BigDecimal refunds=new BigDecimal(String.valueOf(returnCost.get("posRefunds"))).add(onlineRefunds);
@@ -1050,9 +1070,9 @@ public class PosReportService {
             BigDecimal mGross=new BigDecimal(String.valueOf(row.get("grossSales")));
             BigDecimal mDiscount=new BigDecimal(String.valueOf(row.get("discounts")));
             BigDecimal mRefund=new BigDecimal(String.valueOf(row.get("refunds")));
-            BigDecimal mCogs=new BigDecimal(String.valueOf(row.get("grossCogs")));
+            BigDecimal mCogs=new BigDecimal(String.valueOf(row.get("grossCogs"))).subtract(new BigDecimal(String.valueOf(row.get("returnedStockCost"))));
             BigDecimal mExpense=new BigDecimal(String.valueOf(row.get("expenses")));
-            boolean mCostingComplete=((Number)row.get("uncostedSaleLines")).longValue()==0;
+            boolean mCostingComplete=((Number)row.get("uncostedSaleLines")).longValue()==0 && ((Number)row.get("uncostedRestockLines")).longValue()==0;
             Map<String,Object> point=new LinkedHashMap<>();
             point.put("periodStart",row.get("periodStart"));
             point.put("netSales",mGross.subtract(mDiscount).subtract(mRefund));
