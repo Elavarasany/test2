@@ -177,6 +177,50 @@ public class PosReportController {
     }
 
 
+
+    @GetMapping("/financial-reports")
+    public ResponseEntity<?> getFinancialReports(
+            @RequestParam Long locationId,
+            @RequestParam LocalDate from,
+            @RequestParam LocalDate to,
+            Authentication authentication
+    ) {
+        try {
+            return ResponseEntity.ok(reportService.getFinancialReports(
+                    locationId, from, to, authentication.getName(), role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", exception.getMessage() == null ? "Invalid financial report request" : exception.getMessage()
+            ));
+        }
+    }
+
+    @PostMapping("/operating-expenses")
+    public ResponseEntity<?> recordOperatingExpense(
+            @RequestBody Map<String,Object> request,
+            Authentication authentication
+    ) {
+        try {
+            Long locationId=request.get("locationId")==null?null:Long.valueOf(String.valueOf(request.get("locationId")));
+            java.math.BigDecimal amount=request.get("amount")==null?null:new java.math.BigDecimal(String.valueOf(request.get("amount")));
+            LocalDate expenseDate=request.get("expenseDate")==null?null:LocalDate.parse(String.valueOf(request.get("expenseDate")));
+            return ResponseEntity.ok(reportService.recordOperatingExpense(
+                    locationId,
+                    String.valueOf(request.getOrDefault("item","")),
+                    String.valueOf(request.getOrDefault("category","")),
+                    String.valueOf(request.getOrDefault("paymentMode","")),
+                    amount,expenseDate,
+                    String.valueOf(request.getOrDefault("notes","")),
+                    authentication.getName(),role(authentication)
+            ));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message",exception.getMessage()==null?"Invalid operating expense":exception.getMessage()
+            ));
+        }
+    }
+
     @GetMapping("/wastage-analytics")
     public ResponseEntity<?> getWastageAnalytics(
             @RequestParam Long locationId,
