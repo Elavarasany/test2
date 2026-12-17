@@ -598,3 +598,65 @@ The initial 022 script's table DDL is not necessarily identical to the current J
 - Test generated-column uniqueness, CHECK enforcement, FK actions, auto-increment IDs and locking/concurrency against the selected TiDB tier.
 
 This is still a source-derived audit, not an executed schema test. No fresh installer has been authored and no SQL has been run.
+
+### 3K. Foundational manual schema: inventory, POS, procurement, audit and stock counts
+
+The remaining foundational manual scripts 001–016 were fetched and reviewed. They contain both original table definitions and later upgrade-only deltas. This section records the fresh-install interpretation and the important conflicts; it does not instruct operators to replay these scripts.
+
+#### Fresh-install object groups
+
+| Object group | Source scripts | Fresh-install treatment |
+|---|---|---|
+| Product/online-order deltas | 001, 004 | Include product version and final order reservation/payment metadata only once; order item variant snapshots and TEXT prescription JSON must match the JPA export |
+| Variant inventory | 002 | JPA-exported tables; preserve product variant SKU/barcode uniqueness, location code uniqueness, balance location+variant uniqueness and stock movement idempotency |
+| POS sales/payments | 005 | JPA-exported tables; use the later final sale amount CHECK, wallet fields and cost snapshots |
+| Staff authorization | 006 | JPA-exported admins table has role/enabled fields and role CHECK/index; bootstrap only the owner admin, no staff seed |
+| Registers/shifts/cash | 007 | JPA-exported tables; final shift schema must use canonical status-based generated `open_register_id` from 036 |
+| Returns/refunds | 008, 012, 033 | JPA-exported tables; final return type CHECK includes RETURN, VOID, EXCHANGE |
+| Stock count | 009, 013, 024 | JPA-exported tables; include lock flag and cancellation actor/time fields |
+| Procurement | 010, 027–029 | JPA-exported ordinary PO/GRN/return tables plus supplier master extensions; separate direct-GRN schema is SQL-owned |
+| Reorder audit | 011 | Inventory balance audit actor/time fields and location/reorder index |
+| POS exchanges | 014, 033 | JPA-exported exchange and credit settlement tables; retain one-to-one unique keys and exact value reconciliation CHECK |
+| Report indexes | 015 | Preserve location/status/date, return status/date/sale and supplier-return PO/date composite indexes |
+| Admin audit chain | 016 | Audit event/state tables exist in export; MySQL triggers cannot be ported to TiDB; do not claim append-only database enforcement |
+| Provider refund | 017, 019 | `order_refunds` exists in export; final idempotency columns/indexes and nullable provider refund ID are needed |
+| Supplier AP | 022, 027–029, 031, 035, 041–043 | Existing JPA tables with later direct-procurement relationships and bill metadata; create final form once |
+| Webhook claim/retry | standalone manual scripts | Add claim/retry fields and due index to exported `razorpay_webhook_events`; no legacy retry backfill |
+| Costing | 046 | Add nullable cost snapshots and uninitialized weighted-average state; do not fabricate historical cost |
+
+#### Foundational final-state deltas to capture
+
+- `products.version BIGINT NOT NULL DEFAULT 0` (001).
+- `customer_orders.payment_creation_status VARCHAR(30) NOT NULL DEFAULT 'NOT_STARTED'`, `reservation_type`, `inventory_location_id` (001); existing export already includes the later checkout/reservation fields, so do not add twice.
+- `order_items.variant_id`, `variant_sku`, `variant_name`, `variant_attributes_json VARCHAR(4000)`, and `prescription_json TEXT` (001/004); reconcile exact FK and index against the JPA export.
+- `admins.role VARCHAR(20) NOT NULL DEFAULT 'ADMIN'`, `enabled BOOLEAN NOT NULL DEFAULT TRUE`, role CHECK and `(role,enabled)` index (006).
+- `pos_shifts.open_register_id` is generated from `status` (not legacy `shift_status`) and uniquely reserves an open register; keep `idx_pos_shifts_register_status(register_id,status)` (036).
+- `pos_returns.return_type` CHECK final set is RETURN/VOID/EXCHANGE (012/033).
+- `stock_count_sessions.cancelled_by_username`, `cancelled_at` (013).
+- `inventory_balances.reorder_level_updated_by`, `reorder_level_updated_at`, plus `idx_inventory_balance_location_reorder(location_id,reorder_level)` (011).
+- `inventory_locations.stock_count_locked BOOLEAN NOT NULL DEFAULT FALSE` (009/024). Scripts 009 and 024 both attempt this addition; fresh DDL includes it once.
+- `supplier_payments.payment_method` final CHECK includes CASH/BANK/UPI/CHEQUE/OTHER (022/029).
+- `supplier_returns` report index `(purchase_order_id,created_at)` (015); this is a distinct ordinary procurement return model from SQL-only `direct_supplier_returns`.
+- `pos_sales` final CHECK includes wallet redemption: `grand_total = subtotal - discount_amount - wallet_amount_redeemed` and bounds wallet redemption to the post-discount subtotal (034/037 sequence; verify actual migration name/source).
+- POS sale, order, return and procurement item `unit_cost_snapshot` fields from 046 are nullable. `inventory_balances.average_unit_cost` is nullable and `cost_initialized` defaults false.
+
+#### Seed and user-approved setup decisions
+
+The legacy 007 script contains an INSERT that automatically creates a MAIN register for every active location. That is not part of this deployment's agreed fresh-data policy. The production installer must create **no location and no register**. The owner logs in, creates the first location through Location Management, then creates the register with code/name `MAIN` through the UI. The online checkout location code is configured only after that location exists.
+
+Likewise, do not insert the sample `AVP-01` / `MAIN_STORE` locations or any products, variants, suppliers, purchase orders, stock balances, opening stock, POS sales, shifts, staff accounts, or other business records. Only the securely bootstrapped owner administrator is seeded. Deterministic infrastructure singleton rows remain limited to the already identified appointment mutex and customer identity sequence.
+
+#### Conflicts and caution flags
+
+1. Scripts 001 and 004 are overlapping schema reconciliation paths. Script 004 explicitly says variant_id already exists; do not combine both scripts as a linear chain.
+2. Scripts 009 and 024 both add `stock_count_locked`; the canonical schema must contain it once.
+3. Script 007 creates POS registers/shifts/cash movements and adds `pos_sales.shift_id`, but also auto-seeds MAIN registers. Retain schema, omit the register INSERT.
+4. Script 036 is an upgrade repair that drops/recreates generated column/indexes. Fresh DDL must declare the final generated expression directly; never execute its ALTER sequence on a fresh table.
+5. Script 016 creates MySQL triggers. TiDB's lack of trigger support means its exact database-enforced tamper protection is unavailable. Application hash chaining and restricted database credentials are not identical to trigger enforcement.
+6. Script 010 uses a case-insensitive MySQL 8.0 collation `utf8mb4_0900_ai_ci` for supplier name uniqueness. Confirm TiDB supports the exact collation or choose and test a semantically equivalent collation; changing to binary/case-sensitive uniqueness changes business behavior.
+7. Several CHECK constraints encode important cross-column invariants: inventory quantities, return dispositions, exchange reconciliation, stock count quantities, PO received/returned bounds, and cash direction. TiDB enforcement must be verified with negative test inserts/updates, not merely successful DDL.
+8. The original scripts contain `CREATE TABLE IF NOT EXISTS`, destructive ALTER repair steps, preflight queries and historical UPDATE statements. None should be concatenated into a fresh installer.
+
+#### Audit status after 3K
+
+The source review now covers manual scripts 001–046 and all current Flyway migrations identified in the repository. However, the canonical manifest is not yet complete: the actual JPA export still needs structured, column-by-column comparison against all these final deltas, and every runtime JDBC/native query must be mapped to the resulting columns. TiDB-specific execution tests remain outstanding. No installer has been authored or run.
