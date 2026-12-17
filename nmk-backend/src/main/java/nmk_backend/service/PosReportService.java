@@ -26,6 +26,7 @@ import java.util.*;
 
 @Service
 public class PosReportService {
+    private static final int DEFAULT_REORDER_LEVEL = 5;
 
     private static final BigDecimal ZERO = new BigDecimal("0.00");
     private static final int REPORT_BATCH_SIZE = 200;
@@ -279,9 +280,8 @@ public class PosReportService {
                        COALESCE(SUM(b.reserved_quantity),0) AS reservedQuantity,
                        COALESCE(SUM(b.on_hand_quantity-b.reserved_quantity),0) AS availableQuantity,
                        COALESCE(SUM(CASE WHEN p.active=1 AND p.archived_at IS NULL
-                           AND b.reorder_level>0
                            AND b.on_hand_quantity-b.reserved_quantity>0
-                           AND b.on_hand_quantity-b.reserved_quantity<=b.reorder_level
+                           AND b.on_hand_quantity-b.reserved_quantity<=COALESCE(NULLIF(b.reorder_level,0),5)
                            THEN 1 ELSE 0 END),0) AS lowStockCount,
                        COALESCE(SUM(CASE WHEN p.active=1 AND p.archived_at IS NULL
                            AND b.on_hand_quantity-b.reserved_quantity<=0 THEN 1 ELSE 0 END),0) AS outOfStockCount,
@@ -296,8 +296,7 @@ public class PosReportService {
                 """, locationId);
         Map<String, Object> stockStatus = jdbcTemplate.queryForMap("""
                 SELECT COALESCE(SUM(CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)>0
-                           AND COALESCE(b.reorder_level,0)>0
-                           AND COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=COALESCE(b.reorder_level,0)
+                           AND COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=COALESCE(NULLIF(b.reorder_level,0),5)
                            THEN 1 ELSE 0 END),0) AS lowStockCount,
                        COALESCE(SUM(CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0
                            THEN 1 ELSE 0 END),0) AS outOfStockCount
@@ -364,7 +363,7 @@ public class PosReportService {
                        COALESCE(b.on_hand_quantity,0) AS onHandQuantity,
                        COALESCE(b.reserved_quantity,0) AS reservedQuantity,
                        COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0) AS availableQuantity,
-                       COALESCE(b.reorder_level,0) AS reorderLevel,
+                       COALESCE(NULLIF(b.reorder_level,0),5) AS reorderLevel,
                        CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0 THEN 'OUT'
                             ELSE 'LOW' END AS stockStatus
                 FROM product_variants v
@@ -372,8 +371,7 @@ public class PosReportService {
                 LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=?
                 WHERE p.active=1 AND p.archived_at IS NULL
                   AND (COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0
-                       OR (COALESCE(b.reorder_level,0)>0
-                           AND COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=COALESCE(b.reorder_level,0)))
+                       OR (COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=COALESCE(NULLIF(b.reorder_level,0),5)))
                 ORDER BY CASE WHEN COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0 THEN 0 ELSE 1 END,
                          (COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)) ASC,p.name,v.sku
                 LIMIT 25
