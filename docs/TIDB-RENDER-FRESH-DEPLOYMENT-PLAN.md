@@ -62,6 +62,30 @@ Additional tables are created or extended by SQL migrations/manual scripts, incl
 
 Important: entity annotations alone do not provide the full schema. Implicit column names, inherited fields, enum/JSON mappings, relationship join columns, indexes, unique constraints, native queries, and SQL-only objects still require reconciliation. Do not derive a production installer from this table list alone.
 
+## 3B. Fresh-install blockers confirmed from current configuration and SQL
+
+These are concrete reasons the production database must not be created by simply enabling the existing Flyway migrations:
+
+1. **The existing Flyway history is not a fresh-install chain.** The local profile sets `baseline-on-migrate=true` and `baseline-version=24`; the first checked-in migration is V25. That is designed to advance a pre-existing schema already at the legacy baseline, not to construct the pre-V24 tables on an empty database.
+2. **Production intentionally creates no schema.** The base and production profiles disable Flyway; production sets Hibernate `ddl-auto=validate`. An empty TiDB database will therefore not be initialized by starting the service.
+3. **JPA alone is not the complete application schema.** The 49 entity classes cover mapped tables, but migration-only tables and columns are also used by application features. The manual SQL directory includes additional repairs and alternative/conditional scripts; it is not a safe ordered installer.
+4. **MySQL trigger dependency is incompatible with TiDB.** Manual SQL 016 installs UPDATE/DELETE rejection triggers for the admin audit chain. TiDB does not support these triggers. The application hash-chain tables and transaction logic do not, by themselves, prove database-enforced append-only protection. A TiDB-compatible control and its threat model must be designed and tested before claiming equivalent tamper resistance.
+5. **Rate limiting has a hard schema prerequisite.** Production enables database-backed rate limiting by default, while its bucket table is created by manual SQL 018. A fresh baseline must include the table and verify the CHECK constraint behavior on the selected TiDB tier.
+6. **Some migrations contain data transformations.** V56 backfills delivered prescription sales into delivery tracking. It should be reviewed as a migration with an empty-database no-op expectation and a populated-upgrade test; do not treat it as a substitute for creating the prerequisite tables.
+7. **TiDB CHECK enforcement is a deployment gate.** Several scripts rely on CHECK constraints for amounts, quantities, statuses, and singleton rows. Verify TiDB CHECK enforcement is enabled and that representative invalid writes are rejected. If the chosen tier/configuration cannot enforce a required invariant, implement and test an explicit alternative before launch.
+
+### Required next engineering step: authoritative Hibernate schema export
+
+Generate the JPA DDL from the exact current source, Java 27, Spring Boot/Hibernate dependency versions, and mapping annotations using an isolated disposable MySQL-compatible scratch database or Hibernate schema-generation output. Never point schema-generation/create mode at the local manual-test database or any production database.
+
+Then reconcile that generated DDL against:
+- every Flyway migration V25–V58 (including the missing V28 version and all dependencies);
+- all manual SQL files, classifying each as required fresh-install DDL, upgrade-only repair, historical alternative, data backfill, or obsolete;
+- SQL-only tables and columns referenced by JDBC/native queries, scheduled jobs, and services;
+- foreign keys, indexes, unique constraints, check constraints, and TiDB unsupported features.
+
+Only after reconciliation should a single versioned fresh-install baseline be authored. Test it from an empty disposable TiDB database, start the backend with the production profile and Hibernate validation, then run application integration/concurrency tests. A MySQL-only successful test is not TiDB validation.
+
 ## 4. TiDB-specific compatibility gates
 TiDB supports the MySQL protocol and much of MySQL 5.7/8.0 syntax, but it is not a drop-in MySQL 8.4 server.
 - TiDB does not support triggers, stored procedures, events, or user-defined functions. The current 016-create-tamper-evident-admin-audit-chain.sql creates update/delete triggers and will fail. Replace that part with a documented TiDB-compatible control; do not silently skip it and claim database-enforced immutability.
