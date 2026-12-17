@@ -38,9 +38,9 @@ Do not run every manual script in numeric order. Several files are alternatives 
 2. Compare that snapshot against all current manual SQL and versioned migrations.
 3. Produce one ordered, versioned fresh-install baseline that creates every required JPA table/column plus SQL-only tables, indexes, constraints, and seed rows exactly once.
 4. Separate schema creation from business-data initialization. The only initial business rows should be the approved administrator and store configuration; no product, supplier, customer, sales, or stock rows.
-5. Create a MySQL audit-chain triggers and append-only protection that does not use triggers, and review the enforcement trade-off.
+5. Preserve the MySQL audit-chain UPDATE/DELETE protection triggers and verify their enforcement.
 6. Execute the complete baseline on a disposable managed MySQL 8.4 instance matching the intended provider/version. Then start the app with SPRING_PROFILES_ACTIVE=prod and verify Hibernate validation, startup, login, health, and critical database-backed flows.
-7. Add TiDB integration/concurrency coverage. The existing MySQL 8.4 CI suite is not evidence of TiDB compatibility.
+7. Run the existing MySQL 8.4 integration/concurrency suite and add any missing fresh-install/provider-specific tests. CI success alone is not a substitute for rehearsal against the exact managed MySQL service.
 
 Until those steps pass, do not point Render at an empty production database.
 
@@ -69,10 +69,10 @@ These are concrete reasons the production database must not be created by simply
 1. **The existing Flyway history is not a fresh-install chain.** The local profile sets `baseline-on-migrate=true` and `baseline-version=24`; the first checked-in migration is V25. That is designed to advance a pre-existing schema already at the legacy baseline, not to construct the pre-V24 tables on an empty database.
 2. **Production intentionally creates no schema.** The base and production profiles disable Flyway; production sets Hibernate `ddl-auto=validate`. An empty managed MySQL database will therefore not be initialized by starting the service.
 3. **JPA alone is not the complete application schema.** The 49 entity classes cover mapped tables, but migration-only tables and columns are also used by application features. The manual SQL directory includes additional repairs and alternative/conditional scripts; it is not a safe ordered installer.
-4. **MySQL trigger dependency is incompatible with TiDB.** Manual SQL 016 installs UPDATE/DELETE rejection triggers for the admin audit chain. TiDB does not support these triggers. The application hash-chain tables and transaction logic do not, by themselves, prove database-enforced append-only protection. A TiDB-compatible control and its threat model must be designed and tested before claiming equivalent tamper resistance.
-5. **Rate limiting has a hard schema prerequisite.** Production enables database-backed rate limiting by default, while its bucket table is created by manual SQL 018. A fresh baseline must include the table and verify the CHECK constraint behavior on the selected TiDB tier.
+4. **Audit-chain triggers are required in the MySQL baseline.** Manual SQL 016 installs UPDATE/DELETE rejection triggers for the admin audit chain. The JPA export excludes triggers, so the fresh MySQL installer must create them explicitly and prove that protected audit rows cannot be updated or deleted by the application database user.
+5. **Rate limiting has a hard schema prerequisite.** Production enables database-backed rate limiting by default, while its bucket table is created by manual SQL 018. The fresh MySQL baseline must include the table and verify its CHECK constraint.
 6. **Some migrations contain data transformations.** V56 backfills delivered prescription sales into delivery tracking. It should be reviewed as a migration with an empty-database no-op expectation and a populated-upgrade test; do not treat it as a substitute for creating the prerequisite tables.
-7. **TiDB CHECK enforcement is a deployment gate.** Several scripts rely on CHECK constraints for amounts, quantities, statuses, and singleton rows. Verify TiDB CHECK enforcement is enabled and that representative invalid writes are rejected. If the chosen tier/configuration cannot enforce a required invariant, implement and test an explicit alternative before launch.
+7. **MySQL CHECK enforcement is a deployment gate.** Several scripts rely on CHECK constraints for amounts, quantities, statuses, and singleton rows. Verify the selected MySQL server version enforces representative invalid writes and does not silently omit required constraints.
 
 ### Required next engineering step: authoritative Hibernate schema export
 
@@ -84,9 +84,9 @@ Then reconcile that generated DDL against:
 - SQL-only tables and columns referenced by JDBC/native queries, scheduled jobs, and services;
 - foreign keys, indexes, unique constraints, check constraints, and TiDB unsupported features.
 
-Only after reconciliation should a single versioned fresh-install baseline be authored. Test it from an empty disposable TiDB database, start the backend with the production profile and Hibernate validation, then run application integration/concurrency tests. A MySQL-only successful test is not TiDB validation.
+Only after reconciliation should a single versioned fresh-install baseline be authored. Test it from an empty disposable managed MySQL 8.4 database, start the backend with the production profile and Hibernate validation, then run application integration/concurrency tests against the exact intended provider/version.
 
-## 4. TiDB-specific compatibility gates
+## 4. Historical TiDB compatibility research (not the selected production database)
 TiDB supports the MySQL protocol and much of MySQL 5.7/8.0 syntax, but it is not a drop-in MySQL 8.4 server.
 - TiDB does not support triggers, stored procedures, events, or user-defined functions. The current 016-create-tamper-evident-admin-audit-chain.sql creates update/delete triggers and will fail. Replace that part with a documented TiDB-compatible control; do not silently skip it and claim database-enforced immutability.
 - TiDB supports CHECK constraints, but its documentation warns that adding a CHECK constraint in the same ALTER TABLE ADD COLUMN operation is unsupported and may result in the CHECK being ignored. Split these into separate DDL operations and verify the constraint metadata and enforcement.
@@ -284,7 +284,7 @@ The next pass traced the main JDBC-backed services against their SQL table refer
 - `InventoryService` issues JDBC updates/selects against JPA tables including `pos_sale_items`, `pos_sales`, `order_items`, `customer_orders`, `goods_receipt_items`, `goods_receipts`, `purchase_orders`, `purchase_order_items`, `supplier_bills`, `supplier_bill_landed_cost_allocations`, and direct-GRN tables. Exact column names, indexes, locking and cost-source semantics must match the service SQL, not merely the entity class names.
 - `AdminNotificationService` also queries `admins`; that is covered by the JPA export.
 - `DirectGoodsReceiptService` queries and joins both SQL-only direct procurement tables and JPA product/supplier/AP tables. Missing any direct-GRN column can break receipt confirmation, inventory posting, returnability, supplier payable reporting, and supplier bill creation.
-- `PosDeliveryOrderService` uses `FOR UPDATE`, `information_schema.tables`, window-function queries, `LAST_INSERT_ID()`, and delivery history. These need explicit TiDB SQL compatibility and transaction/concurrency tests.
+- `PosDeliveryOrderService` uses `FOR UPDATE`, `information_schema.tables`, window-function queries, `LAST_INSERT_ID()`, and delivery history. These need explicit MySQL SQL compatibility and transaction/concurrency tests.
 - `PosPrescriptionOrderService` uses `FOR UPDATE`, `LAST_INSERT_ID()`, and atomic balance updates; the final V52–V54 constraints/columns must match these operations.
 
 #### Additional schema collision / compatibility findings
@@ -335,7 +335,7 @@ A further pass reviewed POS returns/exchanges, procurement, inventory cost SQL, 
 - V57 creates `pos_wastage_entries`. It is referenced by the reporting SQL in `PosReportService` and is therefore a live reporting dependency, not an optional dormant migration.
 - V58 creates `pos_operating_expenses`. The table is referenced by `PosReportService` and must be included in the fresh schema.
 - Both tables have location foreign keys and idempotency keys. Wastage also references products and variants and stores a cost snapshot. Preserve the unique keys and report indexes.
-- V57/V58 CHECK constraints express business invariants (reason/category/payment values, positive quantities/amounts, non-negative cost). TiDB's exact CHECK behavior must be verified for the selected tier/version; if enforcement is not guaranteed, add tested application validation and do not claim database enforcement.
+- V57/V58 CHECK constraints express business invariants (reason/category/payment values, positive quantities/amounts, non-negative cost). Managed MySQL CHECK behavior must be verified for the selected server version; add tested application validation for any invariant not enforced by the database.
 
 #### Reporting SQL requires exact columns, not only table existence
 
@@ -390,7 +390,7 @@ Exclude all customer/order/sale/payment/stock/supplier/appointment/outbox/wallet
 
 #### Remaining gate before authoring executable SQL
 
-The table-level and runtime feature inventory is substantially reconciled, but a reliable installer still requires a mechanical column-by-column comparison of every JPA entity against the uploaded UTF-16LE schema export, and every SQL statement's referenced columns against runtime service queries. This pass has not run a TiDB server, MySQL restore, Maven build, or application integration suite. Do not treat this documentation pass as proof of SQL compatibility or successful deployment.
+The table-level and runtime feature inventory is substantially reconciled, but a reliable installer still requires a mechanical column-by-column comparison of every JPA entity against the uploaded UTF-16LE schema export, and every SQL statement's referenced columns against runtime service queries. This pass has not run a MySQL restore, Maven build, or application integration suite. Do not treat this documentation pass as proof of SQL compatibility or successful deployment.
 
 ### 3G. Column-level reconciliation against the uploaded JPA export
 
@@ -508,7 +508,7 @@ This table inventory deliberately excludes the already-exported JPA tables and i
 #### Important final-state resolutions
 
 1. **Direct GRN quantity model has competing historical definitions.** Manual 026 initially defines a simpler quantity model. Manual 032 creates the corrected `expected_quantity` model, while manual 028 and repair 038 are historical correction paths. A fresh baseline must use the final corrected shape: `expected_quantity`, `received_quantity`, `accepted_quantity`, `damaged_quantity`, `missing_quantity`; `received_quantity = accepted_quantity + damaged_quantity`; `missing_quantity = expected_quantity - received_quantity`. Do not replay 026 then 028/038 on a fresh database.
-2. **Direct GRN header final columns** include `request_fingerprint CHAR(64)` and `cgst`, `sgst`, `igst`, `discount`, `charges` as non-null DECIMAL(14,2) defaults of zero. These come from 034 and 043. Keep the nonnegative checks, subject to TiDB enforcement verification.
+2. **Direct GRN header final columns** include `request_fingerprint CHAR(64)` and `cgst`, `sgst`, `igst`, `discount`, `charges` as non-null DECIMAL(14,2) defaults of zero. These come from 034 and 043. Keep the nonnegative checks, subject to MySQL enforcement verification.
 3. **Direct supplier return final columns** include nullable `request_fingerprint CHAR(64)`; fresh rows are inserted by the application with a fingerprint. Historical upgrade rows were deliberately left NULL by manual 034 because their original request bodies were unavailable.
 4. **Supplier bill landed-cost allocation** (JPA-exported table) is altered by manual 035: legacy `goods_receipt_item_id` becomes nullable; add `direct_goods_receipt_item_id`, unique key `(supplier_bill_id, direct_goods_receipt_item_id)`, FK to `direct_goods_receipt_items`, and a CHECK requiring exactly one receipt source. This is a JPA-table delta, not a new table.
 5. **Supplier bill credit notes** (JPA-exported table) gain `direct_supplier_return_id`, an index, and an FK to `direct_supplier_returns` through manual 031 / repair 032. The repair script uses dynamic SQL to avoid duplicate additions on upgraded databases; fresh DDL should declare the final column/index/FK once.
@@ -516,7 +516,7 @@ This table inventory deliberately excludes the already-exported JPA tables and i
 7. **Prescription-order V53 backfill** assigns synthetic idempotency keys to existing orders. A fresh schema needs the final NOT NULL columns and unique key, but no legacy backfill. V54's delivered-order advance recalculation is likewise upgrade-only; define its final CHECK directly.
 8. **V56 is mixed schema + historical data migration.** Its history table DDL is required; the INSERTs copying old delivered prescription orders and synthesizing history rows are not appropriate for the fresh deployment.
 9. **Outbox, wallet, notifications, eye-test, prescription, delivery, wastage and expense tables all start empty.** No customer, transaction, consent, notification, eye-test or delivery history is to be seeded.
-10. **TiDB review remains mandatory.** The listed DDL contains CHECK constraints, FK relationships, timestamp defaults and auto-increment keys. Exact enforcement/compatibility must be tested against the selected TiDB tier; MySQL syntax acceptance alone is not proof of runtime equivalence.
+10. **Managed MySQL review remains mandatory.** The listed DDL contains CHECK constraints, FK relationships, timestamp defaults and auto-increment keys. Exact enforcement/compatibility must be tested against the selected provider and server version.
 
 #### Still unresolved after this tranche
 
@@ -524,7 +524,7 @@ This table inventory deliberately excludes the already-exported JPA tables and i
 - Full final DDL and FK actions for `supplier_bills`, `supplier_bill_credit_notes`, `supplier_bill_landed_cost_allocations`, and `supplier_payments` after all overlapping upgrade scripts.
 - Exact V35 invoice-image column definitions were previously identified as required; they must be represented in the final canonical column matrix, not just inferred from the V33 create statement.
 - Runtime SQL verification for every SQL-owned table and every column (including webhook claim/retry columns and report-only fields).
-- TiDB-specific validation of CHECKs, foreign keys, generated IDs, `LAST_INSERT_ID()`, `FOR UPDATE`, and information_schema-dependent repair logic.
+- Managed-MySQL validation of CHECKs, foreign keys, generated IDs, `LAST_INSERT_ID()`, `FOR UPDATE`, and information_schema-dependent repair logic.
 
 No executable installer was authored in this pass. The next pass should finish the JPA-table deltas and direct-procurement/supplier-ledger final state before generating the normalized manifest.
 
@@ -539,7 +539,7 @@ The remaining manual SQL files on `main` were fetched and reviewed, including 01
 | `customer_orders` | `refund_status VARCHAR(30) NOT NULL DEFAULT 'NONE'` (017); checkout/idempotency and reservation columns are already represented in the export | Retain refund status; do not recreate `order_refunds` if already present in export |
 | `pos_returns` | Final `return_type` CHECK allows RETURN, VOID and EXCHANGE (033) | Declare final allowed set directly |
 | `pos_shifts` | `open_register_id` is a STORED generated column from canonical `status='OPEN'`; unique key reserves one open shift per register; index `(register_id,status)` (036) | Define generated column and indexes directly; don't replay destructive drop/re-add upgrade script |
-| `pos_sales` | Final amount CHECK accounts for wallet redemption: grand total = subtotal - discount - wallet redemption (037); wallet columns from V32 already in export | Define final CHECK directly; validate TiDB generated/check semantics |
+| `pos_sales` | Final amount CHECK accounts for wallet redemption: grand total = subtotal - discount - wallet redemption (037); wallet columns from V32 already in export | Define final CHECK directly; validate MySQL generated/check semantics |
 | `inventory_locations` | `stock_count_locked BOOLEAN NOT NULL DEFAULT FALSE` (024) | Include if current entity/runtime still maps it; verify exact export presence |
 | `suppliers` | GSTIN, payment terms, bank details and notes (027); legacy `supplier_code` and `supplier_name` nullable, phone NOT NULL (028) | Reconcile actual export against final entity contract; preserve legacy fields where runtime/older integrations need them |
 | `supplier_bills` | location/direct-GRN IDs, tax/discount/charges, attachment URL (027); bill type label (042); direct-GRN lookup index (041) | Define final columns/index/FKs once |
@@ -1297,7 +1297,7 @@ Deployment acceptance:
 No Vercel project was created and no frontend build was run in this pass.
 
 
-## 4D. Current TiDB Cloud constraint support: production risk clarified from official docs
+## 4D. Historical TiDB Cloud constraint research — superseded by managed MySQL decision
 
 The current TiDB Cloud documentation materially changes how the schema plan must treat constraints:
 
