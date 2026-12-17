@@ -527,3 +527,74 @@ This table inventory deliberately excludes the already-exported JPA tables and i
 - TiDB-specific validation of CHECKs, foreign keys, generated IDs, `LAST_INSERT_ID()`, `FOR UPDATE`, and information_schema-dependent repair logic.
 
 No executable installer was authored in this pass. The next pass should finish the JPA-table deltas and direct-procurement/supplier-ledger final state before generating the normalized manifest.
+
+### 3J. Remaining manual SQL deltas: supplier ledger, refunds, Razorpay and costing
+
+The remaining manual SQL files on `main` were fetched and reviewed, including 017, 019–024, 027–029, 031, 033, 036–037, 039, 042, 044, 046 and the standalone Razorpay webhook claim/retry scripts. This pass resolves several important overlaps with the JPA export and identifies additional fresh-schema requirements.
+
+#### Existing JPA tables that receive manual SQL changes
+
+| Existing table | Final manual SQL delta | Fresh-install treatment |
+|---|---|---|
+| `customer_orders` | `refund_status VARCHAR(30) NOT NULL DEFAULT 'NONE'` (017); checkout/idempotency and reservation columns are already represented in the export | Retain refund status; do not recreate `order_refunds` if already present in export |
+| `pos_returns` | Final `return_type` CHECK allows RETURN, VOID and EXCHANGE (033) | Declare final allowed set directly |
+| `pos_shifts` | `open_register_id` is a STORED generated column from canonical `status='OPEN'`; unique key reserves one open shift per register; index `(register_id,status)` (036) | Define generated column and indexes directly; don't replay destructive drop/re-add upgrade script |
+| `pos_sales` | Final amount CHECK accounts for wallet redemption: grand total = subtotal - discount - wallet redemption (037); wallet columns from V32 already in export | Define final CHECK directly; validate TiDB generated/check semantics |
+| `inventory_locations` | `stock_count_locked BOOLEAN NOT NULL DEFAULT FALSE` (024) | Include if current entity/runtime still maps it; verify exact export presence |
+| `suppliers` | GSTIN, payment terms, bank details and notes (027); legacy `supplier_code` and `supplier_name` nullable, phone NOT NULL (028) | Reconcile actual export against final entity contract; preserve legacy fields where runtime/older integrations need them |
+| `supplier_bills` | location/direct-GRN IDs, tax/discount/charges, attachment URL (027); bill type label (042); direct-GRN lookup index (041) | Define final columns/index/FKs once |
+| `supplier_bill_landed_cost_allocations` | Legacy goods receipt item nullable; add direct GRN item ID, unique pair, FK and exactly-one-source CHECK (035) | Define final dual-source model and both FKs/indexes |
+| `supplier_bill_credit_notes` | Add `direct_supplier_return_id`, index and FK (031) | Define final optional direct-return relationship once |
+| `razorpay_webhook_events` | `claim_token VARCHAR(36)`, `attempt_count INT NOT NULL DEFAULT 0`, `next_attempt_at`, `processing_started_at`, due index (standalone scripts) | Include all fields/index; the JPA export's base table alone is not the final runtime schema |
+| `inventory_balances` | `average_unit_cost DECIMAL(14,4)`, `cost_initialized TINYINT(1) NOT NULL DEFAULT 0`, two cost checks (046) | Include; keep cost NULL/uninitialized for fresh empty stock |
+| `stock_movements` | `unit_cost DECIMAL(14,4)`, `inventory_value_delta DECIMAL(16,2)`, unit-cost CHECK (046); actor admin FK/index (023) | Include cost and actor fields/index/FK; no cost backfill |
+| `pos_sale_items` | `unit_cost_snapshot DECIMAL(14,4)` and nonnegative CHECK (046) | Include nullable snapshot; no historical backfill |
+| `pos_return_items` | `unit_cost_snapshot DECIMAL(14,4)` and nonnegative CHECK (046) | Include nullable snapshot |
+| `order_items` | `unit_cost_snapshot DECIMAL(14,4)` and nonnegative CHECK (046) | Include nullable snapshot |
+
+#### Existing JPA tables that must not be duplicated
+
+The uploaded Hibernate export already contains `order_refunds`, `razorpay_settlements`, `razorpay_settlement_entries`, `razorpay_disputes`, `supplier_bills`, `supplier_payments`, `supplier_bill_landed_cost_allocations`, and `supplier_bill_credit_notes`. Therefore manual scripts 017, 020, 021 and 022 are historical schema creation sources for databases that lacked those tables; they are not instructions to create duplicate tables on top of the export. Their definitions still need to be compared against the exported JPA definitions and subsequent ALTER scripts.
+
+#### Refund and Razorpay final-state requirements
+
+- `order_refunds`: unique provider refund ID (nullable after 019), unique request idempotency key, unique (provider payment ID, receipt), order/status, payment lookup indexes, order FK with RESTRICT, positive paise amount and status CHECK. Fresh DB has no refund rows.
+- `razorpay_settlements` and `razorpay_settlement_entries`: provider settlement and entry unique keys, reconciliation/payment/order/match indexes, settlement-entry FK with RESTRICT. Fresh DB has no settlement rows.
+- `razorpay_disputes`: unique provider dispute ID plus status/deadline, payment and match indexes. Fresh DB has no dispute rows.
+- `razorpay_webhook_review_actions`: webhook event FK, action audit fields and event/time index (044). Fresh DB has no review actions.
+- `razorpay_webhook_events`: include claim/retry metadata above. The retry script's UPDATE of historical RECEIVED rows is upgrade-only; a fresh empty table needs no backfill.
+- `order_refunds` is not a provider settlement or dispute table. Keep all three ledgers distinct.
+
+#### Supplier AP final-state requirements
+
+The final supplier ledger must preserve:
+- `supplier_bills`: unique (supplier, invoice number), unique idempotency key, supplier and optional purchase-order FKs, amount/status/type checks, supplier/due/status and PO indexes; plus location and optional direct-GRN references, tax/discount/charges, attachment URL, bill type label and direct-GRN index/FK.
+- `supplier_payments`: unique idempotency key, bill/supplier/optional shift FKs, bill/time and supplier/time indexes, positive amount and confirmed status checks. Payment method final CHECK includes CASH, BANK, UPI, CHEQUE, OTHER (029). The initial 022 CHECK omitted CHEQUE, so use the final allowed set.
+- `supplier_bill_landed_cost_allocations`: one allocation per bill/legacy receipt item and one per bill/direct-GRN item; exactly one source column must be non-NULL. Keep legacy receipt FK and direct-GRN item FK.
+- `supplier_bill_credit_notes`: unique supplier/credit-note number and idempotency key, supplier/bill/legacy-return/direct-return references, issue-date lookup and positive amount/confirmed status checks.
+- `supplier_bill_items`: one row per direct-GRN item, positive accepted quantity/cost/line amount, bill/receipt-item/variant FKs and bill/variant indexes.
+
+The initial 022 script's table DDL is not necessarily identical to the current JPA export. The export remains the actual MySQL-generated definition for those four tables; the final manifest must record the exact differences rather than choosing one source wholesale.
+
+#### Appointment booking lock and audit-chain incompatibility
+
+- `appointment_booking_lock` is a singleton mutex table. Fresh install needs exactly `(id=1, lock_version=0)`; V43/manual 039 duplicate-safe insert is not business history and is a deterministic concurrency prerequisite.
+- Manual 016's tamper-evident admin audit design relies on MySQL triggers that block UPDATE/DELETE. TiDB does not support triggers. Creating only the two JPA audit tables does not reproduce that database-enforced immutability. This remains an explicit production security blocker until a TiDB-compatible design is selected and tested; do not claim equivalent tamper resistance.
+- Manual 036's generated-column unique constraint and all CHECK constraints require direct TiDB behavior tests, not assumptions from MySQL.
+
+#### Fresh-install data disposition
+
+- No refunds, settlements, disputes, webhook events, review actions, supplier bills/payments/credit notes, landed-cost allocations, direct GRNs/returns, stock movements, or historical weighted-average cost values are seeded.
+- `appointment_booking_lock` gets its one required mutex row.
+- The customer identity sequence and other previously identified mutex/sequence rows retain their deterministic-only seed rules.
+- Inventory cost initialization remains false with NULL average cost until actual opening stock/purchases are entered and costed through the application.
+
+#### Remaining gates
+
+- Exact comparison of each exported supplier/Razorpay table's columns, types, defaults, indexes, FKs and CHECKs against the source definitions and all ALTERs.
+- Verify whether `inventory_locations.stock_count_locked` is already in the export; include it exactly once.
+- Inspect `razorpay_webhook_events` complete entity and service contract for all status, payload, signature, provider-event uniqueness and error columns, beyond the claim/retry delta.
+- Resolve the TiDB replacement for trigger-enforced audit immutability.
+- Test generated-column uniqueness, CHECK enforcement, FK actions, auto-increment IDs and locking/concurrency against the selected TiDB tier.
+
+This is still a source-derived audit, not an executed schema test. No fresh installer has been authored and no SQL has been run.
