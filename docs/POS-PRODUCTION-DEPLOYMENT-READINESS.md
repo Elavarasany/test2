@@ -46,7 +46,7 @@ SMS remains disabled in the current base configuration. Do not enable it until c
 - The backend GitHub Actions workflow runs Java 27 tests and a separate MySQL 8.4 integration/concurrency suite. It requests read-only repository contents permission and cancels superseded runs.
 - The frontend workflow runs `npm ci`, build, and lint. It does not deploy the frontend and does not currently provide a production API URL during CI; the real deployment pipeline must inject `VITE_API_BASE_URL` at build time.
 - No repository-managed deployment workflow, Dockerfile, Render/Railway/Netlify/Vercel deployment manifest, or production hosting configuration was found in the inspected branch. Hosting setup therefore remains external and unverified.
-- Repository `.gitignore` files exclude `.env*` files except `.env.example`, local secrets/key files, build output, and database dumps. This is a useful guardrail, not a substitute for scanning Git history and hosting secrets. A targeted code search of the accessible default-branch index returned no matches for common Razorpay live-key, JWT-secret, or Cloudinary API-secret patterns; that search does not prove that feature-branch history or all prior commits are clean.
+- Repository `.gitignore` files exclude `.env*` files except `.env.example`, local secrets/key files, build output, and database dumps. This is a useful guardrail, not a substitute for scanning Git history and hosting secrets. A targeted code search of the accessible default-branch index returned no matches for common Razorpay live-key, JWT-secret, or ImageKit private-key patterns; that search does not prove that feature-branch history or all prior commits are clean.
 
 ## Deployment checks that remain mandatory
 
@@ -103,11 +103,10 @@ No deployment, live database access, migration execution, PR merge, or productio
 
 ## Prescription file privacy
 
-- [ ] Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` on the backend only.
-- [ ] Confirm new prescription uploads use the backend endpoint, are content-signature checked, limited to 5 MB, and stored with Cloudinary delivery type `authenticated`.
-- [ ] Confirm Admin obtains a five-minute download URL only through the order/item-scoped endpoint.
-- [ ] Do not disable the unsigned `nmk_opticals` preset yet: the Admin frontend still uses it for product, marketing and website image uploads. Before disabling it, move those image flows to a separately restricted preset or backend-signed upload and verify no legacy prescription flow depends on it.
-- [ ] Until replacement, restrict the unsigned preset to the required image formats, size limits and intended upload folders; monitor usage. Prescription uploads must continue through the authenticated-storage backend endpoint.
+- [ ] Configure `IMAGEKIT_URL_ENDPOINT` and `IMAGEKIT_PRIVATE_KEY` on the backend only.
+- [ ] Confirm new prescription uploads use the backend endpoint, are content-signature checked, limited to 5 MB, and stored as private ImageKit assets under `/nmk-prescriptions`.
+- [ ] Confirm checkout verifies the backend-generated HMAC asset proof and Admin obtains a five-minute signed download URL only through the order/item-scoped endpoint.
+- [ ] Keep the ImageKit private key backend-only; never expose it in frontend build variables or browser requests.
 - [ ] Treat old order prescription URLs as legacy public files; inventory and re-upload them only under an approved migration plan.
 - [ ] Configure the reverse proxy to permit the 6 MB multipart upload request ceiling for `/api/prescriptions/upload`; the JSON body ceiling remains 1 MB.
 

@@ -97,11 +97,17 @@ No online or POS checkout should be enabled until the active sellable variants a
 
 Backend secrets must be configured in the hosting provider, never committed to Git:
 
-- `AIVEN_HOST`, `AIVEN_PORT`, `AIVEN_DATABASE`, `AIVEN_USER`, `AIVEN_PASSWORD`
-- a strong random `JWT_SECRET`
+- `SPRING_PROFILES_ACTIVE=prod`
+- `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`
+- `JWT_SECRET` (at least 32 random bytes; the supplied UTF-8 bytes are used directly)
+- `APP_PUBLIC_URL`
+- `INVENTORY_CHECKOUT_LOCATION_CODE` (must match the seeded inventory location code)
+- `IMAGEKIT_URL_ENDPOINT`, `IMAGEKIT_PRIVATE_KEY`
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
-- `APP_CORS_ALLOWED_ORIGINS`: exact frontend origin(s), comma-separated, no wildcard
-- `APP_CORS_REQUIRE_HTTPS=true` in production (the production profile currently hard-enables HTTPS origin validation)
+- `APP_CORS_ALLOWED_ORIGINS`: exact frontend HTTPS origin(s), comma-separated, no wildcard
+- Temporary only: `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD`; remove both after first-admin verification.
+
+For TiDB Cloud Starter/Essential, use the cluster-prefixed username and a JDBC URL with `sslMode=VERIFY_IDENTITY`. For Dedicated, follow the cluster CA/truststore instructions. Confirm the exact TiDB plan before choosing the JDBC TLS parameters.
 
 Frontend build-time variable:
 
@@ -158,16 +164,13 @@ The feature branches and draft PRs intentionally remain separate from `main`/`ma
 
 ## Private customer prescription storage
 
-New customer prescription uploads are sent to `POST /api/prescriptions/upload`. The backend enforces a 5 MB limit, checks the file signature (JPEG/PNG/WEBP/PDF), and uploads it to Cloudinary as an `authenticated` asset under the `nmk-prescriptions` public-ID prefix. The browser never receives the Cloudinary API secret or a public delivery URL.
+New customer prescription uploads are sent to `POST /api/prescriptions/upload`. The backend enforces a 5 MB limit, checks the file signature (JPEG/PNG/WEBP/PDF), and uploads the asset to ImageKit as a private file under `/nmk-prescriptions`. The browser receives the opaque file ID/path and an HMAC proof, not the ImageKit private key or a public delivery URL.
 
-Required server environment variables:
-- `CLOUDINARY_CLOUD_NAME` (defaults to the existing cloud name `ydkweahp`)
-- `CLOUDINARY_API_KEY`
-- `CLOUDINARY_API_SECRET`
+Required backend environment variables:
+- `IMAGEKIT_URL_ENDPOINT`
+- `IMAGEKIT_PRIVATE_KEY`
 
-If credentials are missing, upload is disabled and returns HTTP 503. Do not re-enable the old unsigned preset as a fallback. Once the new flow is deployed and verified, disable/delete the old unsigned `nmk_opticals` preset in Cloudinary.
-
-Checkout verifies Cloudinary's upload-response signature and stores the opaque asset ID and verification metadata. Admin access is scoped to the owning order and item and returns a five-minute private download URL. Existing orders with legacy public `imageUrl` values remain readable for compatibility; they are not retroactively made private. A separate migration/re-upload plan is required to replace those legacy files.
+If either value is missing, upload is disabled and returns HTTP 503. The backend verifies the asset proof during checkout and generates an order/item-scoped signed download URL that expires after five minutes. Existing orders with legacy public image URLs remain readable for compatibility; they are not retroactively made private. A separate migration/re-upload plan is required to replace those legacy files.
 
 The upload endpoint has a dedicated rate limit and a 6 MB multipart transport ceiling (5 MB file plus multipart overhead). The general JSON request-body limit remains unchanged. Configure the reverse proxy to allow at least 6 MB for this endpoint and keep request timeouts bounded.
 

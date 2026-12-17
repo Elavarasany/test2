@@ -1,0 +1,126 @@
+# NMK Opticals — TiDB Cloud + Render + Vercel deployment plan
+
+**Status: NOT READY FOR PRODUCTION DEPLOYMENT.** This is the current implementation and verification plan, not permission to provision services, run production SQL, or deploy.
+
+## 1. Agreed scope
+- Frontend: Vercel.
+- Backend: Render Docker web service, Java 27.
+- Database: TiDB Cloud, MySQL-compatible.
+- Start with provider HTTPS subdomains; no custom domain has been selected.
+- Use a completely fresh production database. Do not copy local/test customers, orders, sales, payments, suppliers, products, or stock.
+- Initial business data is limited to the owner administrator and the approved store/location/register configuration. Products, suppliers, variants, and opening stock are entered and reconciled manually later.
+- No service has been provisioned and no production database has been accessed.
+
+## 2. Verified backend behavior
+- The production profile requires SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD, APP_PUBLIC_URL, INVENTORY_CHECKOUT_LOCATION_CODE, IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY, and APP_CORS_ALLOWED_ORIGINS.
+- The base application configuration also requires JWT_SECRET and the three Razorpay values: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET.
+- Production uses Hibernate validate and disables Flyway. The running service will not create or migrate a fresh schema.
+- AdminDataInitializer creates the initial admin only when both bootstrap variables are present and that username does not already exist. Passwords are BCrypt-encoded. Remove ADMIN_BOOTSTRAP_USERNAME and ADMIN_BOOTSTRAP_PASSWORD immediately after verifying the first login.
+- website-images.bootstrap.enabled=false in the production profile, so demo placeholder website-image records are not seeded.
+- Prescription uploads use ImageKit, not Cloudinary. The backend validates JPG/PNG/WEBP/PDF signatures, limits files to 5 MB, uploads private assets, verifies the returned asset metadata with an HMAC proof, and generates a signed five-minute download URL.
+
+## 3. Why the current SQL is not a fresh-database installer
+The repository has two different schema mechanisms:
+1. Versioned Flyway scripts V25 through V58 (33 files; V28 is absent). These are compatibility migrations for an existing schema, not a complete empty-database baseline.
+2. A manual SQL directory containing numbered scripts and special webhook scripts. Production does not execute these automatically.
+
+The current runbook's Path A starts by altering pre-existing products, customer_orders, and order_items tables. Path B is a narrowly defined reconciliation for one partially migrated staging schema. Neither is a clean TiDB bootstrap path.
+
+Do not run every manual script in numeric order. Several files are alternatives or repair scripts, there are duplicate numeric prefixes (017 and 028), and some scripts assume columns or tables created by Hibernate or earlier SQL. For example:
+- The Admin entity already maps role, enabled, and admin_location_assignments; blindly applying manual 006 or the corresponding table script after Hibernate schema creation can duplicate schema objects.
+- Inventory, POS, audit, supplier, and webhook entities overlap with objects created by manual SQL.
+- 032 and 038 are repair paths for partially applied direct-procurement schema, not first-install migrations.
+- 023 and 024 explicitly warn that their columns may already exist in a fresh schema or after earlier scripts.
+- 016 creates the audit tables and MySQL triggers; it is not TiDB-compatible as written.
+
+### Required fresh-schema work before creating production TiDB
+1. Generate a schema snapshot from the exact current JPA entity mappings on a disposable database using the exact Java 27/Spring Boot dependency set.
+2. Compare that snapshot against all current manual SQL and versioned migrations.
+3. Produce one ordered, versioned fresh-install baseline that creates every required JPA table/column plus SQL-only tables, indexes, constraints, and seed rows exactly once.
+4. Separate schema creation from business-data initialization. The only initial business rows should be the approved administrator and store configuration; no product, supplier, customer, sales, or stock rows.
+5. Create a TiDB-specific audit-chain migration that does not use triggers, and review the enforcement trade-off.
+6. Execute the complete baseline on a disposable TiDB cluster of the exact intended plan/version. Then start the app with SPRING_PROFILES_ACTIVE=prod and verify Hibernate validation, startup, login, health, and critical database-backed flows.
+7. Add TiDB integration/concurrency coverage. The existing MySQL 8.4 CI suite is not evidence of TiDB compatibility.
+
+Until those steps pass, do not point Render at an empty production database.
+
+## 4. TiDB-specific compatibility gates
+TiDB supports the MySQL protocol and much of MySQL 5.7/8.0 syntax, but it is not a drop-in MySQL 8.4 server.
+- TiDB does not support triggers, stored procedures, events, or user-defined functions. The current 016-create-tamper-evident-admin-audit-chain.sql creates update/delete triggers and will fail. Replace that part with a documented TiDB-compatible control; do not silently skip it and claim database-enforced immutability.
+- TiDB supports CHECK constraints, but its documentation warns that adding a CHECK constraint in the same ALTER TABLE ADD COLUMN operation is unsupported and may result in the CHECK being ignored. Split these into separate DDL operations and verify the constraint metadata and enforcement.
+- Test the scripts that use dynamic SQL, DROP CHECK, INFORMATION_SCHEMA.CHECK_CONSTRAINTS, generated columns, and locking/transaction assumptions on the exact TiDB plan. Do not infer support from a successful MySQL test.
+- For TiDB Cloud Starter/Essential public connections, TLS is required and the database username includes the cluster-specific prefix. Use certificate and hostname verification (sslMode=VERIFY_IDENTITY) with the Java trust store.
+- For TiDB Cloud Dedicated, follow the cluster-specific CA certificate/truststore instructions and use sslMode=VERIFY_IDENTITY; do not weaken verification to REQUIRED merely to make the connection work.
+- Configure TiDB's IP access list for the Render service's actual outbound IP range or an approved static-egress arrangement. Confirm the exact plan, region, and networking mode before creating credentials.
+
+References:
+- https://docs.pingcap.com/tidbcloud/mysql-compatibility/
+- https://docs.pingcap.com/tidbcloud/constraints/
+- https://docs.pingcap.com/tidbcloud/secure-connections-to-serverless-clusters/
+- https://docs.pingcap.com/tidbcloud/tidb-cloud-tls-connect-to-dedicated/
+
+## 5. Store initialization contract
+The fresh-install baseline must create the one approved active inventory location and the MAIN register required for checkout. The value in INVENTORY_CHECKOUT_LOCATION_CODE must exactly match inventory_locations.code.
+
+There is a current mismatch to resolve before writing that seed: manual script 003 inserts location code MAIN_STORE, while the active production profile requires the code to be supplied separately. The final fresh-install migration must use one canonical code and the agreed display name NMK OPTICALS | Avalurpet, Tiruvannamalai. Do not seed both codes as workarounds.
+
+The 007 script creates a MAIN register for active locations, but its current display name is Main Register; confirm the exact desired register display name in the final seed.
+
+Initial data rules:
+- One owner ADMIN account, created through the one-time bootstrap variables.
+- One active NMK store location and its MAIN register.
+- No customers, demo orders, POS sales, purchases, suppliers, products, product variants, inventory balances, or opening stock.
+- Do not insert opening balances directly with SQL. After product/variant entry and a signed physical count, use the authorized inventory receiving workflow and reconcile the movement ledger.
+
+## 6. Render backend container
+A Dockerfile has been added at nmk-backend/Dockerfile.
+Render service configuration:
+- Repository: Elavarasany/test2.
+- Branch: main.
+- Runtime: Docker.
+- Dockerfile path: nmk-backend/Dockerfile.
+- Build context/root directory: repository root (the Dockerfile copies nmk-backend/pom.xml and nmk-backend/src from that context).
+- Health check path: /actuator/health (or /actuator/health/readiness after confirming readiness behavior).
+- Set SPRING_PROFILES_ACTIVE=prod and the required environment values from nmk-backend/.env.example.
+- Render supplies PORT; the application reads it through server.port=${PORT:8080}.
+- Do not configure an automatic pre-deploy migration command. Schema migration must remain a separately reviewed and approved operation.
+
+The Dockerfile uses the official Maven Java 27 build image and Eclipse Temurin Java 27 runtime image, and runs the app as a non-root numeric user. The Docker image has not yet been built or run in this environment.
+Reference: https://render.com/docs/docker
+
+## 7. Environment checklist
+Backend required values:
+- SPRING_PROFILES_ACTIVE=prod
+- SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD
+- JWT_SECRET (at least 32 random bytes; application uses the supplied UTF-8 bytes directly, not Base64-decoded)
+- APP_PUBLIC_URL
+- APP_CORS_ALLOWED_ORIGINS (exact HTTPS storefront origin)
+- INVENTORY_CHECKOUT_LOCATION_CODE
+- IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY
+- RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
+- Temporary only: ADMIN_BOOTSTRAP_USERNAME, ADMIN_BOOTSTRAP_PASSWORD
+
+Optional integrations:
+- WhatsApp stays disabled until Meta app credentials, webhook verification, incoming-message handling, and end-to-end tests are ready.
+- Browser push VAPID variables and monitoring webhook variables can be configured separately.
+- Never put Razorpay, JWT, ImageKit, database, or WhatsApp secrets in Vercel VITE_* variables.
+
+Frontend build:
+- VITE_API_BASE_URL=https://<render-backend-host>/api
+- Configure exact deployed frontend origin in backend APP_CORS_ALLOWED_ORIGINS.
+- Rebuild the frontend after changing the Vite API URL.
+
+## 8. Release gates still open
+- [ ] Complete and review the fresh TiDB schema baseline.
+- [ ] Resolve the TiDB trigger/CHECK-constraint compatibility items.
+- [ ] Rehearse the complete schema and seed process on a disposable TiDB cluster.
+- [ ] Verify production-profile Hibernate validation against that database.
+- [ ] Build and run the Docker image; verify /actuator/health.
+- [ ] Confirm Render-to-TiDB TLS, IP allowlist, connection limits, backups, and a tested restore.
+- [ ] Configure live Razorpay credentials/webhook and verify success, failure, abandoned checkout, and reconciliation behavior.
+- [ ] Complete WhatsApp incoming customer-message handling; it is not production-ready merely because outgoing bill delivery exists.
+- [ ] Complete prescription private-storage verification and browser acceptance.
+- [ ] Run the full POS, online checkout, inventory, procurement, returns, reports, permissions, and payment acceptance suite on staging.
+- [ ] Obtain explicit owner approval before provisioning or deploying production services.
+
+No database has been created, no SQL has been executed against production, and no service has been deployed.
