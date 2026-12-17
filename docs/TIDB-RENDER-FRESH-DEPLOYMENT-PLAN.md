@@ -313,3 +313,81 @@ The current JDBC implementation contains MySQL-specific or MySQL-shaped construc
 #### Matrix coverage / remaining work
 
 This pass confirms the runtime dependencies above but is not yet a complete SQL parser-based inventory of every Java source file. In particular, finish tracing the remaining JDBC-backed services (POS returns/exchanges, procurement/reporting, Razorpay webhook/refund/settlement, inventory, wastage/operating expenses) and compare all referenced columns and indexes against the UTF-16LE JPA export. The canonical baseline must be generated from that reconciled final-state matrix, then tested on a disposable MySQL database and the exact TiDB tier before any production provisioning.
+
+### 3F. Remaining feature-schema and reporting reconciliation
+
+A further pass reviewed POS returns/exchanges, procurement, inventory cost SQL, supplier accounts, reports, Razorpay persistence, and the remaining V32–V58 table definitions.
+
+#### POS returns/exchanges and procurement
+
+- POS returns/exchanges use the JPA repositories/entities for `pos_returns`, `pos_return_items`, `pos_exchanges`, `pos_exchange_credit_settlements`, `pos_refund_payments`, sale/payment records and inventory movements. No separate JDBC-owned return/exchange table was identified in the inspected service classes.
+- Procurement's ordinary purchase-order and goods-receipt workflows use the JPA entities/repositories. The separate direct-GRN workflow is JDBC-owned and still requires all four direct-procurement tables plus the bill-item linkage:
+  - `direct_goods_receipts`
+  - `direct_goods_receipt_items`
+  - `direct_supplier_returns`
+  - `direct_supplier_return_items`
+  - `supplier_bill_items`
+- Direct GRN confirmation and return processing use `FOR UPDATE`, idempotency keys/fingerprints, and joins to product, variant, supplier, inventory, bill, and landed-cost tables. The fresh baseline must preserve the exact foreign-key and index relationships in those scripts and runtime SQL.
+- Inventory costing reads the standard goods-receipt tables and the direct-GRN tables, then includes `supplier_bill_landed_cost_allocations` and the later direct-GRN item allocation column. The allocation query must be reconciled against both goods-receipt item types; a schema that only creates the original manual 022 allocation table is incomplete.
+
+#### Wastage and operating expenses
+
+- V57 creates `pos_wastage_entries`. It is referenced by the reporting SQL in `PosReportService` and is therefore a live reporting dependency, not an optional dormant migration.
+- V58 creates `pos_operating_expenses`. The table is referenced by `PosReportService` and must be included in the fresh schema.
+- Both tables have location foreign keys and idempotency keys. Wastage also references products and variants and stores a cost snapshot. Preserve the unique keys and report indexes.
+- V57/V58 CHECK constraints express business invariants (reason/category/payment values, positive quantities/amounts, non-negative cost). TiDB's exact CHECK behavior must be verified for the selected tier/version; if enforcement is not guaranteed, add tested application validation and do not claim database enforcement.
+
+#### Reporting SQL requires exact columns, not only table existence
+
+The report service uses native JDBC aggregates and joins over:
+- `products`, `product_variants`, `inventory_balances`
+- `pos_sales`, `pos_sale_items`, `pos_returns`, `pos_return_items`
+- `customer_orders`, `order_items`, `order_refunds`, `customers`
+- `stock_movements`, `pos_wastage_entries`
+- `supplier_bills`, `supplier_payments`, `supplier_bill_credit_notes`, `purchase_orders`, `suppliers`
+- `pos_operating_expenses`
+
+The report queries depend on fields such as location IDs, timestamps/dates, quantities, product/variant IDs and names, SKU, line totals, stock deltas, wastage reason/cost, supplier bill tax/discount/charges/paid/credited totals, expense categories/payment mode and expense amount. Exact SELECT expressions and aliases must be compared to the current export and entity column mappings before freezing DDL. A table-name-only checklist is not sufficient.
+
+#### Wallet and WhatsApp final schema details
+
+The final fresh schema must define these V32/V33/V39/V40 objects directly, without replaying their upgrade ALTER statements:
+- `customer_wallet_accounts` and `customer_wallet_transactions`; also final `pos_sales.wallet_amount_earned` and `wallet_amount_redeemed` columns.
+- `whatsapp_customer_consents` and `whatsapp_bill_outbox`.
+- `online_order_whatsapp_outbox`, plus final `customer_orders.whatsapp_opt_in`, `shipped_at`, and widened nullable `tracking_number`.
+- `appointment_whatsapp_outbox`, including the V44 `parameter_4` column, plus final `appointments.whatsapp_opt_in`.
+
+Do not copy historical consent, wallet, WhatsApp outbox, or order rows. The tables and their uniqueness/dispatch indexes are schema only on a fresh deployment.
+
+#### Appointment mutex and eye-test schema caution
+
+- V41 and V43 both create/repair `appointment_booking_lock` and seed the singleton `id=1` row. Fresh install needs one table definition and one deterministic seed row, not both migrations.
+- The V49 `pos_eye_test_appointments` definition currently includes appointment type, date/time and status columns. User-facing workflow changes do not automatically authorize removing backend columns. Retain the compatible final schema until controller/service/API usage and frontend contracts are deliberately changed and tested together.
+- The appointment lock table and row are operational concurrency state, not customer/business history, so the singleton row is an allowed deterministic system seed.
+
+#### Prescription and delivery final-state schema
+
+- Prescription order tables must include V51 base definitions plus final V52–V54 changes. In particular, V53 adds non-null idempotency key/fingerprint with a unique key; V54 changes the amount check to permit delivered orders to retain their advance total while balance due is zero.
+- For a fresh database, define the final idempotency columns as NOT NULL from the outset. Do not run V53's synthetic `LEGACY-PRESCRIPTION-<id>` backfill.
+- Delivery schema consists of `pos_delivery_orders`, `pos_delivery_order_status_history`, and `pos_sale_payment_idempotency`. V56 creates the history table but also backfills completed legacy delivery records. Fresh install should create the history table directly and omit both V56 INSERT...SELECT statements.
+- V55's idempotency table is linked to JPA `pos_sales` and `pos_payments`; preserve both foreign keys. Test duplicate payment submissions and transaction rollback behavior against TiDB.
+
+#### Razorpay and audit ownership
+
+- Refund/dispute/settlement persistence is through the JPA repositories/entities for `order_refunds`, `razorpay_webhook_events`, `razorpay_webhook_review_actions`, `razorpay_disputes`, `razorpay_settlements` and `razorpay_settlement_entries`. The manual SQL files 017/020/021/044 are not additional table creation steps after the JPA export; their DDL remains a comparison source for columns/indexes.
+- Audit event and chain-state tables are JPA-mapped. Manual 016's MySQL UPDATE/DELETE triggers are not a valid TiDB implementation. The current Java service's append-only behavior is application-level only unless the database provider supports an independently enforced alternative. Production documentation must not call the chain tamper-proof until that limitation is addressed and tested.
+
+#### Fresh-schema implementation scope now confirmed
+
+The fresh installer must combine:
+1. Final JPA-mapped table/column/index/foreign-key definitions.
+2. SQL-only runtime-owned tables (rate-limit, invoice sequence, wallet, WhatsApp outboxes/consents, eye-test, prescription orders, delivery, idempotency, notifications, direct procurement, invoice sequence, wastage, operating expenses, and other previously inventoried tables).
+3. Required deterministic system rows only (appointment mutex and customer/invoice sequence initial rows, after verifying exact service expectations).
+4. Final SQL-only columns added to JPA tables by migrations.
+5. TiDB-compatible constraints/indexes and explicit application-side invariants where CHECK/trigger semantics differ.
+
+Exclude all customer/order/sale/payment/stock/supplier/appointment/outbox/wallet history, legacy identity backfills, delivered-order backfills, sample locations/registers, demo products and other business data. Bootstrap only the configured owner admin, then allow location and `MAIN` register creation through the UI as agreed.
+
+#### Remaining gate before authoring executable SQL
+
+The table-level and runtime feature inventory is substantially reconciled, but a reliable installer still requires a mechanical column-by-column comparison of every JPA entity against the uploaded UTF-16LE schema export, and every SQL statement's referenced columns against runtime service queries. This pass has not run a TiDB server, MySQL restore, Maven build, or application integration suite. Do not treat this documentation pass as proof of SQL compatibility or successful deployment.
