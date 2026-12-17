@@ -712,3 +712,28 @@ This is a concrete reason not to treat the Hibernate export as the final schema 
 #### Status of the manifest
 
 The current pass provides a reproducible presence/absence check for the listed high-risk migration columns. The full manifest is still not ready: the next pass must compare the full DDL definitions and every index/FK/CHECK against the source, then bind every runtime SQL statement to a verified table/column. The POS shift generated column is a known mismatch that must be explicitly resolved. No production installer was authored or executed.
+
+
+## 3K. Detailed DDL-to-entity comparison tranche: shifts, locations, suppliers, bills, sales, and returns
+
+The uploaded schema-only export was decoded as UTF-16LE and parsed into 50 `CREATE TABLE` definitions (568 columns). The following comparison was checked against the current `main` entity source and the actual exported DDL. This is a targeted tranche, not yet a complete 50-table reconciliation.
+
+### Confirmed findings
+
+- **`pos_shifts`:** The export contains the JPA-mapped fields, primary key, unique idempotency key, register/status index, cashier/opened index, and register FK. It does not contain the migration-owned generated `open_register_id` column or its unique key. The JPA entity itself only declares the ordinary register/status and cashier/opened indexes. The fresh baseline must explicitly add the generated column and uniqueness rule from the reviewed manual migration; do not assume Hibernate export includes it.
+- **`inventory_locations`:** The export contains `stock_count_locked tinyint(1) NOT NULL DEFAULT 0`, matching the entity's explicit column definition. The `code` unique key is present. The `active` field is exported as `bit(1) NOT NULL`; application/JDBC compatibility should be checked on TiDB rather than silently changing the type.
+- **`suppliers`:** The export contains all current entity fields and the unique key on `name`. The entity declares `name` as a unique key but does not specify a collation. The fresh baseline must deliberately choose and test the intended case-sensitivity/duplicate-name behavior on TiDB; do not assume TiDB's default collation matches the local MySQL instance.
+- **`supplier_bills`:** The export contains the JPA columns, two unique constraints, two secondary indexes, and FKs to `suppliers` and `purchase_orders`. `location_id` and `direct_goods_receipt_id` are scalar `@Column` fields in the entity and are not represented as JPA relationships; the export therefore has no FK for either. Reconcile the intended manual-SQL FK rules explicitly before baseline authoring. Monetary tax/adjustment columns are nullable in the export despite Java field initializers of zero; a Java initializer is not a SQL DEFAULT clause.
+- **`pos_sales`:** The export contains the entity's unique invoice/idempotency keys, four declared secondary indexes, customer FK, and all currently mapped columns including wallet totals and balance due. The separate migration CHECK for grand-total/wallet-redemption arithmetic is not represented by the JPA export and must be carried into the final DDL if TiDB enforces it as intended.
+- **`pos_returns`:** The export contains both unique keys, both declared secondary indexes, and FKs to sales and shifts. The migration-owned CHECK permitting the final return-type set (`RETURN`, `VOID`, `EXCHANGE`) is not emitted by the JPA export and must be reconciled separately.
+
+### DDL implications
+
+1. Treat Hibernate export as the source for mapped columns and ordinary JPA indexes/FKs only—not as the complete production schema.
+2. Keep a separate migration-owned manifest for generated columns, CHECK constraints, SQL-only tables, and FKs absent from entity relationships.
+3. For every nullable numeric field with a Java initializer, decide explicitly whether the database should remain nullable/no-default or have a SQL default; do not infer a DB default from Java code.
+4. Validate supplier-name collation and boolean/bit handling on the selected TiDB tier before considering the schema production-ready.
+
+### Remaining scope
+
+This comparison does not yet certify all 50 tables, all 568 columns, all 65 secondary indexes, all 50 unique keys, all 53 named constraints, or all runtime SQL statements. No executable fresh-install DDL was generated from this tranche.
