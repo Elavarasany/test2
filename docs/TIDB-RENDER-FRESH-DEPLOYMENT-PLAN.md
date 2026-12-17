@@ -1338,3 +1338,16 @@ Required completion scope:
 5. Test duplicate webhook delivery, signature rejection, text/media payloads, status events, and customer-to-NMK / NMK-to-customer round trips using the Meta test number before switching to the permanent business number.
 
 Backend signature verification and outgoing delivery-status handling already exist; incoming customer conversation handling does not. The inbound feature cannot be marked complete by merely enabling `WHATSAPP_ENABLED`.
+
+
+## 3X. Additional FK omissions found in the JPA export
+
+The source migration definitions were compared with the JPA-exported CREATE TABLE blocks for online WhatsApp and supplier AP tables. Several columns exist in the export without their manual migration foreign keys:
+
+- `online_order_whatsapp_outbox.order_id` exists and its event-key/due indexes are present, but the exported CREATE TABLE has no FK to `customer_orders(id)`. V39 explicitly creates `fk_online_order_whatsapp_order`; restore it in the final schema if the TiDB FK decision permits.
+- `supplier_bills.location_id` and `direct_goods_receipt_id` exist in the export, but the export does not show V27's location and direct-GRN foreign keys. Restore both final FKs, plus the direct-GRN lookup index if absent.
+- `supplier_payments.shift_id` exists in the export but the export does not show manual 022's shift FK. This remains a mapping decision to resolve: verify whether current application intentionally allows supplier payments without a shift relationship or whether the export is incomplete. Do not silently invent a required FK.
+- `supplier_bill_landed_cost_allocations.direct_goods_receipt_item_id` exists, but the direct source FK, unique bill/direct-item key and exactly-one-source CHECK from manual 035 are absent.
+- `supplier_bill_credit_notes.direct_supplier_return_id` exists, but manual 031/032 direct-return FK and index are absent.
+
+The fresh baseline must compare not only column names but each named FK and supporting index. These are additional final-state deltas; do not re-run the original ALTER scripts over the JPA export.
