@@ -1392,3 +1392,30 @@ The provider may require additional documented parameters or a CA truststore. Ad
 - [ ] Do not provision production or deploy until explicitly approved.
 
 **Current status:** architecture decision updated; provider not yet chosen or provisioned; no database has been created; no SQL has been run against production; no deployment has occurred.
+
+
+## 3Y. Final runtime persistence pass — Razorpay, audit chain and eye-test JDBC
+
+Reviewed the current `main` implementations of `RazorpayWebhookService`, refund request/initiation/reconciliation, settlement persistence, dispute reconciliation, `AdminAuditEventService`, `PosInvoiceNumberService`, and `PosEyeTestAppointmentController`. This closes the previously named service-family inspection gap for those code paths; it does not replace a full DDL parser or database execution.
+
+### Razorpay persistence contracts
+- Webhook intake persists signed/validated events through `RazorpayWebhookEventRepository`, uses `saveAndFlush` to surface duplicate event IDs, and schedules due/stale event processing through repository queries. The fresh baseline must include the full current webhook entity fields, unique provider event ID, claim/retry fields and due-work indexes; webhook delivery is at-least-once, so uniqueness and claim-state transitions are integrity requirements.
+- Refund requests use `OrderRepository.findByIdForUpdate` and `OrderRefundRepository` row-locking lookups for request idempotency, payment/receipt and provider refund ID. Refund creation and order refund status updates occur in one transaction. Keep the unique request-idempotency key, provider refund ID/receipt uniqueness, order FK, amount/status fields and lookup indexes. Do not make provider calls inside the DB transaction as a substitute for the idempotency record.
+- Refund reconciliation locks the local order and refund rows, handles provider events and API rejection, and updates `customer_orders` refund/payment state from the accumulated refund ledger. Preserve the final `order_refunds` unique keys and status/payment/receipt indexes. Existing export coverage of the table does not prove every migration-owned index/FK is present.
+- Settlement persistence uses `RazorpaySettlementRepository`, `RazorpaySettlementEntryRepository`, and the order/refund/dispute repositories. It locks an existing settlement and its provider entity rows before reconciliation, stores unmatched provider rows, and records match status plus local order/refund/dispute references. Keep provider settlement ID unique and entry uniqueness on settlement + provider entity + entry type. Provider rows must not require a local order/refund/dispute FK because unmatched rows are intentionally retained for manual review.
+- Dispute reconciliation locks by provider dispute ID and local payment/order, enforces event ordering/idempotency, and persists provider event metadata and local match results. Keep provider dispute ID unique and preserve payment/order lookup indexes. The JPA export already contains the dispute table; verify the complete entity mapping and indexes in the baseline.
+
+### Admin audit chain
+- `AdminAuditEventService.append` runs in `REQUIRES_NEW`, locks singleton `admin_audit_chain_state` row ID 1, computes a SHA-256 chained event hash, inserts the event, and advances the chain checkpoint in the same transaction.
+- The fresh schema must seed only the technical chain-state singleton with the documented genesis hash and null last-event ID. Do not seed audit events. Include MySQL UPDATE/DELETE rejection triggers from manual 016 and test that the runtime database user cannot mutate or delete an existing audit event. The hash-chain verification endpoint detects altered links/content but does not replace the database triggers.
+
+### Eye-test JDBC contract
+- `PosEyeTestAppointmentController` writes to SQL-only `pos_eye_test_appointments` through `JdbcTemplate`, including location, visitor identity/contact, optional demographics/address, appointment type/date/time, status, examiner, JSON power readings, remarks, creator and timestamps. It reads the inserted row back and serves paginated history/detail from the same table.
+- Keep the final V49/V50 table columns and location FK plus phone/date and location/date indexes. The current controller still persists `appointment_type` and `status`; do not remove these database columns as part of the fresh schema merely because the UI may later hide or simplify those fields. No visitor/history rows are seeded.
+
+### Invoice numbering
+- `PosInvoiceNumberService` uses an insert-if-absent for the financial-year counter, then an atomic `UPDATE last_number = last_number + 1`, followed by a read. The table starts empty; the service creates the active financial-year row on first use. Keep the financial-year primary key and non-negative counter CHECK. Concurrent increments must be tested against the selected managed MySQL service.
+
+### Remaining verification boundary
+- These services use Spring Data JPA repositories for most Razorpay persistence rather than ad-hoc JDBC DDL. Their repository `@Lock` queries, generated SQL, unique constraints and transaction behavior still require runtime concurrency tests.
+- No MySQL server, Maven build, Docker build, or application test was run in this pass. The managed MySQL fresh-install baseline is still not authored or validated; production remains blocked.
