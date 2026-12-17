@@ -1215,3 +1215,28 @@ Reviewed manual 027–029, 033, 036, 037 and 042 against the JPA export and curr
 - Ensure supplier bill and supplier payment foreign keys match the final source contract. The JPA export omitted the manual supplier-payment shift FK, so confirm whether it is intentionally absent in the current entity mapping or a schema export/startup gap before deciding.
 
 No migration/backfill was executed. These are fresh-schema final-state requirements only.
+
+
+## 3W. Existing CI evidence and the TiDB validation gap
+
+Inspected `.github/workflows/backend-ci.yml` on main.
+
+Existing automated jobs:
+- Maven test/package job on Java 27 using `./mvnw -Pci clean verify`.
+- MySQL 8.4 integration/concurrency job using the `*MySql*Test` test pattern.
+- Manual migration validation job using MySQL 8.4. It exercises direct-GRN repair idempotence and quantity conversion, POS return type, request fingerprints, landed-cost source column, wallet total CHECK, appointment lock, rate-limit table, checkout/customer identity migrations, webhook review FK/index, invoice sequence behavior, and weighted-average-cost columns.
+
+What this proves:
+- Some SQL scripts and backend transactional behavior are exercised against MySQL 8.4.
+- It does not prove the JPA export corresponds to a successful, fully initialized application run unless the originating scratch run logs confirm that separately.
+- It does not prove TiDB compatibility, CHECK enforcement, generated-column uniqueness, foreign-key behavior, row-lock isolation, or MySQL-specific syntax equivalence.
+
+Required additional CI before production:
+1. Add a TiDB-specific integration job using a pinned TiDB version compatible with the selected TiDB Cloud release, or run the suite against a disposable TiDB Cloud test cluster if local container behavior differs.
+2. Execute the actual fresh installer on an empty TiDB database; assert the exact expected table/column/index/FK/check counts and required singleton seed rows.
+3. Start the Spring Boot application with the `prod` profile and `ddl-auto=validate`; require a successful startup and health check.
+4. Exercise concurrent open-shift creation, appointment booking mutex, invoice number increments, rate-limit upsert/expiry, inventory reservations, direct GRN confirmation/return, wallet debit/credit, prescription payment, delivery payment idempotency, webhook duplicate/retry/claim, refund reconciliation and settlement refresh.
+5. Verify generated `open_register_id` uniqueness and all CHECK constraints with invalid insert/update attempts; a test that merely creates the DDL is insufficient.
+6. Run representative report queries with realistic row counts and inspect TiDB EXPLAIN plans.
+
+No CI workflow was changed in this pass and no workflow run was triggered. Existing MySQL CI is not TiDB certification.
