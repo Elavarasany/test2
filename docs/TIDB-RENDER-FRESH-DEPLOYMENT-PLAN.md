@@ -737,3 +737,36 @@ The uploaded schema-only export was decoded as UTF-16LE and parsed into 50 `CREA
 ### Remaining scope
 
 This comparison does not yet certify all 50 tables, all 568 columns, all 65 secondary indexes, all 50 unique keys, all 53 named constraints, or all runtime SQL statements. No executable fresh-install DDL was generated from this tranche.
+
+
+## 3L. Detailed DDL-to-entity comparison tranche: identity, catalog, procurement, inventory and payments
+
+This tranche was checked against the uploaded UTF-16LE Hibernate schema export and current entity mappings on `main`. It covers 13 additional exported tables. It is a targeted structural comparison; it does not certify all runtime SQL behavior or TiDB compatibility.
+
+### Findings
+
+- **`admins`:** Export has six columns, username unique key, and defaults for role/enabled. The entity uses a JPA-generated ID. Confirm the production bootstrap's case-insensitive username lookup semantics against the database's actual username collation; do not rely on collation defaults.
+- **`admin_action_authorizations`:** All seven mapped columns and unique token-hash key are present. No expiry/consumption lookup index is declared in the current entity/export; assess query plans and add a deliberate index only if the authorization lookup workload needs it.
+- **`appointments`:** Export has the nine mapped columns. `whatsapp_opt_in` is emitted as `bit(1)`; verify JDBC boolean reads/writes against TiDB. This entity-backed online appointment table is distinct from the JDBC-owned `pos_eye_test_appointments` workflow.
+- **`customers`:** All 14 columns, normalized-mobile unique key and name index are present. Both `name` and `customer_name` are stored; retain both until all consumers and data synchronization behavior are audited. `mobile_normalized` is nullable in the export, so multiple NULL values are permitted by MySQL-style unique-key semantics.
+- **`goods_receipts`:** All eight columns, receipt-number/idempotency unique keys, PO/created index and purchase-order FK are present.
+- **`inventory_balances`:** All 12 columns, location/variant unique key, variant index, both FKs and nonnegative/reserved-quantity CHECK are present. The CHECK is a TiDB enforcement gate, not yet verified. `cost_initialized` is exported as `bit(1)`; test driver behavior.
+- **`products`:** All 17 columns are present, including archive and website visibility fields. The export has no secondary index declared by this entity. Boolean columns are `bit(1)`; test TiDB/JDBC behavior. The entity's nullable `gender` mapping is reflected as nullable in the export.
+- **`product_variants`:** All 10 columns, unique SKU/barcode keys, product index and product FK are present. Nullable barcode under a unique key intentionally permits multiple unassigned barcodes under MySQL semantics; verify this behavior on TiDB.
+- **`purchase_orders`:** All 12 columns, both unique keys, location/status index, supplier lookup index and location/supplier FKs are present.
+- **`supplier_payments`:** All 12 columns, idempotency key, two payment-history indexes and bill/supplier FKs are present. The final payment-method CHECK allowing the supported methods (including CHEQUE) is migration-owned and absent from this Hibernate export. Preserve the final allowed-value set in the fresh schema.
+- **`razorpay_webhook_events`:** All 12 entity columns, unique event ID, and status/received index are present. The migration-owned due/retry index is not in the export and must be included from the final migration definition.
+- **`pos_payments`:** All seven columns, sale index and sale FK are present. Tendered/change columns are nullable/required exactly as mapped; do not infer a DB default from Java-side values.
+- **`pos_registers`:** All six columns, unique location/register-code key and location FK are present. Do not seed a register in the production baseline; create it through Location Management after owner login.
+
+### Cross-cutting schema rules
+
+1. Preserve `bit(1)` versus `tinyint(1)` distinctions from the export until explicit TiDB/JDBC compatibility tests justify a change.
+2. Preserve nullable unique-key semantics intentionally for normalized mobile and optional barcode fields.
+3. Carry migration-owned CHECK constraints and retry indexes separately; Hibernate export does not contain the full business schema.
+4. Keep online appointments and offline eye-test records as separate data models.
+5. Do not seed admin/location/register business rows in schema DDL. The owner admin is created by the secure environment-driven bootstrap; location and register are created manually in the UI.
+
+### Remaining scope
+
+The comparison is not yet a complete audit of the remaining exported tables, SQL-only tables, all runtime SQL statements, foreign-key actions, index selectivity, or TiDB DDL compatibility. No executable fresh-install DDL was generated.
