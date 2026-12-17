@@ -922,3 +922,47 @@ This pass inspected current `main` implementations of order/checkout, inventory,
 ### Still outstanding before claiming complete runtime coverage
 
 This pass does not yet establish exhaustive coverage of every SQL statement in every service, controller, scheduled job, repository native query, or migration. Remaining targeted inspection includes Razorpay webhook/refund/settlement/dispute persistence details, admin audit writes and checkpoint integrity, eye-test JDBC controller SQL, prescription/delivery final DDL column-by-column, appointment lock/outbox behavior, and a machine-generated source-to-schema dependency matrix. No TiDB execution or fresh-database integration test has been run.
+
+
+## 3P. Consolidated Razorpay, offline eye-test, webhook review and audit-chain persistence audit
+
+This pass inspected the current webhook/refund/settlement/dispute services and repositories, the offline eye-test JDBC controller, and the admin audit-chain service. It also checked the corresponding JPA-export table definitions where present.
+
+### Razorpay webhook event lifecycle
+
+- `razorpay_webhook_events` export contains: auto-increment ID; attempt count; nullable claim token, next-attempt timestamp, processed timestamp, processing error and processing-start timestamp; unique event ID; event type; raw payload; received timestamp; status.
+- Exported indexes: unique `event_id`; `(status, received_at)`. Repository also selects due/retry work and locks events for processing. The migration-owned due/retry index noted earlier must be included in the final schema and its exact predicate/order columns checked against repository JPQL.
+- Webhook event ingestion is idempotent by provider event ID. Processing locks the event row, updates event state and dispatches payment/refund effects. Keep event persistence and downstream order/refund state transitions transactional where the service declares them.
+- Review actions are append records: `razorpay_webhook_review_actions` has event ID, actor, action, reason and creation time, with `(webhook_event_id, created_at)` index. It is intentionally separate from webhook event state.
+- Review queue queries are status/received-time ordered and event rows are locked before manual review action. Keep the action table append-only at application level and retain the event/created index.
+- Reconciliation and settlement services lock existing settlement/provider-entry rows before merging refreshed provider data. Preserve unique provider settlement ID and unique `(settlement_id, provider_entity_id, entry_type)`; do not seed provider records.
+- Settlement entry matching correlates payment/order/refund/dispute IDs independently. Local IDs remain nullable so unmatched provider entries can be retained for manual review rather than discarded.
+- Disputes are uniquely keyed by provider dispute ID and may have a nullable local order match. Preserve last provider event identity/type/time and match diagnostics to make repeated or out-of-order events reconcilable.
+- Refund reconciliation locks the local order and refund rows, reconciles provider refund IDs and receipt/idempotency keys, and updates the order refund lifecycle. Do not weaken nullable provider refund identity or remove the three independent refund uniqueness guarantees.
+
+### Offline eye-test JDBC contract
+
+- `PosEyeTestAppointmentController` directly inserts into, lists, counts and fetches `pos_eye_test_appointments`; this is not the JPA `appointments` table.
+- The controller uses a generated-key holder and reads the inserted record back. The final SQL-owned table must include every inserted field, not merely the fields serialized in the response.
+- Required persisted fields confirmed in the controller contract include location, visitor name and phone, normalized phone, optional age/gender/profession/address, appointment type (currently written as WALK_IN), business date/time, status (currently written as BOOKED), examiner, JSON power readings, remarks, created-by and timestamps. The location FK and phone/date plus location/date indexes remain part of the final schema.
+- Some persisted operational fields are intentionally hidden from the API response. Do not drop them from DDL based on serializer visibility alone.
+- The existing controller currently writes appointment-like type/status metadata even though the desired product wording/flow may evolve. A future application refactor must update controller insert/select/filters and DDL together; this audit does not remove columns or silently change the current backend contract.
+- Fresh production schema must create this table empty. Do not create sample visitors, eye-test readings or appointments.
+
+### Admin audit-chain behavior and TiDB security gap
+
+- `AdminAuditEventService` writes audit events in a separate `REQUIRES_NEW` transaction and locks singleton chain state row ID 1 before appending. This serializes normal application writers and maintains previous-hash/event-hash linkage.
+- The chain-state table requires a deterministic technical singleton row with ID 1 and initial hash matching the service's genesis constant. The exact seed value must be taken from the current service constant when authoring the installer; do not invent a hash.
+- Verification recomputes event linkage and hashes, but application verification does not stop a database principal from modifying or deleting historical rows.
+- Manual SQL 016's UPDATE/DELETE-denial triggers cannot be installed on TiDB. Therefore a TiDB deployment cannot claim database-enforced immutability with the current design. Before production, implement and test an explicit replacement: restrict application DB privileges to the minimum needed, separate append writer from read/verification access where possible, externally anchor signed periodic chain checkpoints or export events to an independently controlled append-only sink, and alert on chain verification failure. The exact design must be selected and threat-modelled, not merely described as “append-only.”
+- Do not seed any audit events. Seed only chain-state row 1 with the exact application genesis hash after confirming service behavior.
+
+### Remaining schema-manifest gates
+
+1. Verify exact final webhook due/retry index definition against repository query predicates/order.
+2. Extract the exact eye-test DDL from migrations V49/V50 and reconcile every insert/select/filter field with the controller, including nullable/default behavior and FK/index names.
+3. Extract exact audit genesis hash and determine a TiDB-compatible immutable/externally anchored audit design before production.
+4. Run webhook duplicate delivery, concurrent processing, refund reconciliation, settlement refresh and eye-test insert/read tests on the chosen TiDB tier.
+5. Verify all JPA locking queries and JDBC `FOR UPDATE` behavior under concurrent transactions; no such TiDB test has yet been run.
+
+This section records source-level dependencies only. It does not certify TiDB compatibility or production readiness and does not create an executable installer.
