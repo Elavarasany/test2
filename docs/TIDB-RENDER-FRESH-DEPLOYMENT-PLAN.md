@@ -770,3 +770,43 @@ This tranche was checked against the uploaded UTF-16LE Hibernate schema export a
 ### Remaining scope
 
 The comparison is not yet a complete audit of the remaining exported tables, SQL-only tables, all runtime SQL statements, foreign-key actions, index selectivity, or TiDB DDL compatibility. No executable fresh-install DDL was generated.
+
+
+## 3M. Detailed DDL-to-entity comparison tranche: returns, exchanges, refunds, Razorpay reconciliation and supplier ledger
+
+Compared the current entity annotations for 14 entities against the previously parsed Hibernate export and migration/manual-SQL inventory. This records mapped structures and migration-owned additions that the JPA export cannot establish by itself.
+
+### POS returns and exchanges
+
+- **`pos_return_items`:** Entity declares return and sale-item FKs, indexes on both, refund/unit-cost snapshots, restock disposition and reason. Preserve nullable `unit_cost_snapshot`; it is a historical cost snapshot and should not be populated with fabricated values for fresh records.
+- **`pos_exchanges`:** Three unique keys (return, replacement sale, idempotency) and indexes for original/replacement sale timelines. Four FKs connect original sale, return, replacement sale and shift. Keep all monetary snapshots and request fingerprint.
+- **`pos_exchange_credit_settlements`:** One-to-one uniqueness for exchange and replacement sale, plus replacement-sale lookup index. This is separate from ordinary refund payments and must remain in the schema.
+- **`pos_refund_payments`:** Return FK and return lookup index; payment method, amount and optional transaction reference. Do not conflate these POS tender refunds with Razorpay online order refunds.
+- **`order_refunds`:** Three uniqueness rules (provider refund ID, request idempotency key, payment+receipt), order/status and payment lookup indexes, and order FK. Preserve nullable provider refund ID and receipt during the pending-provider lifecycle.
+
+### Razorpay settlement and dispute records
+
+- **`razorpay_settlements`:** Provider settlement ID unique key, status/date and reconciliation/sync indexes. Stores provider amounts in paise, counts, totals-balanced flag and raw payload. No business seed rows belong in a fresh database.
+- **`razorpay_settlement_entries`:** Unique provider entity identity, settlement/payment/order/match indexes and settlement FK. Local order/refund/dispute IDs are optional correlation fields; retain them as nullable because provider records may be unmatched.
+- **`razorpay_disputes`:** Unique provider dispute ID and status/deadline, payment and match/event indexes. Local order link is nullable because provider disputes can arrive before a local match. Preserve provider event timestamps and match diagnostics.
+- **`razorpay_webhook_events`:** Entity mapping includes event identity, raw payload, status, retry count, next attempt, processing claim timestamp and claim token. Add migration-owned due/retry index separately. No historical retry-claim UPDATE should run during fresh installation.
+
+### Supplier ledger and returns
+
+- **`supplier_bills`:** Supplier/invoice and idempotency unique keys; supplier/due/status and PO indexes. Entity relationships create supplier and optional PO FKs. `location_id` and `direct_goods_receipt_id` are scalar fields, so their intended FKs must be sourced from manual SQL and explicitly reconciled. Tax/discount/charges have Java zero initializers but no explicit SQL defaults in the entity mapping; preserve the exported nullable/no-default behavior unless the application contract is deliberately changed.
+- **`supplier_bill_landed_cost_allocations`:** Bill FK and unique legacy receipt-item key. Legacy `goods_receipt_item_id` and direct-GRN `direct_goods_receipt_item_id` are alternate nullable sources. Manual SQL's exactly-one-source CHECK is migration-owned; preserve it only after TiDB CHECK enforcement is proven.
+- **`supplier_bill_credit_notes`:** Supplier+credit-note number and idempotency unique keys; bill/date index. JPA relations exist for bill, supplier and legacy supplier return; `direct_supplier_return_id` is a scalar field whose FK must be taken from the manual SQL definition.
+- **`suppliers`:** Name unique key plus GST, payment terms, bank details and notes. Manual SQL permits nullable legacy code/name fields where the JPA model requires phone; reconcile actual exported nullability and all service assumptions before DDL generation.
+- **`supplier_returns` / `supplier_return_items`:** Ordinary purchase-order supplier returns use their own return-number/idempotency keys, PO/created index, return-item unique pair and FKs. They are not the JDBC direct-supplier-return workflow; retain both table families.
+
+### Fresh-install and TiDB gates
+
+1. Do not seed refunds, settlement entries, disputes, returns, exchanges, supplier bills, payments, credit notes or any other historical business ledger.
+2. Keep POS cash refunds, POS exchange credit, online Razorpay refunds and supplier credit notes as distinct accounting flows.
+3. Preserve nullable correlation IDs and pending provider lifecycle values; premature NOT NULL or fake placeholder IDs would break reconciliation.
+4. Add migration-owned indexes, FKs and CHECK constraints from reviewed final definitions rather than assuming entity export contains them.
+5. TiDB compatibility for CHECK constraints, FK behavior, generated columns, unique nullable columns, and locking/transaction patterns remains unverified.
+
+### Remaining scope
+
+This tranche does not certify every exported column/type/default, FK delete/update action, SQL query projection, or TiDB execution behavior. The remaining entity/table families and runtime SQL statements still require review. No executable baseline was generated.
