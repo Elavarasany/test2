@@ -578,7 +578,7 @@ The initial 022 script's table DDL is not necessarily identical to the current J
 
 #### Appointment booking lock and audit-chain incompatibility
 
-- `appointment_booking_lock` is a singleton mutex table. Fresh install needs exactly `(id=1, lock_version=0)`; V43/manual 039 duplicate-safe insert is not business history and is a deterministic concurrency prerequisite.
+- `appointment_booking_lock` is a singleton mutex table. Fresh install needs exactly `(id=1)`; V43/manual 039 duplicate-safe insert is not business history and is a deterministic concurrency prerequisite.
 - Manual 016's tamper-evident admin audit design relies on MySQL triggers that block UPDATE/DELETE. TiDB does not support triggers. Creating only the two JPA audit tables does not reproduce that database-enforced immutability. This remains an explicit production security blocker until a TiDB-compatible design is selected and tested; do not claim equivalent tamper resistance.
 - Manual 036's generated-column unique constraint and all CHECK constraints require direct TiDB behavior tests, not assumptions from MySQL.
 
@@ -1014,7 +1014,7 @@ This section reconciles the actual V49–V58 migration definitions, rather than 
 - Wallet account keyed by customer key with non-negative balance; wallet transaction unique reference key, customer/date/id index and optional sale FK. POS sales already include wallet earned/redeemed fields in the JPA export, so do not re-add those columns.
 - WhatsApp consent keyed by customer key with phone lookup index. POS bill outbox has one row per sale, unique provider message ID, dispatch index and optional invoice image/content type from V35. Outbox is distinct from online-order and appointment outboxes.
 - Customer identity registry is keyed by customer key and unique public ID; sequence is a singleton. V37's customer discovery, registry population, historical order/sale updates and sequence count are data backfills, not fresh-install work. Seed sequence as `(id=1,next_value=1)` only.
-- Appointment booking mutex is a technical singleton; seed `(id=1,lock_version=0)` according to the runtime final contract. Do not seed bookings.
+- Appointment booking mutex is a technical singleton; seed `(id=1)` according to the current runtime contract. Do not seed bookings.
 - V48 notification and push-subscription tables start empty.
 
 ### TiDB compatibility gates, now explicit
@@ -1066,7 +1066,7 @@ There are two materially different definitions of `direct_goods_receipt_items` i
 
 Only deterministic technical singleton rows are eligible:
 1. `customer_identity_sequence(id=1,next_value=1)`.
-2. `appointment_booking_lock(id=1,lock_version=0)`.
+2. `appointment_booking_lock(id=1)`.
 3. `admin_audit_chain_state(id=1,last_event_id=NULL,last_hash=<64 zero characters>)`, only if the audit-chain writer remains enabled and the TiDB threat-model decision has been explicitly accepted.
 
 No location, register, admin SQL row, customer, supplier, product, stock, sale, online order, appointment, eye-test, prescription, delivery, refund, settlement, dispute, expense, wastage or WhatsApp outbox records are seeded. Owner admin remains environment-bootstrapped by the backend; location/register are created in the UI.
