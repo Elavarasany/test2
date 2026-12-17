@@ -164,3 +164,42 @@ Frontend build:
 - [ ] Obtain explicit owner approval before provisioning or deploying production services.
 
 No database has been created, no SQL has been executed against production, and no service has been deployed.
+
+## 3C. Findings from the 2026-12-17 disposable Hibernate schema export
+
+The uploaded `nmk-jpa-schema-export.sql` was inspected in full. It is a schema-only MySQL 8.0.46 dump of `nmk_schema_export_tmp` containing 50 `CREATE TABLE` statements and no row inserts. The file was emitted as UTF-16LE by Windows PowerShell 5.1 native-command redirection; convert it explicitly before using it as a SQL source file or checking it into a UTF-8 repository.
+
+The 50 exported tables are:
+`admin_action_authorizations`, `admin_audit_chain_state`, `admin_audit_events`, `admin_location_assignments`, `admins`, `appointments`, `customer_identity_registry`, `customer_identity_sequence`, `customer_orders`, `customers`, `goods_receipt_items`, `goods_receipts`, `inventory_balances`, `inventory_locations`, `marketing_banners`, `offer_bars`, `online_order_whatsapp_outbox`, `order_items`, `order_refunds`, `pos_cash_movements`, `pos_exchange_credit_settlements`, `pos_exchanges`, `pos_payments`, `pos_refund_payments`, `pos_registers`, `pos_return_items`, `pos_returns`, `pos_sale_items`, `pos_sales`, `pos_shifts`, `product_variants`, `products`, `purchase_order_items`, `purchase_orders`, `razorpay_disputes`, `razorpay_settlement_entries`, `razorpay_settlements`, `razorpay_webhook_events`, `razorpay_webhook_review_actions`, `stock_count_lines`, `stock_count_sessions`, `stock_movements`, `supplier_bill_credit_notes`, `supplier_bill_landed_cost_allocations`, `supplier_bills`, `supplier_payments`, `supplier_return_items`, `supplier_returns`, `suppliers`, and `website_images`.
+
+The export contains three CHECK constraints (inventory balances, marketing banner display order, and stock movement quantities). This count is only what Hibernate generated in this scratch schema; it is not evidence that all application invariants are represented. The dump was created with `--triggers=false`, so it cannot be used to audit trigger definitions.
+
+### SQL-created tables confirmed absent from this JPA export
+
+The following tables are defined by current manual SQL or Flyway migrations but do not appear among the 50 exported tables. They must be added to the fresh-install schema if the corresponding feature remains enabled:
+
+| Table | Source / purpose |
+|---|---|
+| `api_rate_limit_buckets` | Manual 018; required by the default-enabled database rate limiter |
+| `appointment_booking_lock` | Manual 039; serializes eye-test booking/calendar writes |
+| `pos_invoice_sequences` | Manual 045; sequential POS invoice numbering |
+| `admin_notifications`, `admin_push_subscriptions` | V48; admin notification and browser push |
+| `pos_eye_test_appointments` | V49 and V50; POS eye-test visitor history and readings |
+| `pos_prescription_orders`, `pos_prescription_order_payments`, `pos_prescription_order_status_history` | V51; prescription-order workflow |
+| `pos_delivery_orders`, `pos_sale_payment_idempotency` | V55; delivery tracking and payment idempotency |
+| `pos_delivery_order_status_history` | V56; delivery status history |
+| `pos_wastage_entries` | V57; inventory wastage control |
+| `pos_operating_expenses` | V58; operating expense records |
+
+These are 14 SQL-created tables across the currently inspected scripts/migrations. This is a confirmed minimum, not yet a complete inventory of every SQL-only object: the remaining manual scripts, all migration statements, and runtime JDBC/native SQL still need a systematic pass.
+
+### Export limitations and immediate blockers
+
+- The JPA export is not a deployable baseline. It omits the 14 SQL-created tables above and any SQL-only indexes, constraints, seed/lock rows, and triggers.
+- Manual 016 creates MySQL UPDATE/DELETE triggers for `admin_audit_events`. The exported dump intentionally excluded triggers, and TiDB does not support them. The TiDB audit-chain replacement remains an explicit design requirement.
+- Manual 018 creates the rate-limit bucket table and CHECK constraint; it must be present before leaving database rate limiting enabled.
+- V56 creates delivery status history and performs a historical backfill from delivered prescription orders. A truly fresh install must create the required table without importing legacy business rows; the upgrade backfill must be separated or made a safe empty-database no-op in the fresh-install path.
+- The export alone does not confirm the application completed startup; retain the startup log as a separate verification artifact.
+- No production SQL, TiDB database, Render service, or Vercel deployment was touched.
+
+Do not copy the dump directly into the fresh installer yet. First reconcile every manual SQL file and every migration against these 50 tables, classify data backfills separately, and verify the resulting DDL on a disposable TiDB cluster of the exact selected plan.
