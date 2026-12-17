@@ -20,7 +20,8 @@ public record PosInventoryReportResponse(
             var variant = balance.getVariant();
             var product = variant.getProduct();
             int available = balance.getAvailableQuantity();
-            int reorder = balance.getReorderLevel() == null ? 0 : balance.getReorderLevel();
+            int configuredReorder = balance.getReorderLevel() == null ? 0 : balance.getReorderLevel();
+            int reorder = configuredReorder > 0 ? configuredReorder : 5;
             return new VariantStock(
                     variant.getId(), product.getId(), product.getName(), variant.getSku(),
                     variant.getBarcode(), variant.getVariantName(),
