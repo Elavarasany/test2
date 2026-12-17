@@ -1295,3 +1295,25 @@ Deployment acceptance:
 5. Confirm no backend secret is placed in any `VITE_*` variable; Vite variables are public in the browser bundle.
 
 No Vercel project was created and no frontend build was run in this pass.
+
+
+## 4D. Current TiDB Cloud constraint support: production risk clarified from official docs
+
+The current TiDB Cloud documentation materially changes how the schema plan must treat constraints:
+
+- TiDB CHECK constraints are disabled by default. The cluster must have `tidb_enable_check_constraint=ON`; when enabled, invalid writes are rejected. TiDB also documents a silent-omission case when adding a CHECK in the same ALTER statement as a column addition. The installer must create/add CHECK constraints in separate statements and then prove enforcement with invalid writes.
+- TiDB documents FOREIGN KEY support as experimental (available from v6.6 with the feature enabled by default) and explicitly says it is not recommended for production because of potential performance issues, especially at larger data volumes. NMK currently has many JPA and SQL-owned FK relationships. A production design cannot casually assume MySQL-grade FK enforcement/performance on TiDB.
+- TiDB does not support triggers, so manual 016 audit immutability triggers are unavailable.
+- TiDB supports generated columns, but the POS open-register generated unique guard still needs direct verification on the chosen tier.
+- TiDB's MySQL compatibility page lists additional differences in built-ins, DDL, auto-increment allocation and query-plan behavior; the runtime SQL compatibility suite remains mandatory.
+
+**Production decision required:** before declaring TiDB Cloud acceptable for NMK's transactional POS database, run a focused proof-of-compatibility on the exact selected tier/version:
+1. Confirm whether `tidb_enable_check_constraint` can be enabled and persists across cluster maintenance.
+2. Confirm TiDB FK feature setting, semantics, delete/update behavior, transaction/locking impact and Cloud tier limitations.
+3. Benchmark high-contention POS/inventory/return/payment workloads with FKs enabled.
+4. Decide whether experimental FKs are acceptable for this production business. If not, either redesign every FK as application-enforced integrity (a large change with orphan-prevention/concurrency tests) or choose a production MySQL-compatible managed database with mature FK/trigger behavior.
+5. Do not silently disable FKs or CHECK constraints and describe the schema as equivalent to MySQL.
+
+This is a genuine architecture gate, not a small SQL syntax issue. The prior plan selected TiDB Cloud, but selection alone does not establish that its experimental FK implementation is appropriate for this POS workload.
+
+Official documentation reviewed: TiDB Cloud MySQL Compatibility, Constraints, Database Schema, and TLS connection guides. See the TiDB Cloud docs for the current cluster version/tier before making the final decision.
