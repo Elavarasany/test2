@@ -1080,3 +1080,34 @@ No location, register, admin SQL row, customer, supplier, product, stock, sale, 
 5. Test CHECK enforcement and all JDBC SQL on the selected TiDB tier before calling the schema production-ready.
 
 This is a source-level reconciliation update only. It is not the executable installer and no TiDB DDL has been run.
+
+
+### 3S. Direct procurement source-to-DDL reconciliation (current service contract)
+
+The current `DirectGoodsReceiptService` and `DirectSupplierReturnService` were compared against manual 026/028/030/031/032/041.
+
+**The final direct goods receipt header is wider than manual 026/032's original CREATE TABLE.** Current service inserts and reads:
+- Base header: receipt number, supplier/location, status, reason, idempotency key, request fingerprint, created/confirmed actor and timestamps.
+- Tax/cost fields: `cgst`, `sgst`, `igst`, `discount`, `charges`.
+- Service uses these values in receipt details and supplier AP reporting. A fresh installer omitting them will fail the live GRN flow even though the old manual CREATE TABLE succeeds.
+
+**The final direct receipt item uses the corrected V28 quantity model:**
+- `expected_quantity`, `received_quantity`, `accepted_quantity`, `damaged_quantity`, `missing_quantity`, `unit_cost`, optional batch/serial.
+- Current service inserts, selects and reports every quantity field.
+- Final invariant from manual 028/032: expected positive; received between zero and expected; accepted/damaged non-negative; received = accepted + damaged; missing = expected - received. Manual 026's earlier definition is not the final contract.
+
+**The final direct supplier return header also requires idempotency fingerprint:**
+- return number, direct GRN ID, supplier/location, reason, idempotency key, request fingerprint, creator, status and timestamp.
+- Return items are unique by (return_id, variant_id), with positive quantity, non-negative cost, and FKs to header and variant.
+- Return creation locks the source GRN and compares aggregate accepted/returned quantities before inserting. Preserve transaction and row-lock behavior.
+
+**Supplier AP integration requires more than manual 022's initial DDL:**
+- Current GRN confirmation inserts supplier bills with `location_id`, `direct_goods_receipt_id`, tax/discount/charges and standard supplier invoice/payment fields.
+- It inserts `supplier_bill_items` linking each accepted direct GRN item, with a unique receipt-line key and accepted quantity/unit cost/line amount.
+- Supplier bill detail/report queries read `direct_goods_receipt_id`, `location_id`, CGST/SGST/IGST, discount, charges, paid and credited amounts.
+- Manual 041 adds the direct-GRN source index and item table; earlier manual scripts 027/028/031/032 extend supplier and credit-note columns. Final installer must consolidate all final columns/indexes/FKs once, not replay historical ALTER scripts.
+- Supplier credit notes can point to either the ordinary supplier return or direct supplier return. Preserve nullable `direct_supplier_return_id`, its index and FK alongside the original `supplier_return_id`.
+
+**Hard rule:** Do not copy the initial manual 026, 030 or 022 DDL verbatim into the fresh installer. The service's current SQL is the runtime contract; migrations 027/028/031 and manual 032/041 supply the schema evolution that must be merged into one final CREATE TABLE definition.
+
+This source comparison closes the previously open direct-GRN quantity-model question but does not yet complete the full supplier/AP/JPA column reconciliation or TiDB execution testing.
