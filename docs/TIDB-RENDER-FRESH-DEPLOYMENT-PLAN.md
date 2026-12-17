@@ -1433,7 +1433,7 @@ Reviewed the source SQL for V32–V58 and separated final schema requirements fr
 - **Prescription orders (V51–V54):** three tables with order number and idempotency uniqueness, location/sale FKs, payment/order/status-history relationships, row versioning and final status/amount checks. Final payment fields include nullable `tendered_amount`, non-null `change_amount DEFAULT 0`, and payment types `ADVANCE`, `DELIVERY`, `REFUND`; preserve the V54 delivered-order exception in the final amount CHECK. Fresh schema must not run the V53 legacy-row update or V54 data backfill.
 - **Delivery tracking (V55 + V56):** `pos_delivery_orders`, `pos_sale_payment_idempotency`, and `pos_delivery_order_status_history`, with unique order number/sale and idempotency key, sale/payment/location/history FKs and final status/amount checks. V56's `INSERT ... SELECT` backfill of already-delivered prescription orders is historical only and must be omitted for a fresh database.
 - **Wastage and expenses (V57 + V58):** include both live reporting tables, unique idempotency/number keys, location/product/variant FKs, reason/category/payment CHECKs, date/report indexes and nullable cost snapshot. No rows or artificial cost snapshots are seeded.
-- **Appointment mutex (V41 + V43):** create `appointment_booking_lock` and insert exactly `(id=1, lock_version=0)` using the final service contract (V41/V43 historical DDL omitted the `lock_version` field; runtime uses it). Verify singleton CHECK or equivalent constraint.
+- **Appointment mutex (V41 + V43):** create `appointment_booking_lock` and insert exactly `(id=1)`. The current `AppointmentController` performs `INSERT IGNORE INTO appointment_booking_lock (id) VALUES (1)` and then `SELECT id ... FOR UPDATE`; it does not read or update a `lock_version` column. The V41/V43 table definition is therefore aligned with the current lock SQL. Verify singleton CHECK or equivalent constraint if one is added to the fresh baseline.
 - **Customer identity (V37 + V38):** keep registry uniqueness on `customer_id`, format CHECK `^NMK-[0-9]{4}$`, and sequence range CHECK. Seed sequence exactly `(id=1,next_value=1)`. Omit the V37 historical registry population and both `customer_orders`/`pos_sales` backfills. The JPA export already includes registry/sequence tables and public ID columns; compare and add missing indexes/checks only once.
 - **Online order WhatsApp (V39):** include the separate `online_order_whatsapp_outbox` table, unique event key, due-dispatch index, provider/order fields and FK to `customer_orders`; retain `customer_orders.tracking_number VARCHAR(2048)`, `whatsapp_opt_in`, and `shipped_at` final shape already present in the JPA export. This is distinct from POS invoice, appointment and generic online-order outboxes.
 - **Appointment WhatsApp (V40):** include `appointment_whatsapp_outbox` with unique event key, due and provider-message indexes, appointment FK and template parameters including the fourth parameter added by V44. `appointments.whatsapp_opt_in` is already present in the JPA export.
@@ -1449,16 +1449,28 @@ Reviewed the source SQL for V32–V58 and separated final schema requirements fr
 ### Required fresh-install technical seed set
 1. `admin_audit_chain_state`: `(id=1, last_event_id=NULL, last_hash=64 zero hex characters)`.
 2. `customer_identity_sequence`: `(id=1, next_value=1)`.
-3. `appointment_booking_lock`: `(id=1, lock_version=0)`.
+3. `appointment_booking_lock`: `(id=1)`.
 4. No `pos_invoice_sequences` row; the service creates the financial-year row lazily.
 5. No rate-limit buckets, wallet accounts/transactions, consent/outbox records, admin notifications/subscriptions, eye-test records, prescription orders/payments/history, delivery records, wastage or expense rows.
 6. No administrator SQL insert; bootstrap through the existing environment-driven BCrypt initializer. No location, register, products, suppliers, customers, stock, purchase orders, appointments, sales or payment data.
 
 ### New blockers identified while reconciling source DDL
-- V41/V43 define `appointment_booking_lock` without `lock_version`, while the runtime service contract requires it. The fresh installer must use the runtime-compatible final definition and this migration mismatch should be corrected or explicitly superseded.
 - V37/V38 registry schema must retain the identity format and sequence checks even though the JPA schema export did not contain every SQL-only CHECK. Fresh install must create these constraints directly.
 - V51's initial prescription-payment CHECK is superseded by V52; the installer must use only the final allowed payment types. V54 similarly supersedes the original prescription amount CHECK.
 - V56 is named as a backfill migration but also creates the delivery status-history table. The fresh baseline must create that table without executing the backfill statements.
 - V35 is required for the final WhatsApp invoice image payload; creating only the V33 outbox definition would leave the active invoice-image feature without its columns.
 
 **Validation status:** source SQL reviewed and final-state requirements recorded. No MySQL execution, DDL parser run, installer generation, Maven build or integration test has occurred yet. The next implementation step is to assemble the reconciled final CREATE TABLE definitions and triggers into one clean-install artifact, then execute it against an empty disposable MySQL 8.4 database.
+
+
+## 3AA. Appointment lock and wallet transaction cross-check correction
+
+A targeted re-read of the current `AppointmentController`, `CustomerIdentityService`, `PosCheckoutService`, and `ApiRateLimitService` corrected one earlier audit note: the current appointment mutex contract uses only `appointment_booking_lock.id`. It inserts singleton ID 1 if absent and selects that row `FOR UPDATE`; it does not use a `lock_version` column. Therefore the V41/V43 DDL is not missing that field, and the fresh seed is `(id=1)` only. The earlier lock-version mismatch statement in section 3Z has been removed.
+
+The same source pass confirms:
+- `CustomerIdentityService` inserts `(1,1)` only if absent, locks the sequence row `FOR UPDATE`, increments `next_value`, then inserts the registry record. No registry history backfill belongs in a fresh database.
+- `PosCheckoutService` creates/locks a wallet account using `INSERT ... ON DUPLICATE KEY UPDATE` then `SELECT ... FOR UPDATE`; it updates the account and writes earn/redeem ledger rows in the checkout transaction. The unique reference key is the idempotency barrier; account and ledger changes must be atomic.
+- `ApiRateLimitService` uses an upsert that increments `request_count`, reads the bucket, and performs bounded cleanup with `DELETE ... LIMIT 1000`. Keep the primary bucket key and expiry index; test this exact SQL against the selected managed MySQL version.
+- `AppointmentController` uses `INSERT IGNORE` and row locking on the singleton mutex to serialize competing bookings. Keep the primary key and test concurrent same-slot requests.
+
+No database or application tests were run; these are source-level contract confirmations only.
