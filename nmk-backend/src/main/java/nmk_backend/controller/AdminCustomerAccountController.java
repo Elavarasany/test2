@@ -2,10 +2,8 @@ package nmk_backend.controller;
 
 import nmk_backend.entity.Customer;
 import nmk_backend.entity.Order;
-import nmk_backend.entity.PosSale;
 import nmk_backend.repository.CustomerRepository;
 import nmk_backend.repository.OrderRepository;
-import nmk_backend.repository.PosSaleRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -25,14 +23,11 @@ import java.util.Map;
 public class AdminCustomerAccountController {
     private final CustomerRepository customers;
     private final OrderRepository orders;
-    private final PosSaleRepository sales;
 
     public AdminCustomerAccountController(CustomerRepository customers,
-                                          OrderRepository orders,
-                                          PosSaleRepository sales) {
+                                          OrderRepository orders) {
         this.customers = customers;
         this.orders = orders;
-        this.sales = sales;
     }
 
     @GetMapping
@@ -50,10 +45,9 @@ public class AdminCustomerAccountController {
 
         Page<Customer> result;
         if (term.isEmpty()) {
-            result = customers.findAll(pageable);
+            result = customers.findCustomersWithOnlineOrders(pageable);
         } else {
-            result = customers.findAllByNameContainingIgnoreCaseOrMobileNumberContainingIgnoreCaseOrEmailContainingIgnoreCase(
-                    term, term, term, pageable);
+            result = customers.searchCustomersWithOnlineOrders(term, pageable);
         }
 
         return ResponseEntity.ok(result.map(this::summary));
@@ -80,18 +74,6 @@ public class AdminCustomerAccountController {
             history.add(row);
         }
 
-        for (PosSale sale : sales.findByCustomer_IdOrderByCreatedAtDesc(customerId)) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", sale.getId());
-            row.put("channel", "IN_STORE");
-            row.put("reference", sale.getInvoiceNumber());
-            row.put("date", sale.getCreatedAt());
-            row.put("status", sale.getStatus());
-            row.put("paymentStatus", sale.getBalanceDue() != null
-                    && sale.getBalanceDue().compareTo(BigDecimal.ZERO) > 0 ? "PARTIALLY_PAID" : "PAID");
-            row.put("total", sale.getGrandTotal());
-            history.add(row);
-        }
 
         history.sort(Comparator.comparing(
                 (Map<String, Object> row) -> (java.time.LocalDateTime) row.get("date"),
@@ -102,7 +84,6 @@ public class AdminCustomerAccountController {
 
     private Map<String, Object> summary(Customer customer) {
         long onlineCount = orders.countByCustomer_Id(customer.getId());
-        long storeCount = sales.countByCustomer_Id(customer.getId());
         BigDecimal spent = BigDecimal.ZERO;
 
         for (Order order : orders.findByCustomer_IdOrderByOrderDateDesc(customer.getId())) {
@@ -111,23 +92,16 @@ public class AdminCustomerAccountController {
             }
         }
 
-        for (PosSale sale : sales.findByCustomer_IdOrderByCreatedAtDesc(customer.getId())) {
-            if ("COMPLETED".equalsIgnoreCase(sale.getStatus()) && sale.getGrandTotal() != null) {
-                spent = spent.add(sale.getGrandTotal());
-            }
-        }
 
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", customer.getId());
         row.put("customerName", customer.getName());
         row.put("email", customer.getEmail());
         row.put("phone", customer.getMobileNumber());
-        row.put("totalOrders", onlineCount + storeCount);
+        row.put("totalOrders", onlineCount);
         row.put("onlineOrders", onlineCount);
-        row.put("inStoreSales", storeCount);
         row.put("totalSpent", spent);
-        row.put("channel", onlineCount > 0 && storeCount > 0 ? "BOTH"
-                : onlineCount > 0 ? "ONLINE" : "IN_STORE");
+        row.put("channel", "ONLINE");
         return row;
     }
 }
