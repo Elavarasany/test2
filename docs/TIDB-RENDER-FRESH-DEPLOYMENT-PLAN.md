@@ -8,14 +8,14 @@
 - Database: TiDB Cloud, MySQL-compatible.
 - Start with provider HTTPS subdomains; no custom domain has been selected.
 - Use a completely fresh production database. Do not copy local/test customers, orders, sales, payments, suppliers, products, or stock.
-- Initial business data is limited to the owner administrator and the approved store/location/register configuration. Products, suppliers, variants, and opening stock are entered and reconciled manually later.
+- Initial data is limited to the owner administrator. Create the first store location and its `MAIN` register manually through the admin UI after login, before enabling online checkout. Products, suppliers, variants, and opening stock are entered and reconciled manually later.
 - No service has been provisioned and no production database has been accessed.
 
 ## 2. Verified backend behavior
 - The production profile requires SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD, APP_PUBLIC_URL, INVENTORY_CHECKOUT_LOCATION_CODE, IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY, and APP_CORS_ALLOWED_ORIGINS.
 - The base application configuration also requires JWT_SECRET and the three Razorpay values: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET.
 - Production uses Hibernate validate and disables Flyway. The running service will not create or migrate a fresh schema.
-- AdminDataInitializer creates the initial admin only when both bootstrap variables are present and that username does not already exist. Passwords are BCrypt-encoded. Remove ADMIN_BOOTSTRAP_USERNAME and ADMIN_BOOTSTRAP_PASSWORD immediately after verifying the first login.
+- AdminDataInitializer creates the initial admin only when both bootstrap variables are present and that username does not already exist. Passwords are BCrypt-encoded. The production profile now refuses to start a fresh database with no admin if bootstrap credentials are missing, and requires a bootstrap password of at least 16 characters. Remove ADMIN_BOOTSTRAP_USERNAME and ADMIN_BOOTSTRAP_PASSWORD immediately after verifying the first login.
 - website-images.bootstrap.enabled=false in the production profile, so demo placeholder website-image records are not seeded.
 - Prescription uploads use ImageKit, not Cloudinary. The backend validates JPG/PNG/WEBP/PDF signatures, limits files to 5 MB, uploads private assets, verifies the returned asset metadata with an HMAC proof, and generates a signed five-minute download URL.
 
@@ -60,15 +60,13 @@ References:
 - https://docs.pingcap.com/tidbcloud/tidb-cloud-tls-connect-to-dedicated/
 
 ## 5. Store initialization contract
-The fresh-install baseline must create the one approved active inventory location and the MAIN register required for checkout. The value in INVENTORY_CHECKOUT_LOCATION_CODE must exactly match inventory_locations.code.
+The database baseline creates schema only; it does not insert location or register rows. The owner logs in using the one-time bootstrap account, then creates the first location through Location Management and creates its register there. Use the agreed location display name `NMK OPTICALS | Avalurpet, Tiruvannamalai` and register code/name `MAIN`. Do this before enabling online checkout.
 
-There is a current mismatch to resolve before writing that seed: manual script 003 inserts location code MAIN_STORE, while the active production profile requires the code to be supplied separately. The final fresh-install migration must use one canonical code and the agreed display name NMK OPTICALS | Avalurpet, Tiruvannamalai. Do not seed both codes as workarounds.
-
-The 007 script creates a MAIN register for active locations, but its current display name is Main Register; confirm the exact desired register display name in the final seed.
+Set `INVENTORY_CHECKOUT_LOCATION_CODE` to the exact code assigned to that manually created location. Do not assume the code is `MAIN_STORE`, and do not seed competing aliases.
 
 Initial data rules:
 - One owner ADMIN account, created through the one-time bootstrap variables.
-- One active NMK store location and its MAIN register.
+- The first active store location and its `MAIN` register are created through the admin UI after login.
 - No customers, demo orders, POS sales, purchases, suppliers, products, product variants, inventory balances, or opening stock.
 - Do not insert opening balances directly with SQL. After product/variant entry and a signed physical count, use the authorized inventory receiving workflow and reconcile the movement ledger.
 
