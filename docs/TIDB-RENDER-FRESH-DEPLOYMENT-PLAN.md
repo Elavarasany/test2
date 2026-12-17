@@ -810,3 +810,67 @@ Compared the current entity annotations for 14 entities against the previously p
 ### Remaining scope
 
 This tranche does not certify every exported column/type/default, FK delete/update action, SQL query projection, or TiDB execution behavior. The remaining entity/table families and runtime SQL statements still require review. No executable baseline was generated.
+
+
+## 3N. Consolidated remaining JPA schema-family audit: orders, POS, inventory, stock counts, identity, messaging and admin audit
+
+This consolidated pass reviewed the remaining entity families against the uploaded 50-table Hibernate export, current entity annotations on `main`, and the already inventoried manual/Flyway SQL. It intentionally groups related domains into one audit task. It is not a claim that every SQL projection, index execution plan, or TiDB behavior has been tested.
+
+### Customer orders and order items
+
+- **`customer_orders` (`Order` entity):** Retain public customer ID, WhatsApp opt-in, customer link, checkout idempotency key/fingerprint, refund/payment-creation states, reservation expiry/type/stock flag, inventory location, shipment timestamp and tracking fields. Migration-added columns are already in the export; do not replay their ALTERs. Preserve unique checkout idempotency and provider/order reference constraints from final SQL. The inventory location is a scalar mapping in the entity, so any FK must be sourced from reviewed SQL, not assumed from JPA.
+- **`order_items`:** Retain nullable cost snapshot, prescription JSON, variant ID/SKU/name/attributes snapshots. These snapshots preserve the item as sold even if catalog data changes. Do not require variant IDs for legacy/non-variant product lines unless the service contract guarantees them.
+- **`order_refunds`:** Already covered in 3M; keep provider refund lifecycle, request idempotency, payment receipt uniqueness and nullable provider identifiers.
+
+### POS sales, items, tenders, shifts and cash movements
+
+- **`pos_sales`:** Preserve invoice and idempotency unique keys, customer/location/shift references, totals, balance due, wallet earned/redeemed, status, discount reason and request fingerprint. Keep the migration-owned grand-total/wallet CHECK in the canonical schema if TiDB enforces it correctly.
+- **`pos_sale_items`:** Preserve sale/product/variant links, SKU/name/variant snapshots, quantity, price and line total, nullable unit-cost snapshot, sale type, lens details and prescription fields. Entity mapping explicitly declares sale/product/variant indexes. Keep the existing prescription/lens columns from the export; do not add them a second time.
+- **`pos_payments`:** Sale FK and sale lookup index; tendered amount remains nullable; change amount is mapped non-null. Preserve transaction reference as optional.
+- **`pos_shifts`:** Preserve register/status and cashier/opened indexes, idempotency key and register FK. The migration-owned generated `open_register_id` plus unique key is not in Hibernate export and remains a required final-schema delta. Its TiDB generated-column/unique-NULL behavior is an explicit test gate.
+- **`pos_cash_movements`:** Shift FK, idempotency unique key, shift/created index, movement type, currency, amount and optional reference fields. This is a distinct cash ledger; do not derive cash movement rows from tender totals at install time.
+- **`pos_returns`, `pos_return_items`, `pos_refund_payments`, `pos_exchanges`, `pos_exchange_credit_settlements`:** See 3M for keys, FKs, snapshots and distinct accounting behavior. Preserve the final return-type CHECK and do not seed ledger records.
+
+### Inventory, procurement receipt and stock count
+
+- **`inventory_locations`:** Unique location code and stock-count lock flag. No production location row is seeded.
+- **`inventory_balances`:** Unique location/variant pair, nonnegative/reserved CHECK, reorder level and cost initialization fields. Cost snapshot values remain uninitialized in a fresh database; no opening-stock or average-cost backfill.
+- **`stock_movements`:** Location/variant FKs, idempotency uniqueness, query indexes, movement and reservation deltas, after-state snapshots, optional cost/value deltas, reference and actor fields. Preserve the CHECK on quantity/reservation invariants. Runtime stock ledger requires atomic transaction semantics and concurrency testing.
+- **`stock_count_sessions` / `stock_count_lines`:** Location/status and session lookup indexes, unique session/variant pair, session and variant FKs, snapshot quantity and optional counted quantity/actor/time. The location-level `stock_count_locked` flag coordinates active counts. Do not seed stock-count sessions or lines.
+- **`purchase_orders` / `purchase_order_items`:** Supplier/location FKs, unique order/idempotency keys, location/status index, unique order/variant line, ordered/received/returned quantities and cost/line totals. No supplier or purchase-order records are seeded.
+- **`goods_receipts` / `goods_receipt_items`:** PO FK, receipt/idempotency keys, PO-created index, unique receipt/PO-item pair. Keep these ordinary PO receipts separate from JDBC direct-GRN tables.
+- **`supplier_returns` / `supplier_return_items`:** Ordinary PO-linked returns; direct supplier return tables remain separate and SQL-owned.
+
+### Customer identity and online messaging
+
+- **`customer_identity_registry`:** Customer key primary key and public customer ID unique key; CHAR widths are intentional. No historical customer/order/POS backfill belongs in fresh installation.
+- **`customer_identity_sequence`:** Singleton sequence table; seed only `(id=1,next_value=1)` so the first newly created customer receives the first fresh public sequence value. Confirm service locking/atomic increment behavior on TiDB.
+- **`online_order_whatsapp_outbox`:** Unique event key and due-work index; order/event/recipient/template/parameters/status/retry/provider message/timestamps. Empty at installation. This is not the same table as the separate SQL-owned `whatsapp_bill_outbox` or `appointment_whatsapp_outbox`.
+- **`appointments`:** Online appointment entity with WhatsApp opt-in; keep distinct from the JDBC offline eye-test history table.
+- **`marketing_banners`, `offer_bars`, `website_images`:** JPA-managed website content tables. Production bootstrap has website-image seeding disabled; start empty unless the owner later adds content through the application.
+
+### Admin audit chain: production security blocker
+
+- **`admin_audit_events`:** Entity stores actor/request metadata, previous hash and event hash, with created/actor/path indexes. The entity's append-oriented fields do not prevent direct SQL UPDATE/DELETE.
+- **`admin_audit_chain_state`:** Stores last event ID/hash used by the chain writer.
+- Manual SQL 016 relies on MySQL triggers to reject UPDATE/DELETE. TiDB does not support those triggers. Do not silently omit the triggers and describe the audit chain as tamper-proof. Before production, choose and implement a TiDB-compatible control (for example, application/database-role separation plus externally anchored signed checkpoints or an independent append-only audit sink), document the threat model, and test unauthorized mutation attempts. This is a release blocker if tamper-evident audit guarantees are required.
+- **`admin_action_authorizations` and `razorpay_webhook_review_actions`:** Preserve unique authorization token hash and webhook review event/action history. Review index coverage for expiry/consumption and event/created queries against actual SQL access patterns.
+
+### Consolidated fresh-install seed policy
+
+Only deterministic technical singleton rows are candidates for insertion:
+- `customer_identity_sequence`: `(1,1)`.
+- `appointment_booking_lock`: `(1,0)` (documented in earlier sections).
+
+Keep all of these empty: admins (created through secure environment bootstrap), locations, registers, products, variants, customers, suppliers, purchase orders, stock balances, stock movements, counts, POS sales/payments/returns, customer orders, refunds, settlements, disputes, appointments, eye tests, prescription orders, delivery orders, wallet balances/transactions, WhatsApp outboxes, notifications and website content. The first store location and register are created manually through the UI; do not insert a default `MAIN` register in SQL.
+
+### Consolidated unresolved gates before baseline authoring
+
+1. Finish parser-backed exact comparison of all 50 exported tables: each column's SQL type, length/precision, nullability, default, generated expression, PK, unique key, secondary index, FK action and CHECK expression. Prior counts (568 columns, 49 PKs, 50 unique keys, 65 secondary indexes, 53 named constraints, three CHECKs) are census figures, not a complete verification matrix.
+2. Trace every JDBC/native SQL statement and repository query to exact column usage, including SQL-only tables and all report projections.
+3. Resolve all scalar-FK deltas and SQL-only tables into one canonical relationship manifest.
+4. Test TiDB behavior for CHECK enforcement, generated columns, nullable unique keys, collations, BIT/TINYINT booleans, FK actions, `FOR UPDATE`, `LAST_INSERT_ID()`, upsert syntax, window functions and transaction isolation/concurrency.
+5. Resolve audit-chain trigger incompatibility and confirm the selected TiDB tier's TLS/connection settings.
+6. Only then generate a fresh-install baseline and run it against an empty disposable TiDB database, followed by Hibernate `ddl-auto=validate`, integration tests and concurrency tests.
+
+No production data migration or historical backfill is authorized. No executable installer is included in this audit section.
