@@ -1419,3 +1419,46 @@ Reviewed the current `main` implementations of `RazorpayWebhookService`, refund 
 ### Remaining verification boundary
 - These services use Spring Data JPA repositories for most Razorpay persistence rather than ad-hoc JDBC DDL. Their repository `@Lock` queries, generated SQL, unique constraints and transaction behavior still require runtime concurrency tests.
 - No MySQL server, Maven build, Docker build, or application test was run in this pass. The managed MySQL fresh-install baseline is still not authored or validated; production remains blocked.
+
+
+## 3Z. Fresh-install migration semantics — V32–V58 final-state pass
+
+Reviewed the source SQL for V32–V58 and separated final schema requirements from historical data transformations. This section is the fresh-install contract; it is not an instruction to execute these migration files sequentially on an empty database.
+
+### SQL-owned tables and final schema requirements
+- **Customer wallet (V32):** `customer_wallet_accounts` keyed by `customer_key`, non-negative balance CHECK and update timestamp; `customer_wallet_transactions` with unique reference key, customer/time index and nullable sale FK. `pos_sales.wallet_amount_earned` and `wallet_amount_redeemed` are already in the Hibernate export. Start both wallet tables empty.
+- **WhatsApp POS invoice (V33 + V35):** `whatsapp_customer_consents` keyed by customer key, phone index and consent metadata; `whatsapp_bill_outbox` unique by sale and provider message ID, sale FK, due-dispatch index, attempts/status timestamps, and V35 `invoice_image MEDIUMBLOB NULL` plus `invoice_image_content_type VARCHAR(40) NULL`. No consent or outbox rows are seeded.
+- **Admin notifications (V48):** `admin_notifications` with unread/created indexes; `admin_push_subscriptions` with unique endpoint hash and admin lookup index. No notification/subscription rows are seeded.
+- **Eye-test history (V49 + V50):** retain the complete SQL table, including optional visitor demographics/address, `appointment_type`, status, examiner, power readings, creator/timestamps, location FK and phone/date + location/date indexes. Current JDBC controller still reads/writes status and appointment type. No eye-test rows are seeded.
+- **Prescription orders (V51–V54):** three tables with order number and idempotency uniqueness, location/sale FKs, payment/order/status-history relationships, row versioning and final status/amount checks. Final payment fields include nullable `tendered_amount`, non-null `change_amount DEFAULT 0`, and payment types `ADVANCE`, `DELIVERY`, `REFUND`; preserve the V54 delivered-order exception in the final amount CHECK. Fresh schema must not run the V53 legacy-row update or V54 data backfill.
+- **Delivery tracking (V55 + V56):** `pos_delivery_orders`, `pos_sale_payment_idempotency`, and `pos_delivery_order_status_history`, with unique order number/sale and idempotency key, sale/payment/location/history FKs and final status/amount checks. V56's `INSERT ... SELECT` backfill of already-delivered prescription orders is historical only and must be omitted for a fresh database.
+- **Wastage and expenses (V57 + V58):** include both live reporting tables, unique idempotency/number keys, location/product/variant FKs, reason/category/payment CHECKs, date/report indexes and nullable cost snapshot. No rows or artificial cost snapshots are seeded.
+- **Appointment mutex (V41 + V43):** create `appointment_booking_lock` and insert exactly `(id=1, lock_version=0)` using the final service contract (V41/V43 historical DDL omitted the `lock_version` field; runtime uses it). Verify singleton CHECK or equivalent constraint.
+- **Customer identity (V37 + V38):** keep registry uniqueness on `customer_id`, format CHECK `^NMK-[0-9]{4}$`, and sequence range CHECK. Seed sequence exactly `(id=1,next_value=1)`. Omit the V37 historical registry population and both `customer_orders`/`pos_sales` backfills. The JPA export already includes registry/sequence tables and public ID columns; compare and add missing indexes/checks only once.
+- **Online order WhatsApp (V39):** include the separate `online_order_whatsapp_outbox` table, unique event key, due-dispatch index, provider/order fields and FK to `customer_orders`; retain `customer_orders.tracking_number VARCHAR(2048)`, `whatsapp_opt_in`, and `shipped_at` final shape already present in the JPA export. This is distinct from POS invoice, appointment and generic online-order outboxes.
+- **Appointment WhatsApp (V40):** include `appointment_whatsapp_outbox` with unique event key, due and provider-message indexes, appointment FK and template parameters including the fourth parameter added by V44. `appointments.whatsapp_opt_in` is already present in the JPA export.
+- **Online checkout idempotency (V36):** keep nullable checkout idempotency key/fingerprint and unique key on `customer_orders.checkout_idempotency_key`; the Hibernate export already contains both columns. Ensure the unique index exists exactly once.
+
+### Historical migration operations deliberately excluded
+- V37's `ROW_NUMBER()` registry population and order/POS public-ID updates; a new shop must not inherit test customer IDs.
+- V53's `LEGACY-PRESCRIPTION-*` idempotency backfill; there are no old prescription orders in the fresh database.
+- V54's update of delivered prescription advance totals; no historical delivered orders exist.
+- V56's delivered prescription sale conversion and status-history insertion; no historical sales exist.
+- V32's `ALTER TABLE pos_sales` wallet columns, V36/V39 changes to `customer_orders`, V40's appointment opt-in column, V50 eye-test visitor columns, V52–V54 prescription alterations, and V44 WhatsApp parameter alteration must be represented directly in each table's final CREATE definition, not replayed as ALTERs after the JPA export.
+
+### Required fresh-install technical seed set
+1. `admin_audit_chain_state`: `(id=1, last_event_id=NULL, last_hash=64 zero hex characters)`.
+2. `customer_identity_sequence`: `(id=1, next_value=1)`.
+3. `appointment_booking_lock`: `(id=1, lock_version=0)`.
+4. No `pos_invoice_sequences` row; the service creates the financial-year row lazily.
+5. No rate-limit buckets, wallet accounts/transactions, consent/outbox records, admin notifications/subscriptions, eye-test records, prescription orders/payments/history, delivery records, wastage or expense rows.
+6. No administrator SQL insert; bootstrap through the existing environment-driven BCrypt initializer. No location, register, products, suppliers, customers, stock, purchase orders, appointments, sales or payment data.
+
+### New blockers identified while reconciling source DDL
+- V41/V43 define `appointment_booking_lock` without `lock_version`, while the runtime service contract requires it. The fresh installer must use the runtime-compatible final definition and this migration mismatch should be corrected or explicitly superseded.
+- V37/V38 registry schema must retain the identity format and sequence checks even though the JPA schema export did not contain every SQL-only CHECK. Fresh install must create these constraints directly.
+- V51's initial prescription-payment CHECK is superseded by V52; the installer must use only the final allowed payment types. V54 similarly supersedes the original prescription amount CHECK.
+- V56 is named as a backfill migration but also creates the delivery status-history table. The fresh baseline must create that table without executing the backfill statements.
+- V35 is required for the final WhatsApp invoice image payload; creating only the V33 outbox definition would leave the active invoice-image feature without its columns.
+
+**Validation status:** source SQL reviewed and final-state requirements recorded. No MySQL execution, DDL parser run, installer generation, Maven build or integration test has occurred yet. The next implementation step is to assemble the reconciled final CREATE TABLE definitions and triggers into one clean-install artifact, then execute it against an empty disposable MySQL 8.4 database.
