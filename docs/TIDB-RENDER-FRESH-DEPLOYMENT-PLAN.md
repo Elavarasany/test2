@@ -1111,3 +1111,52 @@ The current `DirectGoodsReceiptService` and `DirectSupplierReturnService` were c
 **Hard rule:** Do not copy the initial manual 026, 030 or 022 DDL verbatim into the fresh installer. The service's current SQL is the runtime contract; migrations 027/028/031 and manual 032/041 supply the schema evolution that must be merged into one final CREATE TABLE definition.
 
 This source comparison closes the previously open direct-GRN quantity-model question but does not yet complete the full supplier/AP/JPA column reconciliation or TiDB execution testing.
+
+
+## 3T. Remaining manual migration final-state deltas
+
+Inspected manual 015, 019, 034, 035, 038, 043, 044, 046 and the Razorpay webhook claim/retry scripts. These scripts are not a linear migration chain; their final effects must be merged into the installer.
+
+### Refund request final state
+
+The final `order_refunds` shape includes the provider refund ID as nullable until Razorpay returns it, plus:
+- `request_idempotency_key VARCHAR(80)`, unique.
+- `receipt VARCHAR(64)`, unique in combination with `razorpay_payment_id`.
+- Optional reason and initiating actor.
+- Existing unique provider refund ID, order/status and payment lookup indexes, positive amount/status checks and order FK.
+The JPA export already contains many final columns, but exact mapping must be compared before emitting DDL. Preserve the independent provider ID and request idempotency constraints.
+
+### Direct procurement final deltas
+
+- Direct GRN and direct supplier return each require `request_fingerprint CHAR(64)` in addition to the idempotency key. Current services reject unverifiable replay requests; do not seed legacy rows or use nullable fingerprints for new records.
+- Direct GRN tax/adjustment columns and non-negative checks are migration 043 final-state requirements.
+- Supplier landed-cost allocation supports exactly one source per row: either ordinary `goods_receipt_item_id` or `direct_goods_receipt_item_id`, never both/neither. The direct source has a unique bill/source pair and FK. The ordinary source column becomes nullable. Preserve both source paths.
+- Direct GRN quantity checks must use the final expected/received/accepted/damaged/missing equation from 028/038.
+- Supplier bill rows need direct-GRN location/source links, adjustment totals, bill items and credit-note direct-return linkage as recorded in 3S.
+
+### Razorpay webhook final state
+
+- Webhook event rows require claim token, attempt count, next-attempt time and processing-start time in addition to the base event payload/status/received/processed/error fields.
+- The due-work index is `(status, next_attempt_at, received_at)`.
+- The retry script's UPDATE of existing RECEIVED/RETRY rows is historical backfill and must not be run on fresh install.
+- Review actions are a separate table with FK to webhook events and `(webhook_event_id, created_at)` index. Do not merge operator review history into provider payload fields.
+
+### Inventory costing final state
+
+Manual 046 adds:
+- `inventory_balances.average_unit_cost DECIMAL(14,4) NULL` and `cost_initialized TINYINT(1) NOT NULL DEFAULT 0`, with checks preventing negative costs or initialized-without-cost state.
+- `stock_movements.unit_cost DECIMAL(14,4) NULL` and `inventory_value_delta DECIMAL(16,2) NULL`, with non-negative optional unit cost.
+- Nullable `unit_cost_snapshot DECIMAL(14,4)` plus non-negative checks on POS sale items, POS return items and online order items.
+The JPA schema export was generated after application startup/mapping changes and appears to include some migration columns, but each of these five table deltas must be checked individually before adding them. Do not seed average cost as zero or set cost_initialized true: the user requested a fresh business dataset, and there is no legitimate inventory cost until goods are received.
+
+### Report indexes
+
+Manual 015 adds report-supporting composites:
+- `pos_sales(location_id,status,created_at,id)`
+- `pos_returns(status,created_at,sale_id)`
+- `supplier_returns(purchase_order_id,created_at)`
+These must be compared with indexes already present in the JPA export and final entity annotations to avoid duplicate indexes.
+
+### TiDB-specific caution
+
+The manual scripts use CHECK constraints, dynamic prepared DDL, MySQL trigger syntax, and migration backfills. Fresh install should contain only static final CREATE TABLE/ALTER statements and explicit technical seeds. It must not replay historical UPDATEs, REGEXP/ROW_NUMBER identity backfills, webhook retry backfills, delivered-order backfills, or cost inference. The actual TiDB cluster must prove CHECK enforcement and transaction/locking behavior before release.
