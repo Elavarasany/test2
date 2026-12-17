@@ -430,3 +430,43 @@ The current `PosEyeTestAppointmentController` is JDBC-backed and writes to `pos_
 #### Column audit status and unresolved comparison work
 
 This pass confirms the above migration-to-export overlaps and the concrete JDBC-owned column contracts inspected in the eye-test, invoice-sequence, rate-limit, reporting, direct procurement, prescription-order and delivery services. It does not yet constitute a complete machine-generated comparison of every field, index, FK and CHECK expression across all 49 entity classes, every manual SQL repair, and every JDBC statement. In particular, SQL-only columns added to JPA-owned tables and historical alternative/repair scripts still need a canonical final-state matrix before DDL is authored. No local MySQL restore, TiDB execution, Maven build, or application integration test was run in this pass.
+
+### 3H. Full JPA-export census and entity mapping review
+
+The uploaded UTF-16LE schema export was parsed table-by-table rather than relying on the earlier table-name count. Census results:
+- 50 `CREATE TABLE` statements.
+- 568 declared columns across those tables.
+- 49 primary-key declarations (the admin/location assignment table uses a composite key).
+- 50 unique-key declarations and 65 ordinary secondary-index declarations.
+- 53 named constraint declarations, including foreign-key and CHECK constraints.
+- Exactly three CHECK constraints in the export: inventory balance non-negativity/reservation bounds, marketing banner display-order bounds, and stock-movement after-state bounds.
+- Repository tree contains 49 Java entity classes under `nmk_backend/entity`.
+
+The 49 entity source files were fetched from the current `main` branch and their `@Table`, explicit `@Column`, and `@JoinColumn` declarations reviewed. This confirms that an annotation-only grep is not a valid full schema diff: many Java fields intentionally rely on Hibernate's implicit physical naming strategy, while IDs, embedded values, enums, collection mappings, generated values, and relationships contribute columns/indexes without a simple explicit `@Column(name=...)` declaration. The DDL export remains the authoritative snapshot of what Hibernate generated in that disposable MySQL schema; entity source is the authoritative mapping intent. Both must be reconciled, not substituted for one another.
+
+#### High-risk mapping details to retain in the canonical matrix
+
+- `admin_location_assignments` is a composite-key join table, not an ordinary entity table with an auto-generated ID.
+- `customer_orders` contains the checkout idempotency and reservation state, while `order_items` contains the product/variant snapshot and optical prescription JSON fields.
+- `pos_sales`, `pos_sale_items`, `pos_payments`, returns, exchanges, cash movements and shifts are separate transactional aggregates with multiple idempotency/fingerprint and snapshot columns. Preserve their unique indexes and FK delete/update rules exactly.
+- `inventory_balances` and `stock_movements` contain the three exported CHECK constraints; do not assume those three checks cover all application-level inventory invariants.
+- Supplier bills, credit notes, landed-cost allocations and supplier payments carry direct-GRN references and idempotency metadata. Their optional FKs must be retained even though direct-GRN tables are SQL-only and absent from this JPA export.
+- Razorpay settlement/dispute/webhook entities include reconciliation state and raw provider payload columns; the SQL-only schema must not accidentally duplicate those JPA tables.
+- `customers` contains both `customer_name` and `name`; do not consolidate or rename based on apparent redundancy without tracing every query and API mapping.
+- `appointments` (web booking) and `pos_eye_test_appointments` (walk-in eye-test records) are different data models. Do not merge them.
+
+#### What this census does and does not prove
+
+The export is one MySQL 8.0.46 Hibernate-generated schema snapshot from the disposable `nmk_schema_export_tmp` database. It proves those 50 table definitions and their 568 columns existed in that snapshot. It does not prove that every repository branch has the same schema, that all native SQL columns are represented, or that TiDB accepts the same DDL and semantics. The current pass did not execute `SHOW CREATE TABLE` on TiDB, parse all manual SQL into a normalized AST, or compare every FK action, column type/length/precision/default/nullability/collation against every entity field.
+
+#### Next gate: normalize before generating SQL
+
+Before producing the installer, create a machine-readable final-state manifest with one row per object/column and explicit provenance:
+- JPA export (actual type, nullability, default, generated strategy, PK/FK/index).
+- Entity mapping (field, Java type, converter/enum, association, naming strategy).
+- SQL migration/manual script (introduced/modified object and whether upgrade-only).
+- Runtime query (service and referenced column).
+- Fresh-install disposition (create, alter, deterministic seed, omit historical backfill).
+- TiDB disposition (supported, requires rewrite, or blocked pending test).
+
+The remaining unclosed risks are the exact final columns/indexes for SQL-only tables and SQL-added columns on JPA tables, foreign-key actions across SQL-only/JPA boundaries, and TiDB-specific semantics for generated keys, `LAST_INSERT_ID()`, CHECK enforcement, and the unavailable MySQL triggers. No executable installer should be committed until that manifest is complete and the chosen TiDB tier can be exercised.
