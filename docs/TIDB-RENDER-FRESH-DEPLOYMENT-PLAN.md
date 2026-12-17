@@ -966,3 +966,67 @@ This pass inspected the current webhook/refund/settlement/dispute services and r
 5. Verify all JPA locking queries and JDBC `FOR UPDATE` behavior under concurrent transactions; no such TiDB test has yet been run.
 
 This section records source-level dependencies only. It does not certify TiDB compatibility or production readiness and does not create an executable installer.
+
+
+## 3Q. Exact final-state contracts for the newest SQL-owned feature tables
+
+This section reconciles the actual V49–V58 migration definitions, rather than relying only on the earlier table inventory. These are final fresh-install shapes; historical migration backfills are deliberately excluded.
+
+### Eye-test history
+
+`pos_eye_test_appointments` final columns:
+- `id BIGINT AUTO_INCREMENT`, `location_id BIGINT NOT NULL`, `customer_name VARCHAR(150) NOT NULL`, `phone_normalized VARCHAR(10) NOT NULL`.
+- `age INT NULL`, `gender VARCHAR(30) NULL`, `profession VARCHAR(100) NULL`, `address VARCHAR(1000) NULL`.
+- `appointment_type VARCHAR(20) NOT NULL`, `appointment_date DATE NOT NULL`, `appointment_time TIME NULL`, `status VARCHAR(20) NOT NULL`.
+- `examiner VARCHAR(150) NULL`, `power_readings TEXT NULL`, `remarks VARCHAR(2000) NULL`, `created_by VARCHAR(100) NOT NULL`, `created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`, `updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`.
+- PK `id`; indexes `(phone_normalized, appointment_date, id)` and `(location_id, appointment_date, status)`; FK `location_id -> inventory_locations(id)`.
+- MySQL checks constrain type to WALK_IN/SCHEDULED and status to BOOKED/CHECKED_IN/COMPLETED/CANCELLED/NO_SHOW. The deployed controller currently inserts WALK_IN and BOOKED. The product-level decision to simplify this feature must be implemented as a coordinated controller/API/UI/schema change, not by deleting columns from the installer alone.
+
+### Prescription orders
+
+`pos_prescription_orders` final shape is V51 plus V53/V54:
+- V51 base fields: order number, location/customer identity and snapshots, status/date, item/prescription JSON snapshots, subtotal/discount/grand/advance/balance amounts, optional sale ID, actor fields, timestamps, delivered/cancelled metadata, optimistic version.
+- V53 adds non-null `idempotency_key VARCHAR(150)` and `request_fingerprint CHAR(64)`, unique `idempotency_key`. V53's UPDATE that manufactures LEGACY keys is a historical-row backfill and must not run for fresh data.
+- Unique order number and nullable unique sale ID; indexes `(location_id,status,created_at,id)` and `(customer_phone,created_at,id)`; FKs to inventory location and POS sale.
+- Final amount invariant differs by status: for non-delivered orders, advance plus balance equals grand total; delivered orders require zero balance and advance no greater than grand total. Preserve the final V54 check semantics.
+
+`pos_prescription_order_payments` final shape:
+- Base order/payment type/method/amount/reference/idempotency/shift/actor/timestamp fields; V52 adds nullable `tendered_amount DECIMAL(12,2)` and `change_amount DECIMAL(12,2) NOT NULL DEFAULT 0`.
+- Final payment types are ADVANCE, DELIVERY, REFUND; methods CASH, UPI, CARD; amount must be positive. Idempotency key is unique; index `(order_id,created_at,id)`; FK to prescription order.
+- `pos_prescription_order_status_history` records transitions, actor and timestamp; index `(order_id,created_at,id)`, FK to order, and final allowed destination statuses PENDING/READY_FOR_DELIVERY/DELIVERED/CANCELLED.
+- Fresh install creates all three tables empty; do not run V54 historical advance recalculation.
+
+### Delivery tracking
+
+- `pos_delivery_orders`: unique order number and sale ID; location/status/date and phone/date indexes; FKs to POS sale and location; status values PENDING/FOR_DELIVERY/COMPLETED; amount snapshots and item/prescription snapshots; actor/timestamps/completion/version fields.
+- `pos_sale_payment_idempotency`: unique idempotency key, sale and payment foreign keys, amount/method/timestamp. It is not interchangeable with sale checkout or prescription-payment idempotency.
+- `pos_delivery_order_status_history`: FK to delivery order, `(delivery_order_id,created_at,id)` index, final statuses PENDING/FOR_DELIVERY/COMPLETED.
+- V56's delivered-prescription legacy copy and history synthesis must not run on a fresh database. There are no historical prescription orders to convert.
+
+### Wastage and operating expenses
+
+- `pos_wastage_entries`: immutable event snapshot fields for location/product/variant/name/SKU/reason/quantity/optional cost/idempotency/actor/time. Unique idempotency key; indexes by location/date, reason/date and variant/date; FKs to location, product and variant. Reason enum: DAMAGED, EXPIRED, LOST_MISSING, SUPPLIER_DAMAGED. Quantity positive; cost null or non-negative.
+- `pos_operating_expenses`: unique expense number and idempotency key; indexes by location/date and category/date; FK to location. Amount positive; categories FIXED_PAYROLL/FIXED_RENT/UTILITIES/OPERATIONS/MAINTENANCE/OTHER; payment modes CASH/UPI/CARD/BANK_TRANSFER/CHEQUE.
+- Both are live reporting dependencies. Create tables empty; do not seed fake expense/wastage rows.
+
+### Wallet, identity and WhatsApp final-state details
+
+- Wallet account keyed by customer key with non-negative balance; wallet transaction unique reference key, customer/date/id index and optional sale FK. POS sales already include wallet earned/redeemed fields in the JPA export, so do not re-add those columns.
+- WhatsApp consent keyed by customer key with phone lookup index. POS bill outbox has one row per sale, unique provider message ID, dispatch index and optional invoice image/content type from V35. Outbox is distinct from online-order and appointment outboxes.
+- Customer identity registry is keyed by customer key and unique public ID; sequence is a singleton. V37's customer discovery, registry population, historical order/sale updates and sequence count are data backfills, not fresh-install work. Seed sequence as `(id=1,next_value=1)` only.
+- Appointment booking mutex is a technical singleton; seed `(id=1,lock_version=0)` according to the runtime final contract. Do not seed bookings.
+- V48 notification and push-subscription tables start empty.
+
+### TiDB compatibility gates, now explicit
+
+The source SQL includes MySQL-specific patterns that must be separately validated or rewritten for the chosen TiDB tier: `REGEXP_REPLACE`, `ROW_NUMBER()`, `CAST(... AS BINARY)`, `ON DUPLICATE KEY UPDATE`, `VALUES(col)`, `INSERT IGNORE`, CHECK constraints, `DATETIME(6)`, `CURRENT_TIMESTAMP(6)`, `AUTO_INCREMENT`, multi-statement prepared DDL, and FK actions. Do not infer support from MySQL 8 compatibility alone. In particular, CHECK enforcement must be demonstrated on the selected TiDB cluster, not assumed from successful DDL parsing.
+
+### Audit-chain genesis value
+
+The current application genesis hash is exactly 64 zero characters:
+`0000000000000000000000000000000000000000000000000000000000000000`.
+If the singleton chain-state row is included in fresh install, seed `id=1` with this exact value and a null last-event ID. This seed alone does not provide tamper resistance; the TiDB trigger limitation remains a production security blocker until an independently anchored design is implemented.
+
+### Validation status
+
+The contracts above are source-reconciled. They have not yet been executed against TiDB. The final installer must be tested from an empty database, and each check/FK/index/transaction contract must be verified on the actual selected TiDB tier. No historical customer, order, prescription, delivery, WhatsApp or audit-event data is seeded.
