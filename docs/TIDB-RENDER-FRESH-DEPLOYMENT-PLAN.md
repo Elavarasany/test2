@@ -1272,3 +1272,26 @@ Required before production:
 5. Keep rate limiting enabled. Do not disable abuse protection to avoid resolving this.
 
 The Render article `How Render handles DDoS attacks` says public ingress passes through Cloudflare/Render proxies and recommends XFF rather than the socket address. The Render PocketBase deployment article further warns that public Cloudflare headers must not be trusted on private-network paths merely because a header is present. Apply the same trust-boundary discipline to NMK's resolver. This is not resolved by the empty environment placeholder and remains a production acceptance gate.
+
+
+## 4C. Frontend Vercel contract verified against frontend main
+
+Inspected `Elavarasany/test3` main:
+- Vite 8 + React 19 frontend; npm lockfile present.
+- Build command: `npm run build`; output directory: `dist`.
+- Vercel project root: repository root.
+- Production environment variable: `VITE_API_BASE_URL=https://<render-backend-host>/api` (must include the trailing `/api` path segment).
+- Vite embeds this value at build time. Changing it requires a new Vercel build/deploy.
+- Vercel deployment branch: `main`.
+- Existing `vercel.json` SPA rewrite routes all paths to `/index.html`, supporting BrowserRouter deep links and refreshes.
+- Frontend README requires backend CORS to allow the exact Vercel origin; do not use wildcard origins with admin credentials.
+- Vite 8 README requires Node.js 20.19+ or 22.12+. Pin the Vercel project to Node 22 (or a compatible newer supported release) rather than relying on an unspecified default.
+
+Deployment acceptance:
+1. Build succeeds from clean `npm ci`.
+2. Set Vercel Production `VITE_API_BASE_URL` to the actual Render HTTPS API origin plus `/api`.
+3. Set backend `APP_CORS_ALLOWED_ORIGINS` to the exact deployed Vercel origin.
+4. Test login, POS, customer pages and online storefront; verify direct refresh on nested admin/storefront routes.
+5. Confirm no backend secret is placed in any `VITE_*` variable; Vite variables are public in the browser bundle.
+
+No Vercel project was created and no frontend build was run in this pass.
