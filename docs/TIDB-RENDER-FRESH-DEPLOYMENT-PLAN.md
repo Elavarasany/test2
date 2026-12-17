@@ -44,6 +44,24 @@ Do not run every manual script in numeric order. Several files are alternatives 
 
 Until those steps pass, do not point Render at an empty production database.
 
+## 3A. Current JPA entity-to-table inventory (main branch audit)
+
+The backend currently contains 49 JPA entity classes. The following explicit table mappings were inspected from the entity source; this list is an inventory aid, not executable DDL and not proof that every table is created solely by Hibernate.
+
+| Area | Explicitly mapped tables |
+|---|---|
+| Identity and administration | `admins`, `admin_action_authorizations`, `admin_audit_chain_state`, `admin_audit_events`, `admin_location_assignments` (many-to-many join table), `customer_identity_registry`, `customer_identity_sequence` |
+| Customers and appointments | `customers`, `appointments` |
+| Catalogue and inventory | `products`, `product_variants`, `inventory_locations`, `inventory_balances`, `stock_movements`, `stock_count_sessions`, `stock_count_lines` |
+| Online orders and payment integration | `customer_orders`, `order_items`, `order_refunds`, `online_order_whatsapp_outbox`, `razorpay_webhook_events`, `razorpay_webhook_review_actions`, `razorpay_disputes`, `razorpay_settlements`, `razorpay_settlement_entries` |
+| POS | `pos_sales`, `pos_sale_items`, `pos_payments`, `pos_refund_payments`, `pos_registers`, `pos_shifts`, `pos_cash_movements`, `pos_returns`, `pos_return_items`, `pos_exchanges`, `pos_exchange_credit_settlements` |
+| Procurement | `suppliers`, `purchase_orders`, `purchase_order_items`, `goods_receipts`, `goods_receipt_items`, `supplier_bills`, `supplier_bill_credit_notes`, `supplier_bill_landed_cost_allocations`, `supplier_payments`, `supplier_returns`, `supplier_return_items` |
+| Website content | `marketing_banners`, `offer_bars`, `website_images` |
+
+Additional tables are created or extended by SQL migrations/manual scripts, including rate-limit buckets, notification/push-subscription structures, prescription-order and delivery-tracking structures, wastage controls, and operating expenses. They must be inventoried from every SQL script and runtime query before a baseline can be considered complete.
+
+Important: entity annotations alone do not provide the full schema. Implicit column names, inherited fields, enum/JSON mappings, relationship join columns, indexes, unique constraints, native queries, and SQL-only objects still require reconciliation. Do not derive a production installer from this table list alone.
+
 ## 4. TiDB-specific compatibility gates
 TiDB supports the MySQL protocol and much of MySQL 5.7/8.0 syntax, but it is not a drop-in MySQL 8.4 server.
 - TiDB does not support triggers, stored procedures, events, or user-defined functions. The current 016-create-tamper-evident-admin-audit-chain.sql creates update/delete triggers and will fail. Replace that part with a documented TiDB-compatible control; do not silently skip it and claim database-enforced immutability.
