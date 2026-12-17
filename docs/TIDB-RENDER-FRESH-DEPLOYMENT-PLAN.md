@@ -1160,3 +1160,30 @@ These must be compared with indexes already present in the JPA export and final 
 ### TiDB-specific caution
 
 The manual scripts use CHECK constraints, dynamic prepared DDL, MySQL trigger syntax, and migration backfills. Fresh install should contain only static final CREATE TABLE/ALTER statements and explicit technical seeds. It must not replay historical UPDATEs, REGEXP/ROW_NUMBER identity backfills, webhook retry backfills, delivered-order backfills, or cost inference. The actual TiDB cluster must prove CHECK enforcement and transaction/locking behavior before release.
+
+
+## 3U. JPA export vs manual final-state spot-check: verified table deltas
+
+A direct column/index comparison was run against the supplied UTF-16LE MySQL schema-only export for high-risk manual-migration tables. These are exact observations from that export, not assumptions from the migration inventory.
+
+### Tables already carrying manual migration final columns in the export
+
+- `order_refunds` includes nullable provider refund ID, request idempotency key, receipt, reason, initiator, provider event ID, all three unique constraints (provider ID, request key, payment+receipt), order/status and payment indexes. Do not replay manual 017/019 CREATE/ALTER against this baseline.
+- `supplier_bills` includes `location_id`, `direct_goods_receipt_id`, CGST/SGST/IGST, discount, charges, bill type label, idempotency/fingerprint, attachment and supplier/PO indexes. Export does not show a direct-GRN source index, so verify/add the manual 041 index.
+- `supplier_payments` includes supplier/bill, method, amount, reference, shift, status, idempotency/fingerprint and bill/date plus supplier/date indexes. Export FK list does not include the shift FK from manual 022; this needs an explicit mapping decision, not a blind ALTER.
+- `supplier_bill_landed_cost_allocations` includes nullable ordinary receipt item and nullable direct receipt item columns, ordinary receipt FK/index, supplier bill FK and unique (bill, ordinary item). Export does not show the direct-source unique key, direct-source FK, or exactly-one-source CHECK from manual 035. Those final constraints are missing from the export.
+- `supplier_bill_credit_notes` includes direct supplier return ID column, ordinary supplier return ID, idempotency, bill/date index and supplier/bill/ordinary-return FKs. Export does not show the direct-return index or direct-return FK from manual 031/032. Those final constraints are missing from the export.
+- `razorpay_settlements`, `razorpay_settlement_entries`, and `razorpay_disputes` contain the manual ledger columns and named unique/secondary indexes. Do not create these tables twice.
+- `razorpay_webhook_events` contains claim token and retry columns, unique provider event ID and status/received index. The manual due-work index `(status,next_attempt_at,received_at)` is absent from the export and must be included.
+- `inventory_balances` contains nullable average cost and cost-initialized flag. `stock_movements` contains nullable unit cost and inventory value delta. `pos_sale_items`, `pos_return_items` and `order_items` contain nullable cost snapshots. Their check constraints from manual 046 are not all represented in the export; reconcile named checks before installer generation.
+
+### Additional confirmed discrepancy
+
+- Exported `pos_shifts` contains the regular register FK and indexes but does not contain the migration-owned `open_register_id` generated/unique column identified in the earlier mapping review. This is a blocking schema delta; the final installer must include it exactly as current entity/migration semantics require.
+- Exported `supplier_payments` has no shift FK despite the manual SQL definition. Confirm whether current entity mapping intentionally omitted it or the export/startup was incomplete before making it a required FK.
+- Exported `razorpay_settlement_entries` has only the batch FK, not local order/refund/dispute FKs. This matches the need to preserve unmatched provider entries and nullable local matches; do not add local FKs that prevent retaining unmatched rows.
+- Exported `supplier_bill_landed_cost_allocations` lacks the direct-source unique/FK/check trio despite both nullable source columns being present. This must be fixed in the final baseline and covered by allocation-source tests.
+
+### Consequence for installer generation
+
+The JPA export is a useful baseline but not a complete final schema. It cannot be copied as-is, and historical manual scripts cannot be replayed against it. The fresh installer needs a reconciled final DDL that adds only missing final-state deltas, while SQL-only objects are created once. This comparison still needs to be expanded to every exported table and every SQL-owned table; no TiDB execution has occurred.
