@@ -391,3 +391,42 @@ Exclude all customer/order/sale/payment/stock/supplier/appointment/outbox/wallet
 #### Remaining gate before authoring executable SQL
 
 The table-level and runtime feature inventory is substantially reconciled, but a reliable installer still requires a mechanical column-by-column comparison of every JPA entity against the uploaded UTF-16LE schema export, and every SQL statement's referenced columns against runtime service queries. This pass has not run a TiDB server, MySQL restore, Maven build, or application integration suite. Do not treat this documentation pass as proof of SQL compatibility or successful deployment.
+
+### 3G. Column-level reconciliation against the uploaded JPA export
+
+The uploaded `nmk-jpa-schema-export(1).sql` was reopened and parsed directly as UTF-16LE (115,874 bytes). It contains exactly 50 `CREATE TABLE` definitions. The repository currently has 49 Java entity classes under `nmk_backend/entity`; the extra JPA-exported table is the admin/location collection table. The export is schema-only and does not include routines or triggers.
+
+#### Final migration columns that are present in the JPA export
+
+The following migration-added columns are already present in the 50-table export and must not be added a second time by a fresh installer:
+- `pos_sale_items`: `prescription_type`, `lens_type`, `photochromic`, `prescription_json`, `sale_type`, `lens_details_json`.
+- `products`: `website_visible`, `archived_at`, `archive_reason`, `archived_stock_quantity`; `gender` is nullable in the final mapping.
+- `pos_sales`: `balance_due`, `discount_reason`, `nmk_customer_id`, `wallet_amount_earned`, `wallet_amount_redeemed`.
+- `customer_orders`: checkout idempotency key/fingerprint, public customer ID, refund/payment-creation status, inventory location, reservation expiry/type/stock flag, WhatsApp opt-in, shipment timestamp and tracking fields.
+- `customers`: age, gender, profession, address, eye-power profile and additional description.
+- `appointments`: `whatsapp_opt_in`.
+
+The export is useful evidence for Hibernate's current mapped columns, but it is not evidence for SQL-only objects, trigger behavior, or all indexes/constraints from the manual migration history.
+
+#### Confirmed SQL-only column/table gaps not represented by the JPA export
+
+- `whatsapp_bill_outbox` is not in the 50-table export. Its final V33/V35 definition must include `invoice_image MEDIUMBLOB NULL` and `invoice_image_content_type VARCHAR(40) NULL` in addition to the outbox fields, uniqueness constraints and dispatch index. Do not mistake `online_order_whatsapp_outbox` in the export for this separate POS invoice outbox.
+- `pos_eye_test_appointments` is SQL/JDBC-owned and absent from the export. Its final V49+V50 schema includes `location_id`, visitor identity/contact fields, optional `age`, `gender`, `profession`, `address`, `appointment_type`, `appointment_date`, `appointment_time`, `status`, `examiner`, `power_readings`, `remarks`, `created_by`, and created/updated timestamps, plus the location FK and phone/date and location/date indexes.
+- `pos_prescription_order_payments` final shape must include V52's `tendered_amount` and `change_amount`, and payment type must allow `ADVANCE`, `DELIVERY`, and `REFUND`. V53's prescription-order idempotency columns and V54's delivered-order amount check are also part of the final state, not separate upgrade steps.
+- The other previously inventoried SQL-only runtime tables remain outside the JPA export, including rate-limit buckets, invoice sequences, wallet and WhatsApp consent/outbox tables, appointment lock/outbox, admin notifications/push subscriptions, delivery/history/payment-idempotency, direct-GRN/direct-return tables, supplier bill items, wastage and operating expenses.
+
+#### Eye-test controller contract: preserve database compatibility
+
+The current `PosEyeTestAppointmentController` is JDBC-backed and writes to `pos_eye_test_appointments`. It currently persists the visitor details, a WALK_IN type, the business date/time, a status value, examiner, serialized power readings and remarks. It verifies the saved row by reading it back; history and detail endpoints query the same table. The serializer hides internal `status`, `created_by`, `location_id`, and `phone_normalized` fields from the API response, but the controller still writes/uses the database fields. Therefore, UI decisions to hide appointment type/status do not make those database columns safe to drop. Keep the compatible schema until the backend contract is intentionally refactored and tested.
+
+#### Deterministic seeds versus generated business data
+
+- `appointment_booking_lock`: create the table and insert its singleton `id=1` row; this is required concurrency infrastructure.
+- `customer_identity_sequence`: create the sequence table and insert only its initial singleton row `(id=1, next_value=1)`; do not copy the historical registry or derive a sequence from historical customers/orders.
+- `pos_invoice_sequences`: create the table; the service creates the current financial-year row atomically on first use, so no sample invoice row is required.
+- `api_rate_limit_buckets`: empty table; it fills from requests.
+- Do not insert any eye-test visitor, prescription order, WhatsApp outbox, wallet, or delivery history.
+
+#### Column audit status and unresolved comparison work
+
+This pass confirms the above migration-to-export overlaps and the concrete JDBC-owned column contracts inspected in the eye-test, invoice-sequence, rate-limit, reporting, direct procurement, prescription-order and delivery services. It does not yet constitute a complete machine-generated comparison of every field, index, FK and CHECK expression across all 49 entity classes, every manual SQL repair, and every JDBC statement. In particular, SQL-only columns added to JPA-owned tables and historical alternative/repair scripts still need a canonical final-state matrix before DDL is authored. No local MySQL restore, TiDB execution, Maven build, or application integration test was run in this pass.
