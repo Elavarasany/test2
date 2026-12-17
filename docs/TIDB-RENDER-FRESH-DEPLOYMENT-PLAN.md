@@ -258,3 +258,58 @@ This classification is based on DDL intent and comments. It is not yet a proof t
 #### Current decision
 
 The audit is now broad enough to reject the idea of concatenating the 50 manual SQL files or replaying V25–V58 against the 50-table JPA export. The next implementation artifact should be a table/column/constraint matrix that compares (a) the actual export, (b) current JPA mappings, (c) every SQL DDL statement, and (d) runtime JDBC/native SQL references. Only after that matrix is complete can the ordered TiDB fresh baseline be authored safely.
+
+### 3E. Runtime JDBC/native-SQL dependency audit
+
+The next pass traced the main JDBC-backed services against their SQL table references. This matters because Hibernate `ddl-auto=validate` validates mapped entities but does not create or validate every table accessed through `JdbcTemplate`.
+
+#### Confirmed runtime SQL-only dependencies
+
+| Runtime service | Referenced table(s) | Required schema source / status |
+|---|---|---|
+| `ApiRateLimitService` | `api_rate_limit_buckets` | Manual 018; mandatory while rate limiting is enabled. Uses MySQL `ON DUPLICATE KEY UPDATE` and expiry cleanup. |
+| `PosInvoiceNumberService` | `pos_invoice_sequences` | Manual 045; mandatory for POS invoice allocation. Uses insert-on-first-use plus atomic counter update. |
+| `DirectGoodsReceiptService` | `direct_goods_receipts`, `direct_goods_receipt_items`, `direct_supplier_returns`, `direct_supplier_return_items`, `supplier_bill_items` | Manual 026/030/041; these are live JDBC workflows, not optional unused SQL files. |
+| `DirectSupplierReturnService` | `direct_supplier_returns`, `direct_supplier_return_items`, direct GRN tables | Manual 030; uses row locking and idempotency fingerprint columns. |
+| `PosDeliveryOrderService` | `pos_delivery_orders`, `pos_delivery_order_status_history`, `pos_sale_payment_idempotency` | V55 plus V56 table creation; V56's historical backfill must be excluded. Service also probes `information_schema.tables`, so TiDB metadata behavior must be tested. |
+| `PosPrescriptionOrderService` | `pos_prescription_orders`, `pos_prescription_order_payments`, `pos_prescription_order_status_history` | V51–V54 final schema; define final shape once, without legacy row backfills. |
+| `CustomerIdentityService` | `customer_identity_sequence`, `customer_identity_registry` | V37/V38; schema plus a deterministic singleton sequence row is needed. Do not backfill old customer IDs/orders/sales on a fresh database. |
+| `AppointmentWhatsAppService` | `appointment_whatsapp_outbox` | V40 and V44; required for appointment/eye-test WhatsApp status/outbox handling. |
+| `OnlineOrderWhatsAppService` | `online_order_whatsapp_outbox` | V39; required for online-order WhatsApp updates. |
+| `AdminNotificationService` | `admin_notifications`, `admin_push_subscriptions` | V48; required for in-app notifications and push subscriptions. |
+| `PosCheckoutService` | `customer_wallet_accounts`, `customer_wallet_transactions` | V32; wallet balance and transaction ledger are runtime JDBC operations. |
+
+#### JPA-backed entities with additional runtime SQL
+
+- `InventoryService` issues JDBC updates/selects against JPA tables including `pos_sale_items`, `pos_sales`, `order_items`, `customer_orders`, `goods_receipt_items`, `goods_receipts`, `purchase_orders`, `purchase_order_items`, `supplier_bills`, `supplier_bill_landed_cost_allocations`, and direct-GRN tables. Exact column names, indexes, locking and cost-source semantics must match the service SQL, not merely the entity class names.
+- `AdminNotificationService` also queries `admins`; that is covered by the JPA export.
+- `DirectGoodsReceiptService` queries and joins both SQL-only direct procurement tables and JPA product/supplier/AP tables. Missing any direct-GRN column can break receipt confirmation, inventory posting, returnability, supplier payable reporting, and supplier bill creation.
+- `PosDeliveryOrderService` uses `FOR UPDATE`, `information_schema.tables`, window-function queries, `LAST_INSERT_ID()`, and delivery history. These need explicit TiDB SQL compatibility and transaction/concurrency tests.
+- `PosPrescriptionOrderService` uses `FOR UPDATE`, `LAST_INSERT_ID()`, and atomic balance updates; the final V52–V54 constraints/columns must match these operations.
+
+#### Additional schema collision / compatibility findings
+
+- Manual 017 `create-admin-location-assignments` creates `admin_location_assignments`, but that table is already in the JPA export. Treat the manual file as a historical reference, not an additional table to install.
+- Manual 020 creates `razorpay_settlements` and `razorpay_settlement_entries`; both are already in the JPA export. Do not replay the script over the Hibernate schema. Compare its exact definitions with the entity export.
+- Manual 021 creates `razorpay_disputes`, also present in the JPA export.
+- Manual 022 creates `supplier_bills`, `supplier_payments`, `supplier_bill_landed_cost_allocations`, and `supplier_bill_credit_notes`; these are in the JPA export. This script is a definition reference, not an installer step.
+- Manual 017 provider-refund script creates `order_refunds`, already in the JPA export, and adds `customer_orders.refund_status`. The fresh schema needs the final column if runtime code still uses it, not a duplicate `order_refunds` table.
+- V48 notification tables and V49 eye-test table are JDBC/native-SQL owned rather than JPA-exported.
+- V51 prescription order tables and V55 delivery tables are also JDBC/native-SQL owned. They must be included even though no JPA entity creates them.
+- V57 wastage and V58 operating-expense tables still require reference tracing and exact DDL review before deciding their inclusion in the final baseline.
+- The eye-test V49 base definition contains visit-type/status/scheduling fields. The current user-facing feature direction has evolved, so do not simplify/drop columns based only on UI wording until all backend service SQL and deployed API contracts are reconciled.
+
+#### TiDB compatibility gates identified in runtime code
+
+The current JDBC implementation contains MySQL-specific or MySQL-shaped constructs that must be tested on the chosen TiDB tier/version, including:
+- `INSERT ... ON DUPLICATE KEY UPDATE` (rate limits, wallets, outboxes, sequence initialization).
+- `LAST_INSERT_ID()` after inserts (delivery and prescription flows).
+- `FOR UPDATE` row locks (direct GRN, supplier returns, prescription orders, sequence allocation).
+- `DATE_ADD`, `NOW()`, `CURRENT_TIMESTAMP`, `LIMIT` deletes, and window functions.
+- `information_schema.tables` existence probes.
+- DDL constraint syntax and CHECK enforcement; do not infer TiDB enforcement from MySQL export success.
+- Manual 016 trigger-based audit-chain immutability remains incompatible with TiDB triggers. A tested application-level append-only design or a different supported database mechanism must replace the trigger assumption before claiming tamper resistance.
+
+#### Matrix coverage / remaining work
+
+This pass confirms the runtime dependencies above but is not yet a complete SQL parser-based inventory of every Java source file. In particular, finish tracing the remaining JDBC-backed services (POS returns/exchanges, procurement/reporting, Razorpay webhook/refund/settlement, inventory, wastage/operating expenses) and compare all referenced columns and indexes against the UTF-16LE JPA export. The canonical baseline must be generated from that reconciled final-state matrix, then tested on a disposable MySQL database and the exact TiDB tier before any production provisioning.
