@@ -1240,3 +1240,18 @@ Required additional CI before production:
 6. Run representative report queries with realistic row counts and inspect TiDB EXPLAIN plans.
 
 No CI workflow was changed in this pass and no workflow run was triggered. Existing MySQL CI is not TiDB certification.
+
+
+## 4A. Production environment template completion
+
+The backend `.env.example` was reconciled against the current base and production Spring properties. It now contains a single non-duplicated key for each documented setting, including:
+- Render production profile, TiDB JDBC endpoint/user/password and JWT secret.
+- Razorpay live key/webhook secrets, public URL, CORS origin and checkout location code.
+- ImageKit private storage credentials and one-time administrator bootstrap variables.
+- Optional VAPID, Unsplash and monitoring settings.
+- Complete WhatsApp Cloud API token, phone-number ID, webhook verification/App Secret, retry, bill/order/appointment template names and language settings.
+- Production rate-limit toggle/trusted-proxy setting and reservation-expiry worker tuning.
+
+The template uses placeholders only; no production secret was added. It explicitly says the checkout location code must be the exact code created through Location Management, and WhatsApp stays disabled until Meta production configuration is complete. The environment file is a reference for Render settings, not a file to upload with secrets or a substitute for setting the values in the provider dashboard.
+
+The Dockerfile is configured for repository-root build context, Java 27 Maven build and non-root Java 27 runtime. Render must not set the backend root directory to `nmk-backend` while using this Dockerfile because its COPY paths are rooted at the repository root.
