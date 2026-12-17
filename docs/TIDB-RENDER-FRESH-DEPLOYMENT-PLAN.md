@@ -203,3 +203,58 @@ These are 14 SQL-created tables across the currently inspected scripts/migration
 - No production SQL, TiDB database, Render service, or Vercel deployment was touched.
 
 Do not copy the dump directly into the fresh installer yet. First reconcile every manual SQL file and every migration against these 50 tables, classify data backfills separately, and verify the resulting DDL on a disposable TiDB cluster of the exact selected plan.
+
+### 3D. Expanded manual-SQL and Flyway reconciliation (main branch)
+
+A further pass inspected all 50 SQL files in `db/manual` (including duplicate numeric prefixes and the two Razorpay webhook helper scripts) and the remaining Flyway migration definitions. The earlier 14-table list in section 3C was a confirmed subset, not the full SQL-only count. Additional tables and overlap hazards found in this pass are recorded below.
+
+#### Additional SQL-created tables absent from the 50-table JPA export
+
+| Table | Source | Classification |
+|---|---|---|
+| `customer_wallet_accounts`, `customer_wallet_transactions` | V32 | Required feature schema; not JPA-exported |
+| `whatsapp_customer_consents`, `whatsapp_bill_outbox` | V33 | Required for outgoing POS WhatsApp consent/outbox; not JPA-exported |
+| `appointment_whatsapp_outbox` | V40 | Appointment/eye-test WhatsApp outbox; not JPA-exported |
+| `direct_goods_receipts`, `direct_goods_receipt_items` | Manual 026 / repair 032 | Direct procurement workflow; SQL-only |
+| `direct_supplier_returns`, `direct_supplier_return_items` | Manual 030 / repair 032 | Direct supplier return workflow; SQL-only |
+| `supplier_bill_items` | Manual 041 | Direct-GRN bill item linkage; SQL-only |
+
+Combining these with the 14 tables listed in 3C gives a **currently confirmed minimum of 24 SQL-created tables absent from the JPA export**. This is not a declaration that all 24 are still required by the current product scope; service/controller/repository references and feature flags must be checked before deciding whether any can be excluded. Also inspect SQL-created columns and indexes added to JPA tables; the missing-table count does not capture those.
+
+#### Manual SQL classification
+
+The manual directory is not a linear migration chain. Current file-level classification from inspected DDL and comments:
+
+- **Historical base-schema creators / dependencies:** 002 (variants and inventory), 005 (POS sales), 007 (registers/shifts/cash), 008 (returns/refunds), 009 (stock counts), 010 (procurement). Their objects overlap with the Hibernate export and cannot be replayed after it without reconciling every column and constraint.
+- **Legacy existing-schema alteration or staging-only:** 001, 004, 006, 011, 012, 013, 015, 019, 023, 024, 025, 027, 028-align-supplier, 029, 031, 033, 034, 035, 036, 037, 038, 040, 042, 043, 046, plus the Razorpay webhook claim/retry helpers. These alter objects assumed to exist, often with preconditions, and are not safe as an empty-database installer.
+- **SQL-only table creators that need reconciliation into a fresh baseline:** 014 (POS exchanges), 016 (audit chain; MySQL triggers incompatible with TiDB), 017 provider refund ledger (but `order_refunds` already appears in the JPA export, so the script would collide unless split into missing columns/table logic), 018 (rate-limit buckets), 020 (Razorpay settlement tables), 021 (dispute ledger), 022 (supplier AP/landed-cost tables overlapping JPA mappings), 026 (direct GRN), 030 (direct supplier returns), 039 (appointment lock and singleton row), 041 (supplier bill items), 044 (webhook review actions), 045 (invoice sequence).
+- **Repair/alternative scripts, not first-install steps:** 004 (draft staging reconciliation), 032 (repair for partially applied direct-procurement schema), 038 (constraint repair for one direct-GRN quantity state), and the two distinct 028 scripts (supplier legacy alignment vs direct-GRN quantity model). Do not select by numeric prefix alone.
+- **Conditional/idempotent compatibility scripts:** 025 and 040 use metadata checks/dynamic SQL; 039 creates and seeds a singleton lock row. Their semantics must be rewritten/reviewed for the selected TiDB version rather than copied blindly.
+
+This classification is based on DDL intent and comments. It is not yet a proof that each script's objects are unused or required; that requires code-reference analysis and exact entity-column comparison.
+
+#### Flyway V25–V58 reconciliation notes
+
+- V25 and V26 are conditional legacy nullability fixes, not base table creation.
+- V27 assumes `pos_sale_items` already exists. This explains the observed fresh-empty-database failure before Hibernate can create the JPA tables.
+- V29–V31, V34–V36, V38, V42, V44–V47 alter pre-existing JPA tables/columns or indexes and belong in the schema-definition reconciliation, not as blind post-export replays.
+- V32 creates two wallet tables and alters `pos_sales`; V33 creates consent and POS WhatsApp outbox tables; V39 creates online-order WhatsApp outbox and changes order fields; V40 creates appointment WhatsApp outbox and alters appointments. These features are not fully represented by the JPA export.
+- V37 creates customer identity registry/sequence tables and backfills public customer IDs into existing orders and POS sales. The export already contains the two tables. Fresh-install should create the tables and sequence seed without importing legacy order/sale identifiers or replaying a populated-database backfill.
+- V41/V43 create and seed the appointment booking lock; this overlaps manual 039 and must appear once only.
+- V48–V58 create the SQL-only tables and perform the previously noted prescription/delivery/wastage/expense work. V56's legacy backfill must be separated from fresh installation.
+- V52–V54 modify prescription-order payments and backfill idempotency/advance totals for existing rows. A fresh baseline should define the final column/constraint shape directly; upgrade backfills remain separate.
+
+#### Critical overlap and data-initialization rules
+
+- Manual 002 and 005–010 create core tables already generated in the JPA export. They are reference sources for required legacy/SQL-specific columns and constraints, not scripts to execute after Hibernate.
+- Manual 003 inserts a `MAIN_STORE` location. This conflicts with the agreed requirement to create the first location and register manually in the UI; do not include that insert.
+- Manual 007 inserts a `MAIN` register for seeded locations. Do not include that insert either; the user creates the location and `MAIN` register after bootstrap.
+- Manual 017 creates `order_refunds`, which is already present in the JPA export, and adds a `customer_orders.refund_status` column. Split and reconcile the missing column instead of replaying the whole script.
+- Manual 022 creates supplier bill/payment/landed-cost tables which also appear in the JPA export. Compare exact column definitions and indexes; do not duplicate.
+- Manual 039 and Flyway V41/V43 describe the same appointment lock table/seed row. Include one canonical definition and one idempotent seed.
+- Manual 032 is explicitly a repair path and cannot substitute for a canonical fresh direct-procurement schema.
+- V37, V46, V53, V54, V56 and manual 028/032/038/046 include updates, repairs, or data-dependent transformations. Keep these separate from schema-only fresh installation; preserve only required deterministic system seed rows (for example, lock/sequence singleton rows), not business history.
+
+#### Current decision
+
+The audit is now broad enough to reject the idea of concatenating the 50 manual SQL files or replaying V25–V58 against the 50-table JPA export. The next implementation artifact should be a table/column/constraint matrix that compares (a) the actual export, (b) current JPA mappings, (c) every SQL DDL statement, and (d) runtime JDBC/native SQL references. Only after that matrix is complete can the ordered TiDB fresh baseline be authored safely.
