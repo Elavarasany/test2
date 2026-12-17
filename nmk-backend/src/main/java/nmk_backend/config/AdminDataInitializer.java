@@ -10,6 +10,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Configuration
@@ -28,16 +30,34 @@ public class AdminDataInitializer {
     public ApplicationRunner createInitialAdmin(
             AdminRepository adminRepository,
             WebsiteImageRepository websiteImageRepository,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            Environment environment
     ) {
         return args -> {
 
             // Create initial admin
-            if (username.isBlank() || password.isBlank()) {
+            boolean production = environment.acceptsProfiles(Profiles.of("prod"));
+            boolean hasAdmin = adminRepository.count() > 0;
+            boolean bootstrapCredentialsProvided = !username.isBlank() && !password.isBlank();
+
+            if (!bootstrapCredentialsProvided) {
+                if (production && !hasAdmin) {
+                    throw new IllegalStateException(
+                            "Production has no administrator account. Configure "
+                                    + "ADMIN_BOOTSTRAP_USERNAME and ADMIN_BOOTSTRAP_PASSWORD "
+                                    + "before starting the application."
+                    );
+                }
                 System.out.println(
-                        "Admin bootstrap skipped. Configure admin environment variables."
+                        hasAdmin
+                                ? "Admin bootstrap skipped; an administrator already exists."
+                                : "Admin bootstrap skipped. Configure admin environment variables."
                 );
-            } else if (!adminRepository.existsByUsername(username)) {
+            } else if (production && password.length() < 16) {
+                throw new IllegalStateException(
+                        "Production ADMIN_BOOTSTRAP_PASSWORD must contain at least 16 characters."
+                );
+            } else if (!adminRepository.existsByUsernameIgnoreCase(username)) {
 
                 Admin admin = new Admin();
                 admin.setUsername(username);
