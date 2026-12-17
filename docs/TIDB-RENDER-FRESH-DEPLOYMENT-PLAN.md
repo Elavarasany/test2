@@ -1317,3 +1317,24 @@ The current TiDB Cloud documentation materially changes how the schema plan must
 This is a genuine architecture gate, not a small SQL syntax issue. The prior plan selected TiDB Cloud, but selection alone does not establish that its experimental FK implementation is appropriate for this POS workload.
 
 Official documentation reviewed: TiDB Cloud MySQL Compatibility, Constraints, Database Schema, and TLS connection guides. See the TiDB Cloud docs for the current cluster version/tier before making the final decision.
+
+
+## 4E. WhatsApp inbound customer-message flow is not implemented end to end
+
+The current `WhatsAppWebhookController` was inspected directly:
+- GET `/api/whatsapp/webhook` supports Meta subscription verification using the configured verify token.
+- POST `/api/whatsapp/webhook` validates `X-Hub-Signature-256` with HMAC-SHA256 and the Meta App Secret.
+- It iterates webhook `statuses` and updates POS invoice / online order / appointment outgoing-message delivery states.
+- It does not iterate or persist the incoming `messages` array. A customer can send a message to the Meta number and Meta can deliver a valid signed webhook, but the application currently ignores the message content.
+- There is no inbound-message table, deduplication key, inbox API, admin UI, reply flow or message-type handling in the current implementation.
+
+This is an explicit production blocker because the requested WhatsApp scope includes receiving customer messages as with the existing Meta test number. Existing prior decisions do not specify where staff should see messages, which inbound message types must be supported, or whether the business must reply from NMK POS/admin. Do not silently invent those workflows.
+
+Required completion scope:
+1. Persist inbound messages idempotently by Meta message ID, separate from outgoing outboxes and delivery status records.
+2. Parse supported Meta message types with safe handling for unsupported/media messages; do not store access tokens or unfiltered full webhook payloads.
+3. Provide staff-visible retrieval and message status/assignment behavior in the agreed admin/POS location.
+4. Implement reply sending through the existing WhatsApp Cloud API configuration and track outbound message IDs/statuses.
+5. Test duplicate webhook delivery, signature rejection, text/media payloads, status events, and customer-to-NMK / NMK-to-customer round trips using the Meta test number before switching to the permanent business number.
+
+Backend signature verification and outgoing delivery-status handling already exist; incoming customer conversation handling does not. The inbound feature cannot be marked complete by merely enabling `WHATSAPP_ENABLED`.
