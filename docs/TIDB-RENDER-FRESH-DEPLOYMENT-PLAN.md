@@ -1,11 +1,11 @@
-# NMK Opticals — TiDB Cloud + Render + Vercel deployment plan
+# NMK Opticals — Managed MySQL + Render + Vercel deployment plan
 
 **Status: NOT READY FOR PRODUCTION DEPLOYMENT.** This is the current implementation and verification plan, not permission to provision services, run production SQL, or deploy.
 
 ## 1. Agreed scope
 - Frontend: Vercel.
 - Backend: Render Docker web service, Java 27.
-- Database: TiDB Cloud, MySQL-compatible.
+- Database: managed MySQL 8.4 LTS (production decision; provider not provisioned or selected yet).
 - Start with provider HTTPS subdomains; no custom domain has been selected.
 - Use a completely fresh production database. Do not copy local/test customers, orders, sales, payments, suppliers, products, or stock.
 - Initial data is limited to the owner administrator. Create the first store location and its `MAIN` register manually through the admin UI after login, before enabling online checkout. Products, suppliers, variants, and opening stock are entered and reconciled manually later.
@@ -33,13 +33,13 @@ Do not run every manual script in numeric order. Several files are alternatives 
 - 023 and 024 explicitly warn that their columns may already exist in a fresh schema or after earlier scripts.
 - 016 creates the audit tables and MySQL triggers; it is not TiDB-compatible as written.
 
-### Required fresh-schema work before creating production TiDB
+### Required fresh-schema work before creating the production MySQL database
 1. Generate a schema snapshot from the exact current JPA entity mappings on a disposable database using the exact Java 27/Spring Boot dependency set.
 2. Compare that snapshot against all current manual SQL and versioned migrations.
 3. Produce one ordered, versioned fresh-install baseline that creates every required JPA table/column plus SQL-only tables, indexes, constraints, and seed rows exactly once.
 4. Separate schema creation from business-data initialization. The only initial business rows should be the approved administrator and store configuration; no product, supplier, customer, sales, or stock rows.
-5. Create a TiDB-specific audit-chain migration that does not use triggers, and review the enforcement trade-off.
-6. Execute the complete baseline on a disposable TiDB cluster of the exact intended plan/version. Then start the app with SPRING_PROFILES_ACTIVE=prod and verify Hibernate validation, startup, login, health, and critical database-backed flows.
+5. Create a MySQL audit-chain triggers and append-only protection that does not use triggers, and review the enforcement trade-off.
+6. Execute the complete baseline on a disposable managed MySQL 8.4 instance matching the intended provider/version. Then start the app with SPRING_PROFILES_ACTIVE=prod and verify Hibernate validation, startup, login, health, and critical database-backed flows.
 7. Add TiDB integration/concurrency coverage. The existing MySQL 8.4 CI suite is not evidence of TiDB compatibility.
 
 Until those steps pass, do not point Render at an empty production database.
@@ -67,7 +67,7 @@ Important: entity annotations alone do not provide the full schema. Implicit col
 These are concrete reasons the production database must not be created by simply enabling the existing Flyway migrations:
 
 1. **The existing Flyway history is not a fresh-install chain.** The local profile sets `baseline-on-migrate=true` and `baseline-version=24`; the first checked-in migration is V25. That is designed to advance a pre-existing schema already at the legacy baseline, not to construct the pre-V24 tables on an empty database.
-2. **Production intentionally creates no schema.** The base and production profiles disable Flyway; production sets Hibernate `ddl-auto=validate`. An empty TiDB database will therefore not be initialized by starting the service.
+2. **Production intentionally creates no schema.** The base and production profiles disable Flyway; production sets Hibernate `ddl-auto=validate`. An empty managed MySQL database will therefore not be initialized by starting the service.
 3. **JPA alone is not the complete application schema.** The 49 entity classes cover mapped tables, but migration-only tables and columns are also used by application features. The manual SQL directory includes additional repairs and alternative/conditional scripts; it is not a safe ordered installer.
 4. **MySQL trigger dependency is incompatible with TiDB.** Manual SQL 016 installs UPDATE/DELETE rejection triggers for the admin audit chain. TiDB does not support these triggers. The application hash-chain tables and transaction logic do not, by themselves, prove database-enforced append-only protection. A TiDB-compatible control and its threat model must be designed and tested before claiming equivalent tamper resistance.
 5. **Rate limiting has a hard schema prerequisite.** Production enables database-backed rate limiting by default, while its bucket table is created by manual SQL 018. A fresh baseline must include the table and verify the CHECK constraint behavior on the selected TiDB tier.
@@ -151,12 +151,12 @@ Frontend build:
 - Rebuild the frontend after changing the Vite API URL.
 
 ## 8. Release gates still open
-- [ ] Complete and review the fresh TiDB schema baseline.
-- [ ] Resolve the TiDB trigger/CHECK-constraint compatibility items.
-- [ ] Rehearse the complete schema and seed process on a disposable TiDB cluster.
+- [ ] Complete and review the fresh managed-MySQL schema baseline.
+- [ ] Validate MySQL trigger, CHECK-constraint, foreign-key, and generated-column behavior.
+- [ ] Rehearse the complete schema and seed process on a disposable managed MySQL 8.4 instance.
 - [ ] Verify production-profile Hibernate validation against that database.
 - [ ] Build and run the Docker image; verify /actuator/health.
-- [ ] Confirm Render-to-TiDB TLS, IP allowlist, connection limits, backups, and a tested restore.
+- [ ] Confirm Render-to-MySQL TLS, network allowlist, connection limits, backups, and a tested restore.
 - [ ] Configure live Razorpay credentials/webhook and verify success, failure, abandoned checkout, and reconciliation behavior.
 - [ ] Complete WhatsApp incoming customer-message handling; it is not production-ready merely because outgoing bill delivery exists.
 - [ ] Complete prescription private-storage verification and browser acceptance.
@@ -202,7 +202,7 @@ These are 14 SQL-created tables across the currently inspected scripts/migration
 - The export alone does not confirm the application completed startup; retain the startup log as a separate verification artifact.
 - No production SQL, TiDB database, Render service, or Vercel deployment was touched.
 
-Do not copy the dump directly into the fresh installer yet. First reconcile every manual SQL file and every migration against these 50 tables, classify data backfills separately, and verify the resulting DDL on a disposable TiDB cluster of the exact selected plan.
+Do not copy the dump directly into the fresh installer yet. First reconcile every manual SQL file and every migration against these 50 tables, classify data backfills separately, and verify the resulting DDL on a disposable managed MySQL 8.4 instance of the exact selected plan.
 
 ### 3D. Expanded manual-SQL and Flyway reconciliation (main branch)
 
@@ -1233,7 +1233,7 @@ What this proves:
 
 Required additional CI before production:
 1. Add a TiDB-specific integration job using a pinned TiDB version compatible with the selected TiDB Cloud release, or run the suite against a disposable TiDB Cloud test cluster if local container behavior differs.
-2. Execute the actual fresh installer on an empty TiDB database; assert the exact expected table/column/index/FK/check counts and required singleton seed rows.
+2. Execute the actual fresh installer on an empty managed MySQL database; assert the exact expected table/column/index/FK/check counts and required singleton seed rows.
 3. Start the Spring Boot application with the `prod` profile and `ddl-auto=validate`; require a successful startup and health check.
 4. Exercise concurrent open-shift creation, appointment booking mutex, invoice number increments, rate-limit upsert/expiry, inventory reservations, direct GRN confirmation/return, wallet debit/credit, prescription payment, delivery payment idempotency, webhook duplicate/retry/claim, refund reconciliation and settlement refresh.
 5. Verify generated `open_register_id` uniqueness and all CHECK constraints with invalid insert/update attempts; a test that merely creates the DDL is insufficient.
@@ -1351,3 +1351,44 @@ The source migration definitions were compared with the JPA-exported CREATE TABL
 - `supplier_bill_credit_notes.direct_supplier_return_id` exists, but manual 031/032 direct-return FK and index are absent.
 
 The fresh baseline must compare not only column names but each named FK and supporting index. These are additional final-state deltas; do not re-run the original ALTER scripts over the JPA export.
+
+
+## 4F. Production database decision — managed MySQL (supersedes the TiDB proposal)
+
+The owner selected the recommendation to use a managed MySQL database rather than TiDB Cloud for NMK production. This is the active architecture decision. The earlier TiDB sections in this document are retained as historical compatibility research; their TiDB-specific blockers are not requirements for the selected production database.
+
+### Target database contract
+- Use a provider-managed MySQL 8.4 LTS instance, with mature InnoDB foreign-key and CHECK-constraint enforcement and native trigger support.
+- Require TLS with certificate and hostname verification (sslMode=VERIFY_IDENTITY) from Render. Do not use useSSL=false, allowPublicKeyRetrieval=true, or a trust-all mode in production.
+- Use a dedicated production database/schema and a least-privilege application user. Keep administrative credentials separate from the runtime user.
+- Restrict inbound database access to the Render service's verified outbound IP range or a provider-supported private networking arrangement. Do not expose MySQL publicly to all IPs.
+- Enable automated backups and point-in-time recovery where offered; record retention and perform a restore rehearsal before launch.
+- Pin and record the actual MySQL server version and provider plan. Do not silently accept a provider's default version.
+- Prefer a provider/region/network combination with stable connectivity from Render. The exact vendor, region, price tier, backup retention and network method remain unprovisioned decisions; no account or service has been created.
+
+### Schema and migration implications
+1. Build one clean-install baseline from the reconciled JPA export, final Flyway/manual SQL state, and runtime JDBC dependencies. Do not replay the legacy migration chain blindly.
+2. Preserve the final MySQL foreign keys, CHECK constraints, generated-column uniqueness guard, and the audit-chain UPDATE/DELETE protection triggers where the source migrations require them.
+3. The audit-chain tables already exist in the JPA export. The installer must add the MySQL triggers exactly once and verify that direct UPDATE and DELETE attempts are rejected for protected audit rows.
+4. Include all SQL-only runtime tables and exact final columns/indexes, including rate-limit buckets, invoice sequences, customer wallet, WhatsApp consent/outboxes, appointment lock/outbox, admin notifications/push subscriptions, prescription orders/payments/history, delivery orders/history/payment idempotency, direct GRN/returns, supplier bill items, wastage and operating expenses.
+5. Restore migration-owned foreign keys and indexes missing from the Hibernate export, after checking referenced-column types, delete/update actions and supporting indexes.
+6. Keep the baseline schema-only. The only business account is created by the secure environment-driven admin bootstrap. Seed only required technical singleton rows; do not seed location, register, products, customers, suppliers, stock, sales or other business data.
+7. Validate the complete baseline against an empty disposable MySQL 8.4 database, then start with the production profile (ddl-auto=validate, Flyway disabled) and exercise the critical transaction paths.
+
+### Render JDBC configuration
+Use the provider's verified hostname, port (normally 3306), database name, username and password. A representative Connector/J URL is:
+
+jdbc:mysql://<managed-mysql-host>:3306/nmk_opticals?sslMode=VERIFY_IDENTITY
+
+The provider may require additional documented parameters or a CA truststore. Add only provider-required settings after testing certificate/hostname validation. Never copy the TiDB port, username-prefix convention or cluster-specific TLS instructions into the MySQL connection.
+
+### Release gates for the selected database
+- [ ] Select a managed MySQL 8.4 provider, region, plan and network access method.
+- [ ] Create a disposable non-production MySQL 8.4 instance for installer rehearsal (not production).
+- [ ] Complete the fresh schema installer and validate all expected tables, columns, indexes, FKs, CHECK constraints, generated columns and triggers.
+- [ ] Run invalid-write tests proving critical CHECK/FK/trigger rules are enforced.
+- [ ] Run transaction/concurrency tests for checkout reservations, inventory, shifts, invoice numbering, wallets, direct procurement, refunds, prescription payments, delivery payments and webhook idempotency.
+- [ ] Verify Render-to-MySQL TLS hostname validation, IP allowlisting, connection pool limits, backups and restore.
+- [ ] Do not provision production or deploy until explicitly approved.
+
+**Current status:** architecture decision updated; provider not yet chosen or provisioned; no database has been created; no SQL has been run against production; no deployment has occurred.
