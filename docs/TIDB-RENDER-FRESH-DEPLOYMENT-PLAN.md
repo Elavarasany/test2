@@ -1030,3 +1030,53 @@ If the singleton chain-state row is included in fresh install, seed `id=1` with 
 ### Validation status
 
 The contracts above are source-reconciled. They have not yet been executed against TiDB. The final installer must be tested from an empty database, and each check/FK/index/transaction contract must be verified on the actual selected TiDB tier. No historical customer, order, prescription, delivery, WhatsApp or audit-event data is seeded.
+
+
+## 3R. Manual SQL-only table contracts and migration-variant conflicts
+
+The manual SQL files were inspected directly for the production-only tables that the JPA export cannot supply. The installer must use final runtime shapes, not replay these scripts in numeric order.
+
+### Confirmed SQL-only objects
+
+- `api_rate_limit_buckets`: SHA-256 bucket primary key, microsecond window/expiry timestamps, request count, expiry index and positive-count check. Required while the default production rate limiter is enabled. Empty at install.
+- `pos_invoice_sequences`: financial-year primary key, last number default zero, updated timestamp and non-negative check. Service lazily creates the active financial-year row; do not guess or seed a financial year.
+- `razorpay_settlements` and `razorpay_settlement_entries`: unique provider settlement ID; unique settlement/provider-entity/type tuple; provider status/reconciliation indexes; nullable local order/refund/dispute matches; FK from entry to settlement. Empty at install.
+- `razorpay_disputes`: unique provider dispute ID; status/deadline, payment and match/event indexes; nullable local order; provider event metadata. Empty at install.
+- `order_refunds`: provider refund ID unique, order/status and payment indexes, order FK with RESTRICT, positive amount and status check. JPA export already includes the table, so the fresh baseline must use the reconciled JPA final mapping and add only missing migration-owned fields/constraints; do not create it twice.
+- Supplier AP tables: `supplier_bills`, `supplier_payments`, `supplier_bill_landed_cost_allocations`, `supplier_bill_credit_notes`, and `supplier_bill_items`. Preserve supplier/invoice and idempotency uniqueness, payment/bill/shift FKs, landed-cost receipt-item uniqueness, credit-note return linkage, accepted-quantity and positive amount constraints. The first four tables are already present in the JPA export; `supplier_bill_items` is not.
+- Direct procurement: `direct_goods_receipts`, `direct_goods_receipt_items`, `direct_supplier_returns`, `direct_supplier_return_items`. These are live JDBC dependencies and must be present; no receipt or return rows are seeded.
+- Admin audit: the manual MySQL script creates audit events/state and two UPDATE/DELETE triggers. The tables are JPA-exported, but the triggers cannot be used on TiDB. The exact genesis hash is documented in 3Q; trigger replacement remains unresolved.
+- Rate limiting and invoice numbering must not be disabled just to avoid installing their tables.
+
+### Critical direct-GRN schema conflict
+
+There are two materially different definitions of `direct_goods_receipt_items` in the repository history:
+- Manual 026's initial definition has received/accepted/damaged/missing quantities but no `expected_quantity`.
+- Manual 032's repair definition includes `expected_quantity` and a stricter reconciliation check: received cannot exceed expected; received equals accepted plus damaged; missing equals expected minus received.
+- Manual 032 explicitly describes the corrected model from migration 028. It is therefore not safe to copy manual 026 as the final schema or replay 026 then 032 blindly.
+- The final fresh installer must adopt the corrected expected/received quantity model and reconcile it against the current DirectGoodsReceiptService SQL and DTO fields. This conflict is a hard stop until that final source comparison is complete.
+
+### Supplier bill direct-GRN linkage
+
+- Manual 041 adds `supplier_bill_items` with one unique bill item per direct GRN item, bill/receipt-item/variant FKs, positive accepted quantity/unit cost/line amount and bill/variant indexes.
+- It also adds `supplier_bills.direct_goods_receipt_id` and a supporting index. The JPA export's `supplier_bills` mapping does not by itself prove this column/index exists in the fresh schema; compare exact exported columns before adding it.
+- Manual 032 repairs the credit-note link to direct supplier returns using conditional prepared DDL. Do not carry dynamic information_schema prepared DDL into the fresh installer; declare the final nullable FK column, index and FK directly once.
+
+### Fresh install seed policy (confirmed)
+
+Only deterministic technical singleton rows are eligible:
+1. `customer_identity_sequence(id=1,next_value=1)`.
+2. `appointment_booking_lock(id=1,lock_version=0)`.
+3. `admin_audit_chain_state(id=1,last_event_id=NULL,last_hash=<64 zero characters>)`, only if the audit-chain writer remains enabled and the TiDB threat-model decision has been explicitly accepted.
+
+No location, register, admin SQL row, customer, supplier, product, stock, sale, online order, appointment, eye-test, prescription, delivery, refund, settlement, dispute, expense, wastage or WhatsApp outbox records are seeded. Owner admin remains environment-bootstrapped by the backend; location/register are created in the UI.
+
+### Installer blockers from this pass
+
+1. Resolve the direct-GRN quantity model against the current service/controller and exact manual 028 file.
+2. Reconcile the supplier-bill direct-GRN source column and direct-return credit-note FK with JPA export.
+3. Reconcile exact `order_refunds`, settlement, dispute, supplier bill/payment/credit note table mappings and indexes; do not duplicate exported tables.
+4. Design TiDB-safe audit integrity controls and verify database privilege support for the chosen cluster.
+5. Test CHECK enforcement and all JDBC SQL on the selected TiDB tier before calling the schema production-ready.
+
+This is a source-level reconciliation update only. It is not the executable installer and no TiDB DDL has been run.
