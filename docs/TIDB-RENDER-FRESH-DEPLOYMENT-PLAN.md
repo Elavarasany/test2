@@ -1187,3 +1187,31 @@ A direct column/index comparison was run against the supplied UTF-16LE MySQL sch
 ### Consequence for installer generation
 
 The JPA export is a useful baseline but not a complete final schema. It cannot be copied as-is, and historical manual scripts cannot be replayed against it. The fresh installer needs a reconciled final DDL that adds only missing final-state deltas, while SQL-only objects are created once. This comparison still needs to be expanded to every exported table and every SQL-owned table; no TiDB execution has occurred.
+
+
+## 3V. Supplier master, POS integrity and generated-column final state
+
+Reviewed manual 027–029, 033, 036, 037 and 042 against the JPA export and current application schema assumptions.
+
+### Supplier master and AP
+
+- `suppliers` final fields include GSTIN, payment terms, bank name/account name/account number/IFSC and notes. Legacy `supplier_code` and `supplier_name` are nullable; current `phone` is non-null. Existing supplier history is not part of fresh production initialization.
+- `supplier_bills` final fields include location, direct-GRN source, tax/adjustment amounts, attachment URL and bill type label. Preserve the supplier invoice uniqueness and idempotency/fingerprint fields.
+- Supplier bill direct-GRN lookup index is part of manual 027/041 final state. The JPA export contained the source column but did not show the direct-GRN index.
+- Supplier payment method final allowed set is CASH/BANK/UPI/CHEQUE/OTHER. The earlier manual 022 CHECK omits CHEQUE; manual 029 supersedes it. The JPA export does not show named CHECK constraints, so add the final rule only after TiDB CHECK enforcement is tested.
+- Supplier bill credit notes may reference the legacy supplier return or direct supplier return. Keep both nullable FK paths and the direct-return index.
+
+### POS return and sale constraints
+
+- `pos_returns.return_type` final values include RETURN, VOID and EXCHANGE. Manual 033 expands the earlier check. Do not use the pre-033 check.
+- `pos_sales` total invariant must account for wallet redemption: grand total equals subtotal minus discount minus redeemed wallet amount, with non-negative/range checks. Manual 037 supersedes the earlier 005 check.
+- `pos_shifts.open_register_id` is a STORED generated column: CASE when canonical `status='OPEN'` then `register_id` else NULL. Unique key `uk_pos_shifts_one_open_per_register` enforces one open shift per register. This generated column and unique key were not present in the supplied JPA export and must be explicitly restored in the final baseline. Do not replace it with a plain nullable field or derive it from legacy `shift_status`.
+- Preserve ordinary `(register_id,status)` index and cashier/opened index.
+
+### TiDB implementation decisions required
+
+- Verify generated STORED column support and unique-index semantics on nullable generated values on the selected TiDB tier before using this shift guard.
+- Verify TiDB CHECK enforcement for POS totals, return type and supplier payment method. If unsupported or unenforced, implement equivalent transactional service validation and document the absence of database enforcement; do not leave a false sense of integrity.
+- Ensure supplier bill and supplier payment foreign keys match the final source contract. The JPA export omitted the manual supplier-payment shift FK, so confirm whether it is intentionally absent in the current entity mapping or a schema export/startup gap before deciding.
+
+No migration/backfill was executed. These are fresh-schema final-state requirements only.
