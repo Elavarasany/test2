@@ -660,3 +660,55 @@ Likewise, do not insert the sample `AVP-01` / `MAIN_STORE` locations or any prod
 #### Audit status after 3K
 
 The source review now covers manual scripts 001–046 and all current Flyway migrations identified in the repository. However, the canonical manifest is not yet complete: the actual JPA export still needs structured, column-by-column comparison against all these final deltas, and every runtime JDBC/native query must be mapped to the resulting columns. TiDB-specific execution tests remain outstanding. No installer has been authored or run.
+
+### 3L. Structured column-presence comparison against the uploaded JPA export
+
+The uploaded UTF-16LE dump was parsed again at the column level. The parser identified 50 tables and 568 columns. The following comparison checked the expected final manual-migration columns against the actual exported table definitions.
+
+#### Expected final columns confirmed present in the export
+
+| Table | Expected migration-added columns found |
+|---|---|
+| `products` | `version`, `website_visible`, `archived_at`, `archive_reason`, `archived_stock_quantity` |
+| `customer_orders` | payment-creation status, reservation type/location, refund status, checkout idempotency/fingerprint, public customer ID |
+| `order_items` | variant ID/SKU/name/attributes, prescription JSON, cost snapshot |
+| `admins` | role, enabled |
+| `pos_returns` | return type |
+| `stock_count_sessions` | cancellation actor and timestamp |
+| `inventory_balances` | reorder-level audit fields, average unit cost, cost initialization |
+| `inventory_locations` | stock-count lock |
+| `suppliers` | GSTIN, payment terms, bank details, notes |
+| `supplier_bills` | direct-GRN reference, bill type label, location, tax/discount/charges, attachment |
+| `supplier_bill_landed_cost_allocations` | legacy and direct-GRN receipt-item references |
+| `supplier_bill_credit_notes` | direct supplier return reference |
+| `razorpay_webhook_events` | claim token, attempt count, next-attempt and processing-start timestamps |
+| `stock_movements` | admin actor, unit cost and inventory value delta |
+| `pos_sale_items`, `pos_return_items` | unit-cost snapshots |
+| `pos_sales` | wallet redemption amount |
+| `order_refunds` | request idempotency key and provider refund ID |
+
+This is a column-name presence check only. It does not prove that types, nullability, defaults, generated expressions, index definitions, FK actions or CHECK expressions match the final intended schema.
+
+#### Confirmed export mismatch: POS shift generated column
+
+The expected final `pos_shifts.open_register_id` column is **absent** from the uploaded export. Manual script 036 adds it as a STORED generated column based on the open status and creates a unique key to enforce one open shift per register. The export therefore does not represent the complete final state described by the manual migration set.
+
+Fresh-install consequence:
+- Include `open_register_id` as a STORED generated expression derived from `CASE WHEN status = 'OPEN' THEN register_id ELSE NULL END` (confirm exact source expression before authoring DDL).
+- Include its unique key and the `(register_id,status)` lookup index.
+- Do not execute the upgrade script's DROP/ADD sequence on a fresh schema.
+- TiDB generated-column support, expression compatibility and unique-NULL behavior must be tested on the chosen tier. If unsupported or semantically different, implement an explicit transactional locking strategy and test concurrent shift opening before production.
+
+This is a concrete reason not to treat the Hibernate export as the final schema by itself.
+
+#### Other column-level observations
+
+- The export already includes `inventory_locations.stock_count_locked`; scripts 009 and 024 must not add it a second time.
+- The export includes the direct-GRN and supplier ledger columns previously identified, including the dual-source landed-cost fields and direct-return credit-note reference.
+- The export includes webhook claim/retry fields, but the standalone upgrade scripts' historical status updates must not be run against a fresh empty table.
+- The export contains the weighted-average cost columns and nullable cost snapshots. Their initial data state must remain empty/uninitialized; do not backfill fabricated historical costs.
+- The export contains the customer order refund status and order refund idempotency fields; do not replay the table-creation portions of manual 017/019.
+
+#### Status of the manifest
+
+The current pass provides a reproducible presence/absence check for the listed high-risk migration columns. The full manifest is still not ready: the next pass must compare the full DDL definitions and every index/FK/CHECK against the source, then bind every runtime SQL statement to a verified table/column. The POS shift generated column is a known mismatch that must be explicitly resolved. No production installer was authored or executed.
