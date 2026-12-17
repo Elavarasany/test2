@@ -470,3 +470,60 @@ Before producing the installer, create a machine-readable final-state manifest w
 - TiDB disposition (supported, requires rewrite, or blocked pending test).
 
 The remaining unclosed risks are the exact final columns/indexes for SQL-only tables and SQL-added columns on JPA tables, foreign-key actions across SQL-only/JPA boundaries, and TiDB-specific semantics for generated keys, `LAST_INSERT_ID()`, CHECK enforcement, and the unavailable MySQL triggers. No executable installer should be committed until that manifest is complete and the chosen TiDB tier can be exercised.
+
+### 3I. SQL-owned table DDL and migration-final-state review (first tranche)
+
+The current `main` versions of migrations V32, V33, V40, V48–V55, V56, V57 and V58, plus manual scripts 018, 026, 030, 032, 034, 035, 038, 041, 043 and 045, were fetched and reviewed at the DDL level. This is a source review only; no SQL was executed.
+
+#### SQL-owned tables: final object inventory
+
+| Table | Final source / required state | Fresh-install disposition |
+|---|---|---|
+| `customer_wallet_accounts` | V32; customer key PK, nonnegative balance CHECK, updated timestamp | Create empty |
+| `customer_wallet_transactions` | V32; unique reference key, customer/created index, optional sale FK | Create empty |
+| `whatsapp_customer_consents` | V33; customer key PK, phone index, opt-in/source/consent timestamps | Create empty |
+| `whatsapp_bill_outbox` | V33 + V35; unique sale and provider message, dispatch index, sale FK; V35 adds exact invoice image BLOB and content-type columns | Create empty; include V35 final columns |
+| `appointment_whatsapp_outbox` | V40; unique event key, due/message indexes, appointment FK | Create empty |
+| `admin_notifications` | V48; admin/unread/type/time and admin/time indexes | Create empty |
+| `admin_push_subscriptions` | V48; unique endpoint hash and admin index | Create empty |
+| `pos_eye_test_appointments` | V49 + V50; visitor fields, location FK, phone/date and location/date indexes, type/status CHECKs | Create empty; no visitor seed |
+| `pos_prescription_orders` | V51 + V53 + V54 final; order-number/sale/idempotency unique keys, location/status and phone indexes, location/sale FKs, final delivered-order amount CHECK | Create empty; do not replay V53 legacy-row backfill or V54 historical recalculation |
+| `pos_prescription_order_payments` | V51 + V52 + V53 final; tendered/change fields, unique idempotency key, order/time index, payment type includes ADVANCE/DELIVERY/REFUND | Create empty |
+| `pos_prescription_order_status_history` | V51; order/time index and order FK | Create empty |
+| `pos_delivery_orders` | V55; unique order number and sale, location/status and phone indexes, sale/location FKs, status/amount checks | Create empty |
+| `pos_sale_payment_idempotency` | V55; unique idempotency key, sale and payment FKs | Create empty |
+| `pos_delivery_order_status_history` | V56; order/time index, delivery-order FK and status CHECK | Create empty; omit V56 legacy backfill |
+| `pos_wastage_entries` | V57; unique idempotency key, location/date, reason and variant indexes, location/product/variant FKs, reason/quantity/cost checks | Create empty |
+| `pos_operating_expenses` | V58; unique expense number and idempotency key, location/date and category indexes, location FK, amount/category/payment checks | Create empty |
+| `api_rate_limit_buckets` | Manual 018; SHA-256 bucket PK, expiry index and positive-count CHECK | Create empty; required when rate limiting remains enabled |
+| `pos_invoice_sequences` | Manual 045; financial-year PK, nonnegative sequence CHECK | Create table with no row; service lazily creates financial-year counter |
+| `direct_goods_receipts` | Manual 026 + 032 + 034 + 043; direct GRN header, fingerprint, invoice adjustment amounts and nonnegative checks | Create empty |
+| `direct_goods_receipt_items` | Manual 026 + 028/032 + 038; final expected/received/accepted/damaged/missing quantity model and cost check | Create empty using corrected final quantity model |
+| `direct_supplier_returns` | Manual 030 + 032 + 034; unique return/idempotency, fingerprint, supplier/location/GRN FKs | Create empty |
+| `direct_supplier_return_items` | Manual 030 + 032; unique return/variant, quantity/cost checks and return/variant FKs | Create empty |
+| `supplier_bill_items` | Manual 041; unique direct receipt item, bill/receipt-item/variant FKs, positive quantity/cost/amount, bill and variant indexes | Create empty |
+
+This table inventory deliberately excludes the already-exported JPA tables and is not yet a complete canonical manifest: SQL-added columns and indexes on JPA tables still require object-by-object reconciliation.
+
+#### Important final-state resolutions
+
+1. **Direct GRN quantity model has competing historical definitions.** Manual 026 initially defines a simpler quantity model. Manual 032 creates the corrected `expected_quantity` model, while manual 028 and repair 038 are historical correction paths. A fresh baseline must use the final corrected shape: `expected_quantity`, `received_quantity`, `accepted_quantity`, `damaged_quantity`, `missing_quantity`; `received_quantity = accepted_quantity + damaged_quantity`; `missing_quantity = expected_quantity - received_quantity`. Do not replay 026 then 028/038 on a fresh database.
+2. **Direct GRN header final columns** include `request_fingerprint CHAR(64)` and `cgst`, `sgst`, `igst`, `discount`, `charges` as non-null DECIMAL(14,2) defaults of zero. These come from 034 and 043. Keep the nonnegative checks, subject to TiDB enforcement verification.
+3. **Direct supplier return final columns** include nullable `request_fingerprint CHAR(64)`; fresh rows are inserted by the application with a fingerprint. Historical upgrade rows were deliberately left NULL by manual 034 because their original request bodies were unavailable.
+4. **Supplier bill landed-cost allocation** (JPA-exported table) is altered by manual 035: legacy `goods_receipt_item_id` becomes nullable; add `direct_goods_receipt_item_id`, unique key `(supplier_bill_id, direct_goods_receipt_item_id)`, FK to `direct_goods_receipt_items`, and a CHECK requiring exactly one receipt source. This is a JPA-table delta, not a new table.
+5. **Supplier bill credit notes** (JPA-exported table) gain `direct_supplier_return_id`, an index, and an FK to `direct_supplier_returns` through manual 031 / repair 032. The repair script uses dynamic SQL to avoid duplicate additions on upgraded databases; fresh DDL should declare the final column/index/FK once.
+6. **Supplier bills** (JPA-exported table) gain the direct-GRN source column through the direct procurement scripts; manual 041 adds `idx_supplier_bills_direct_grn_source`. Include the exact final source FK and index only after checking the complete 022/026/027/032/041 sequence.
+7. **Prescription-order V53 backfill** assigns synthetic idempotency keys to existing orders. A fresh schema needs the final NOT NULL columns and unique key, but no legacy backfill. V54's delivered-order advance recalculation is likewise upgrade-only; define its final CHECK directly.
+8. **V56 is mixed schema + historical data migration.** Its history table DDL is required; the INSERTs copying old delivered prescription orders and synthesizing history rows are not appropriate for the fresh deployment.
+9. **Outbox, wallet, notifications, eye-test, prescription, delivery, wastage and expense tables all start empty.** No customer, transaction, consent, notification, eye-test or delivery history is to be seeded.
+10. **TiDB review remains mandatory.** The listed DDL contains CHECK constraints, FK relationships, timestamp defaults and auto-increment keys. Exact enforcement/compatibility must be tested against the selected TiDB tier; MySQL syntax acceptance alone is not proof of runtime equivalence.
+
+#### Still unresolved after this tranche
+
+- Exact full final DDL for JPA-exported tables changed by manual scripts 017, 019, 022–024, 027–029, 031, 033, 036–038, 040, 042, 044 and 046, plus earlier manual SQL.
+- Full final DDL and FK actions for `supplier_bills`, `supplier_bill_credit_notes`, `supplier_bill_landed_cost_allocations`, and `supplier_payments` after all overlapping upgrade scripts.
+- Exact V35 invoice-image column definitions were previously identified as required; they must be represented in the final canonical column matrix, not just inferred from the V33 create statement.
+- Runtime SQL verification for every SQL-owned table and every column (including webhook claim/retry columns and report-only fields).
+- TiDB-specific validation of CHECKs, foreign keys, generated IDs, `LAST_INSERT_ID()`, `FOR UPDATE`, and information_schema-dependent repair logic.
+
+No executable installer was authored in this pass. The next pass should finish the JPA-table deltas and direct-procurement/supplier-ledger final state before generating the normalized manifest.
