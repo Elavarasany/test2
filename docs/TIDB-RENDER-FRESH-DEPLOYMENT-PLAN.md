@@ -1255,3 +1255,20 @@ The backend `.env.example` was reconciled against the current base and productio
 The template uses placeholders only; no production secret was added. It explicitly says the checkout location code must be the exact code created through Location Management, and WhatsApp stays disabled until Meta production configuration is complete. The environment file is a reference for Render settings, not a file to upload with secrets or a substitute for setting the values in the provider dashboard.
 
 The Dockerfile is configured for repository-root build context, Java 27 Maven build and non-root Java 27 runtime. Render must not set the backend root directory to `nmk-backend` while using this Dockerfile because its COPY paths are rooted at the repository root.
+
+
+## 4B. Render client-IP and rate-limit deployment blocker
+
+A production-specific review of `TrustedProxyClientAddressResolver` found an important deployment dependency:
+- The resolver only trusts `X-Forwarded-For` when the socket peer matches an explicitly configured `app.rate-limit.trusted-proxies` CIDR. If the list is empty, it correctly falls back to the socket peer rather than trusting a caller-controlled header.
+- Render documents that public web-service traffic passes through Cloudflare and Render load balancers; the app sees a proxy address by default, and Render advises using `X-Forwarded-For` to obtain the client address. Render also documents Cloudflare's edge layer and forwarded request metadata.
+- Therefore, deploying with the current empty trusted-proxy list is safe against spoofing but can collapse all public visitors into one shared rate-limit bucket. Conversely, blindly trusting the leftmost `X-Forwarded-For` value is unsafe because callers may supply a forged chain.
+
+Required before production:
+1. Confirm the actual inbound header behavior on a non-production Render staging service using requests with and without caller-supplied `X-Forwarded-For`; record socket peer, full XFF chain, `CF-Connecting-IP` and `CF-Ray`.
+2. Choose a resolver strategy that trusts only a value demonstrably set/sanitized by Render's public ingress. Do not trust arbitrary XFF or a custom header from private-network callers.
+3. Add unit tests for forged/multiple XFF headers, trusted proxy hops, missing/malformed headers and direct/private-network requests.
+4. Confirm different real clients map to distinct rate-limit keys and that one client cannot choose another client's bucket.
+5. Keep rate limiting enabled. Do not disable abuse protection to avoid resolving this.
+
+The Render article `How Render handles DDoS attacks` says public ingress passes through Cloudflare/Render proxies and recommends XFF rather than the socket address. The Render PocketBase deployment article further warns that public Cloudflare headers must not be trusted on private-network paths merely because a header is present. Apply the same trust-boundary discipline to NMK's resolver. This is not resolved by the empty environment placeholder and remains a production acceptance gate.
