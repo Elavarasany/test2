@@ -874,3 +874,51 @@ Keep all of these empty: admins (created through secure environment bootstrap), 
 6. Only then generate a fresh-install baseline and run it against an empty disposable TiDB database, followed by Hibernate `ddl-auto=validate`, integration tests and concurrency tests.
 
 No production data migration or historical backfill is authorized. No executable installer is included in this audit section.
+
+
+## 3O. Runtime JDBC/native SQL dependency audit: transactional workflows and operational tables
+
+This pass inspected current `main` implementations of order/checkout, inventory, procurement, stock count, POS return/exchange, direct goods receipt/return, delivery, prescription orders, reporting, rate limiting, customer identity, notifications and WhatsApp outboxes. The following is a runtime dependency map, not a substitute for executing every query against TiDB.
+
+### Runtime table-to-workflow map
+
+| Runtime owner | Tables read/written or joined | Operational requirements |
+|---|---|---|
+| `ApiRateLimitService` | `api_rate_limit_buckets` | Atomic upsert increments; expiry cleanup uses bounded DELETE; required while rate limiting is enabled. |
+| `CustomerIdentityService` | `customer_identity_sequence`, `customer_identity_registry` | Singleton sequence row; `SELECT ... FOR UPDATE`, increment, registry insert; seed sequence only at (1,1). |
+| `PosInvoiceNumberService` | `pos_invoice_sequences` | Creates financial-year row on first use, then atomic increment/read; no seed row. |
+| `PosCheckoutService` | JPA POS tables plus `customer_wallet_accounts`, `customer_wallet_transactions` | Wallet account upsert, row lock, balance update and immutable transaction ledger in the sale transaction. |
+| `InventoryService` | JPA inventory/POS/online/procurement tables plus direct GRN and landed-cost tables | Stock mutations and source-cost recovery depend on receipts, supplier bills, allocations and direct receipt lines. Preserve source links and nullable cost snapshots. |
+| `PosDeliveryOrderService` | `pos_delivery_orders`, `pos_delivery_order_status_history`, `pos_sale_payment_idempotency`, POS sale/item/payment/product tables | Uses `information_schema.tables`, `LAST_INSERT_ID()`, row locks, multi-table UPDATE and idempotent payment records. |
+| `PosPrescriptionOrderService` | `pos_prescription_orders`, `pos_prescription_order_payments`, `pos_prescription_order_status_history`, products/variants and POS sales/payments | Uses row locks, `LAST_INSERT_ID()`, advance/refund/delivery transitions and payment idempotency. Final V52–V54 payment schema is required. |
+| `PosReportService` | POS and online sales/items, returns, refunds, inventory, stock movements, wastage, operating expenses, supplier bills/payments/credit notes, purchase orders/suppliers/customers | Many reporting projections require exact alias/column names and location/date indexes. V57 wastage and V58 expenses are live dependencies. |
+| `DirectGoodsReceiptService` | direct goods receipt header/items, suppliers, variants/products, direct supplier returns, supplier bills/items/payments, landed-cost allocations | Draft/confirm/cancel lifecycle; row locks on receipt and items; posting updates inventory and supplier ledger. |
+| `DirectSupplierReturnService` | direct supplier returns/items, direct GRN header/items, suppliers/products/variants | Computes remaining returnable quantities from accepted receipt lines less confirmed returns; preserves original unit cost. |
+| `OnlineOrderWhatsAppService` | `online_order_whatsapp_outbox`, `customer_orders` | Opt-in gate, unique event key, due-work polling, attempt count and retry timestamps. |
+| `AppointmentWhatsAppService` | `appointment_whatsapp_outbox`, appointments | Event-key deduplication, send claims, delivery status callbacks and retry state. |
+| `AdminNotificationService` | `admins`, `admin_notifications`, `admin_push_subscriptions` | Enabled-admin lookup, notification inserts, endpoint subscription lifecycle and cleanup. |
+
+### Important query/schema contracts confirmed
+
+1. **Wallet ledger:** `customer_wallet_accounts.customer_key` is the upsert/lock key. The balance row and matching `customer_wallet_transactions` entry must commit atomically. A schema with only a balance column but no transaction ledger is incomplete.
+2. **Customer identity:** service ensures singleton sequence exists, locks it, increments it and inserts registry mapping. The fresh deterministic seed is `(id=1,next_value=1)`; do not run historical customer/order/POS backfills.
+3. **Invoice numbering:** service creates the current financial-year row lazily. Do not pre-create a guessed financial year.
+4. **Delivery payment idempotency:** `pos_sale_payment_idempotency` prevents duplicate balance collection. It is not interchangeable with POS sale idempotency or prescription-order payment idempotency.
+5. **Prescription payments:** payment types include advance, delivery and refund. Preserve final tendered/change amounts and V53 idempotency columns/unique key, not just the initial V51 table definition.
+6. **Direct GRN costing:** source cost recovery joins ordinary receipt items to receipt/PO/PO-item, then reconciles supplier bill allocations; direct receipt cost recovery uses direct receipt header/items and direct allocations. Preserve both nullable source-item columns and exactly-one-source invariant.
+7. **Reports:** report queries join both POS and online order line snapshots, subtract returns/refunds, and read wastage/operating-expense tables. A schema omitting V57/V58 will fail reporting even if checkout starts.
+8. **Outboxes:** online-order, online-appointment, POS bill and appointment WhatsApp outboxes have different event identities and payload columns. Do not collapse them into one generic table during baseline generation.
+
+### TiDB compatibility and correctness gates from actual SQL
+
+- `INSERT ... ON DUPLICATE KEY UPDATE` is used by rate-limit buckets, wallet account creation and outbox event deduplication.
+- `SELECT ... FOR UPDATE` is used for wallet balances, customer identity sequence, delivery/payment state, prescription order state, direct goods receipts and stock/wastage updates.
+- `LAST_INSERT_ID()` is used after inserts in delivery and prescription flows (and reporting wastage writes).
+- Bounded `DELETE ... LIMIT`, `DATE_ADD`, `NOW()`, `CURRENT_TIMESTAMP`, `information_schema.tables`, multi-table UPDATE and window functions are used in the runtime.
+- These statements must be executed on the chosen TiDB tier/version with concurrent transactions; syntax acceptance alone is not proof of correct lock/isolation semantics.
+- Delivery service checks for table existence at runtime. Do not rely on that check as schema installation: production should fail deployment/health checks if required tables are missing rather than quietly disabling a feature.
+- SQL report filters and indexes need explain-plan review with representative fresh and populated datasets. Empty fresh data does not validate query performance.
+
+### Still outstanding before claiming complete runtime coverage
+
+This pass does not yet establish exhaustive coverage of every SQL statement in every service, controller, scheduled job, repository native query, or migration. Remaining targeted inspection includes Razorpay webhook/refund/settlement/dispute persistence details, admin audit writes and checkpoint integrity, eye-test JDBC controller SQL, prescription/delivery final DDL column-by-column, appointment lock/outbox behavior, and a machine-generated source-to-schema dependency matrix. No TiDB execution or fresh-database integration test has been run.
