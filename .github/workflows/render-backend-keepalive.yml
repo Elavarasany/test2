@@ -2,8 +2,8 @@ name: Keep Render backend awake
 
 on:
   schedule:
-    # Ping frequently to reduce the chance of Render's Free instance idling.
-    - cron: "*/10 * * * *"
+    # Ping every five minutes to reduce the chance of Render's Free instance idling.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
