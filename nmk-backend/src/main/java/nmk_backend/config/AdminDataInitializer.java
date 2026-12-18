@@ -53,9 +53,9 @@ public class AdminDataInitializer {
                                 ? "Admin bootstrap skipped; an administrator already exists."
                                 : "Admin bootstrap skipped. Configure admin environment variables."
                 );
-            } else if (production && password.length() < 16) {
+            } else if (production && password.length() < 8) {
                 throw new IllegalStateException(
-                        "Production ADMIN_BOOTSTRAP_PASSWORD must contain at least 16 characters."
+                        "Production ADMIN_BOOTSTRAP_PASSWORD must contain at least 8 characters."
                 );
             } else if (!adminRepository.existsByUsernameIgnoreCase(username)) {
 
