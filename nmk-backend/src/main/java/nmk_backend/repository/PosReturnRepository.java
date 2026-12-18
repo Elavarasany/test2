@@ -1,11 +1,9 @@
 package nmk_backend.repository;
 
 import nmk_backend.entity.PosReturn;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,8 +15,12 @@ public interface PosReturnRepository extends JpaRepository<PosReturn, Long> {
 
     Optional<PosReturn> findByIdempotencyKey(String idempotencyKey);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from PosReturn r where r.idempotencyKey = :key")
+    @Query(value = """
+            SELECT *
+            FROM pos_returns
+            WHERE idempotency_key = :key
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<PosReturn> findByIdempotencyKeyForUpdate(@Param("key") String key);
 
     List<PosReturn> findBySaleIdOrderByCreatedAtDesc(Long saleId);
