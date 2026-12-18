@@ -164,6 +164,10 @@ ALTER TABLE supplier_bill_credit_notes
     ADD CONSTRAINT fk_supplier_credit_note_direct_return
         FOREIGN KEY (direct_supplier_return_id) REFERENCES direct_supplier_returns(id);
 
+-- V39 widened the shipment tracking URL to accommodate long courier links.
+ALTER TABLE customer_orders
+    MODIFY COLUMN tracking_number VARCHAR(2048) NULL;
+
 -- Restore online order outbox relationship absent from the JPA-only export (V39).
 ALTER TABLE online_order_whatsapp_outbox
     ADD CONSTRAINT fk_online_order_whatsapp_order FOREIGN KEY (order_id) REFERENCES customer_orders(id);
