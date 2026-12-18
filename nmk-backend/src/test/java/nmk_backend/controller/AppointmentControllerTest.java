@@ -119,6 +119,7 @@ class AppointmentControllerTest {
         appointment.setStatus("PENDING");
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);
         when(repository.findByIdForUpdate(7L)).thenReturn(java.util.Optional.of(appointment));
+        when(repository.save(appointment)).thenReturn(appointment);
 
         var response = controller.updateStatus(7L, new nmk_backend.dto.AppointmentStatusRequest("COMPLETED"));
 
