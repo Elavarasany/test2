@@ -1,11 +1,9 @@
 package nmk_backend.repository;
 
 import nmk_backend.entity.PosSale;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,8 +20,13 @@ public interface PosSaleRepository extends JpaRepository<PosSale, Long> {
 
 
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT s FROM PosSale s WHERE s.idempotencyKey = :idempotencyKey")
+    // Native locking queries avoid TiDB-incompatible FOR UPDATE OF alias SQL.
+    @Query(value = """
+            SELECT *
+            FROM pos_sales
+            WHERE idempotency_key = :idempotencyKey
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<PosSale> findByIdempotencyKeyForUpdate(@Param("idempotencyKey") String idempotencyKey);
 
     boolean existsByIdempotencyKey(String idempotencyKey);
