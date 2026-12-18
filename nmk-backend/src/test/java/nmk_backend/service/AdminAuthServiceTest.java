@@ -57,4 +57,56 @@ class AdminAuthServiceTest {
         verify(encoder).matches("valid-password", "encoded");
         verify(jwtService).generateToken("admin");
     }
+
+    @Test
+    void changePasswordStoresEncodedPasswordAfterVerifyingCurrentPassword() {
+        AdminRepository repository = mock(AdminRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        JwtService jwtService = mock(JwtService.class);
+        AdminAuthService service = new AdminAuthService(repository, encoder, jwtService);
+        Admin admin = new Admin();
+        admin.setUsername("cashier");
+        admin.setPassword("old-hash");
+        when(repository.findByUsernameIgnoreCase("cashier")).thenReturn(Optional.of(admin));
+        when(encoder.matches("old-password", "old-hash")).thenReturn(true);
+        when(encoder.matches("new-pass-8", "old-hash")).thenReturn(false);
+        when(encoder.encode("new-pass-8")).thenReturn("new-hash");
+
+        service.changePassword("cashier", "old-password", "new-pass-8");
+
+        org.junit.jupiter.api.Assertions.assertEquals("new-hash", admin.getPassword());
+        verify(repository).save(admin);
+    }
+
+    @Test
+    void changePasswordRejectsPasswordsShorterThanEightCharacters() {
+        AdminRepository repository = mock(AdminRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        JwtService jwtService = mock(JwtService.class);
+        AdminAuthService service = new AdminAuthService(repository, encoder, jwtService);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.changePassword("admin", "old-password", "short7"));
+
+        verifyNoInteractions(repository, encoder, jwtService);
+    }
+
+    @Test
+    void changePasswordRejectsIncorrectCurrentPassword() {
+        AdminRepository repository = mock(AdminRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        JwtService jwtService = mock(JwtService.class);
+        AdminAuthService service = new AdminAuthService(repository, encoder, jwtService);
+        Admin admin = new Admin();
+        admin.setUsername("admin");
+        admin.setPassword("stored-hash");
+        when(repository.findByUsernameIgnoreCase("admin")).thenReturn(Optional.of(admin));
+        when(encoder.matches("wrong-password", "stored-hash")).thenReturn(false);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.changePassword("admin", "wrong-password", "new-pass-8"));
+
+        verify(repository, never()).save(any());
+    }
+
 }
