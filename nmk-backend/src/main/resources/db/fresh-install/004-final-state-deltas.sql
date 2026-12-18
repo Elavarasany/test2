@@ -90,7 +90,6 @@ ALTER TABLE order_items
 -- Direct GRN landed-cost allocation: exactly one source row per allocation.
 ALTER TABLE supplier_bill_landed_cost_allocations
     MODIFY COLUMN goods_receipt_item_id BIGINT NULL,
-    ADD COLUMN direct_goods_receipt_item_id BIGINT NULL,
     ADD UNIQUE KEY uk_supplier_bill_direct_grn_item
         (supplier_bill_id, direct_goods_receipt_item_id),
     ADD CONSTRAINT fk_landed_cost_direct_grn_item
@@ -104,6 +103,11 @@ ALTER TABLE supplier_bill_landed_cost_allocations
 -- Restore FKs/indexes omitted by the JPA-only export but required by the
 -- reviewed final manual migration state.
 ALTER TABLE supplier_bills
+    MODIFY COLUMN cgst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    MODIFY COLUMN sgst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    MODIFY COLUMN igst DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    MODIFY COLUMN discount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    MODIFY COLUMN charges DECIMAL(14,2) NOT NULL DEFAULT 0.00,
     ADD KEY idx_supplier_bills_location (location_id),
     ADD KEY idx_supplier_bills_direct_grn_source (direct_goods_receipt_id),
     ADD CONSTRAINT fk_supplier_bill_location
