@@ -7,6 +7,7 @@ import nmk_backend.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -38,6 +39,9 @@ class PosReportServiceTest {
         inventoryBalanceRepository = mock(InventoryBalanceRepository.class);
         service = new PosReportService(saleRepository, returnRepository, locationRepository, exchangeCreditRepository, inventoryBalanceRepository);
         ReflectionTestUtils.setField(service, "entityManager", mock(EntityManager.class));
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        ReflectionTestUtils.setField(service, "jdbcTemplate", jdbcTemplate);
+        doReturn(0).when(jdbcTemplate).queryForObject(anyString(), eq(Integer.class), any(Object[].class));
         when(exchangeCreditRepository.sumExchangeCreditApplied(eq(1L), any(), any())).thenReturn(new BigDecimal("0.00"));
 
         InventoryLocation location = new InventoryLocation();
