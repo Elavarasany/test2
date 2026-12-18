@@ -48,11 +48,15 @@ jobs:
 
 
   mysql-integration:
-    name: MySQL 8.4 integration and concurrency tests
+    name: MySQL ${{ matrix.mysql-version }} integration and concurrency tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql-version: ["8.4", "9.7"]
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:${{ matrix.mysql-version }}
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: nmk_pos_ci
@@ -460,11 +464,15 @@ jobs:
 
 
   fresh-install-schema-validation:
-    name: MySQL 8.4 clean-install schema validation
+    name: MySQL ${{ matrix.mysql-version }} clean-install schema validation
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql-version: ["8.4", "9.7"]
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:${{ matrix.mysql-version }}
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: nmk_fresh_install_ci
