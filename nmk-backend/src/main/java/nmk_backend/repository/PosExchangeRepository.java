@@ -10,8 +10,12 @@ public interface PosExchangeRepository extends JpaRepository<PosExchange, Long> 
 
     java.util.List<PosExchange> findByOriginalSaleIdOrderByCreatedAtDesc(Long originalSaleId);
 
-    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @org.springframework.data.jpa.repository.Query("select e from PosExchange e where e.idempotencyKey = :key")
+    @org.springframework.data.jpa.repository.Query(value = """
+            SELECT *
+            FROM pos_exchanges
+            WHERE idempotency_key = :key
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<PosExchange> findByIdempotencyKeyForUpdate(
         @org.springframework.data.repository.query.Param("key") String key
     );
