@@ -2,12 +2,10 @@
 package nmk_backend.repository;
 
 import nmk_backend.entity.InventoryBalance;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Query;
 
@@ -22,13 +20,14 @@ public interface InventoryBalanceRepository
             Long variantId
     );
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        SELECT b
-        FROM InventoryBalance b
-        WHERE b.location.id = :locationId
-          AND b.variant.id = :variantId
-    """)
+    // TiDB-compatible row lock; retain both location and variant predicates.
+    @Query(value = """
+            SELECT *
+            FROM inventory_balances
+            WHERE location_id = :locationId
+              AND variant_id = :variantId
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<InventoryBalance> findByLocationAndVariantForUpdate(
             @Param("locationId") Long locationId,
             @Param("variantId") Long variantId
