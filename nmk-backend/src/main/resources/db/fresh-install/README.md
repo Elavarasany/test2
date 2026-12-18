@@ -1,10 +1,10 @@
 # Fresh-install schema package (candidate)
 
-**Status: NOT production-approved.** This is a synthesized clean-install candidate, not a migration to run against an existing database. It has not yet been executed against MySQL 8.4, and the application has not yet passed production-profile Hibernate validation against it.
+**Status: NOT production-approved.** This is a synthesized clean-install candidate, not a migration to run against an existing database. It has passed a MySQL 8.4 schema-import rehearsal, but has not yet passed the Oracle-target MySQL 9.7 rehearsal or production-profile Hibernate validation.
 
 ## Intended target
 
-- MySQL 8.4 LTS, InnoDB, UTF-8.
+- Oracle MySQL HeatWave Always Free target: MySQL 9.7 LTS (Oracle's current default for new DB systems), InnoDB, UTF-8. MySQL 8.4 remains a regression target.
 - A newly created, completely empty database.
 - Fresh business data only. No historical customers, orders, sales, suppliers, products, stock, payments, eye-test visits, prescription orders, or WhatsApp messages are copied.
 - The owner administrator is created separately by the backend's environment-variable bootstrap. No credentials are stored in SQL.
@@ -21,7 +21,7 @@
 
 This package is not safe to run until every item below is resolved:
 
-- Execute all four files, in order, against a disposable MySQL 8.4 instance. The source JPA export came from 8.0.46; compatibility must be proven on 8.4.
+- Execute all four files, in order, against disposable MySQL 9.7 and 8.4 instances. The source JPA export came from 8.0.46; compatibility must be proven on both target and regression versions.
 - Resolve any duplicate index or constraint names surfaced by the real MySQL run. In particular, compare the supplier-bill indexes and all manually restored foreign keys against the exact exported DDL.
 - Verify that the JPA export already contains every column assumed by file 004. This package deliberately does not replay historical ALTERs blindly.
 - Verify the final pos_prescription_order_payments and pos_prescription_orders checks against the exact V51-V54 contract.
@@ -49,13 +49,13 @@ cmd /c 'mysql -h <host> -P 3306 -u <schema_user> -p --ssl-mode=VERIFY_IDENTITY <
 cmd /c 'mysql -h <host> -P 3306 -u <schema_user> -p --ssl-mode=VERIFY_IDENTITY <database_name> < "nmk-backend/src/main/resources/db/fresh-install/004-final-state-deltas.sql"'
 ```
 
-The placeholders above are not executable values. Use a disposable MySQL 8.4 server and its CA configuration. Do not paste passwords into command history.
+The placeholders above are not executable values. Use disposable MySQL 9.7 and 8.4 servers and their CA configuration. Do not paste passwords into command history.
 
 ## Static review completed
 
 The current candidate contains 74 distinct table definitions: 50 from the supplied JPA export, 7 SQL-owned foundation tables, and 17 SQL-owned feature tables. A repository-side static pass found no duplicate table definitions, no duplicate added columns against those table definitions, and no missing ALTER targets. This is a text-level consistency check only; it does not prove MySQL accepts the DDL or that Hibernate validates it.
 
-A dedicated GitHub Actions job, “MySQL 8.4 clean-install schema validation”, now imports all four files into a fresh MySQL 8.4 service and checks the 74-table inventory, required singleton rows, key foreign keys, zero business/demo rows, customer-ID validation, and audit-trigger immutability. A workflow definition is not proof of a passing run; check the run result before treating the rehearsal as passed.
+Dedicated GitHub Actions matrix jobs now import all four files into fresh MySQL 8.4 and 9.7 services and checks the 74-table inventory, required singleton rows, key foreign keys, zero business/demo rows, customer-ID validation, and audit-trigger immutability. A workflow definition is not proof of a passing run; check the run result before treating the rehearsal as passed.
 
 ## Approval gate
 
