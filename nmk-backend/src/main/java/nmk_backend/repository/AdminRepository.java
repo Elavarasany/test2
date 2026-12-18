@@ -2,10 +2,8 @@ package nmk_backend.repository;
 
 import nmk_backend.entity.Admin;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import jakarta.persistence.LockModeType;
 
 import java.util.List;
 import java.util.Optional;
@@ -22,8 +20,8 @@ public interface AdminRepository extends JpaRepository<Admin, Long> {
     long countByRoleAndEnabledTrue(String role);
 
     // Serialize role/status changes so two concurrent requests cannot remove
-    // the final active administrator at the same time.
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select a from Admin a order by a.id")
+    // the final active administrator at the same time. Native locking avoids
+    // Hibernate's alias-qualified FOR UPDATE clause, which TiDB rejects.
+    @Query(value = "SELECT * FROM admins ORDER BY id FOR UPDATE", nativeQuery = true)
     List<Admin> findAllForUpdate();
 }
