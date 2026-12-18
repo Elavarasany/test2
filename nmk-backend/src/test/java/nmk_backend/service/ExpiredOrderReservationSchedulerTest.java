@@ -4,6 +4,7 @@ import nmk_backend.dto.RazorpayOrderSnapshot;
 import nmk_backend.dto.RazorpayPaymentAttemptSnapshot;
 import nmk_backend.entity.Order;
 import nmk_backend.repository.OrderRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -25,6 +26,12 @@ class ExpiredOrderReservationSchedulerTest {
     @Mock private OrderRepository orderRepository;
     @Mock private OrderService orderService;
     @Mock private RazorpayOrderStatusGateway providerGateway;
+
+    @BeforeEach
+    void defaultInProgressQueryToEmptyPage() {
+        when(orderRepository.findExpiredInProgressReservationIds(any(LocalDateTime.class), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+    }
 
     private ExpiredOrderReservationScheduler scheduler() {
         return new ExpiredOrderReservationScheduler(orderRepository, orderService, providerGateway, 100);
