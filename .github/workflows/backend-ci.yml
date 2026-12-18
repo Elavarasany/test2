@@ -457,3 +457,109 @@ jobs:
           test "$uninitialized" = "1"
           test "$initialized" = "1"
           test "$sale_snapshot" = "1"
+
+
+  fresh-install-schema-validation:
+    name: MySQL 8.4 clean-install schema validation
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nmk_fresh_install_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+
+      - name: Apply complete fresh-install schema package
+        run: |
+          set -euo pipefail
+          for schema_file in \
+            001-jpa-owned-tables.sql \
+            002-sql-owned-foundation-tables.sql \
+            003-sql-owned-feature-tables.sql \
+            004-final-state-deltas.sql
+          do
+            mysql -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci \
+              < "nmk-backend/src/main/resources/db/fresh-install/$schema_file"
+          done
+
+      - name: Verify table inventory, relationships, triggers and clean seeds
+        run: |
+          set -euo pipefail
+          table_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='nmk_fresh_install_ci' AND table_type='BASE TABLE'")
+          trigger_count=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema='nmk_fresh_install_ci'")
+          appointment_lock=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM appointment_booking_lock WHERE id=1")
+          identity_sequence=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM customer_identity_sequence WHERE id=1 AND next_value=1")
+          audit_chain=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM admin_audit_chain_state WHERE id=1 AND last_event_id IS NULL")
+          online_outbox_fk=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema='nmk_fresh_install_ci' AND constraint_name='fk_online_order_whatsapp_order' AND constraint_type='FOREIGN KEY'")
+          supplier_payment_fk=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema='nmk_fresh_install_ci' AND constraint_name='fk_supplier_payment_shift' AND constraint_type='FOREIGN KEY'")
+
+          test "$table_count" = "74"
+          test "$trigger_count" = "2"
+          test "$appointment_lock" = "1"
+          test "$identity_sequence" = "1"
+          test "$audit_chain" = "1"
+          test "$online_outbox_fk" = "1"
+          test "$supplier_payment_fk" = "1"
+
+          for table in admins inventory_locations pos_registers customers products suppliers pos_sales customer_orders pos_eye_test_appointments pos_prescription_orders pos_delivery_orders pos_wastage_entries pos_operating_expenses admin_audit_events
+          do
+            rows=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e "SELECT COUNT(*) FROM $table")
+            test "$rows" = "0"
+          done
+
+          invoice_sequence_rows=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e "SELECT COUNT(*) FROM pos_invoice_sequences")
+          test "$invoice_sequence_rows" = "0"
+          echo "Fresh schema validated: $table_count tables, $trigger_count triggers, expected singleton rows, no business/demo data."
+
+      - name: Verify customer identity and audit immutability constraints
+        run: |
+          set -euo pipefail
+          if mysql -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "INSERT INTO customer_identity_registry(customer_key, created_at, customer_id) VALUES ('CI-INVALID', NOW(), 'BAD-0001')"; then
+            echo "Invalid customer ID unexpectedly passed its CHECK constraint"
+            exit 1
+          fi
+
+          mysql -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci <<'SQL'
+          INSERT INTO admin_audit_events
+            (actor_username, actor_authorities, http_method, request_path, response_status,
+             outcome, remote_address, user_agent, request_id, error_type, created_at,
+             previous_hash, event_hash)
+          VALUES
+            ('ci-admin', 'ROLE_ADMIN', 'POST', '/ci/audit-check', 200,
+             'SUCCESS', NULL, 'GitHub Actions', 'ci-audit-1', NULL, NOW(6),
+             REPEAT('0', 64), REPEAT('a', 64));
+          SQL
+
+          if mysql -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "UPDATE admin_audit_events SET outcome='FAILED' WHERE request_id='ci-audit-1'"; then
+            echo "Audit event UPDATE unexpectedly passed its append-only trigger"
+            exit 1
+          fi
+
+          if mysql -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "DELETE FROM admin_audit_events WHERE request_id='ci-audit-1'"; then
+            echo "Audit event DELETE unexpectedly passed its append-only trigger"
+            exit 1
+          fi
+
+          remaining=$(mysql -N -h 127.0.0.1 -uroot -proot nmk_fresh_install_ci -e \
+            "SELECT COUNT(*) FROM admin_audit_events WHERE request_id='ci-audit-1' AND outcome='SUCCESS'")
+          test "$remaining" = "1"
