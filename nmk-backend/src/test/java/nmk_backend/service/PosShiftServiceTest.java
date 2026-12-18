@@ -569,8 +569,8 @@ class PosShiftServiceTest {
         location.setId(1L);
         location.setActive(true);
         when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
-        when(registerRepository.existsByLocationIdAndRegisterCodeIgnoreCase(1L, "FRONT-01"))
-                .thenReturn(false);
+        when(registerRepository.findByLocationIdAndRegisterCodeIgnoreCase(1L, "FRONT-01"))
+                .thenReturn(Optional.empty());
         when(registerRepository.saveAndFlush(any(PosRegister.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -594,8 +594,10 @@ class PosShiftServiceTest {
         location.setId(1L);
         location.setActive(true);
         when(locationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(location));
-        when(registerRepository.existsByLocationIdAndRegisterCodeIgnoreCase(1L, "FRONT-01"))
-                .thenReturn(true);
+        PosRegister existing = new PosRegister();
+        existing.setActive(true);
+        when(registerRepository.findByLocationIdAndRegisterCodeIgnoreCase(1L, "FRONT-01"))
+                .thenReturn(Optional.of(existing));
 
         assertThrows(IllegalArgumentException.class, () -> service.createRegister(
                 new nmk_backend.dto.PosRegisterCreateRequest(1L, "FRONT-01", "Front Desk")
