@@ -19,12 +19,11 @@ ALTER TABLE direct_goods_receipts
     ADD COLUMN charges DECIMAL(14,2) NOT NULL DEFAULT 0.00;
 
 -- TiDB requires CHECK constraints to be added after their referenced columns exist.
-ALTER TABLE direct_goods_receipts
-    ADD CONSTRAINT chk_direct_grn_cgst_nonnegative CHECK (cgst >= 0),
-    ADD CONSTRAINT chk_direct_grn_sgst_nonnegative CHECK (sgst >= 0),
-    ADD CONSTRAINT chk_direct_grn_igst_nonnegative CHECK (igst >= 0),
-    ADD CONSTRAINT chk_direct_grn_discount_nonnegative CHECK (discount >= 0),
-    ADD CONSTRAINT chk_direct_grn_charges_nonnegative CHECK (charges >= 0);
+ALTER TABLE direct_goods_receipts ADD CONSTRAINT chk_direct_grn_cgst_nonnegative CHECK (cgst >= 0);
+ALTER TABLE direct_goods_receipts ADD CONSTRAINT chk_direct_grn_sgst_nonnegative CHECK (sgst >= 0);
+ALTER TABLE direct_goods_receipts ADD CONSTRAINT chk_direct_grn_igst_nonnegative CHECK (igst >= 0);
+ALTER TABLE direct_goods_receipts ADD CONSTRAINT chk_direct_grn_discount_nonnegative CHECK (discount >= 0);
+ALTER TABLE direct_goods_receipts ADD CONSTRAINT chk_direct_grn_charges_nonnegative CHECK (charges >= 0);
 
 -- Persistent customer ID format guard (V38).
 ALTER TABLE customer_identity_registry
@@ -48,16 +47,24 @@ ALTER TABLE whatsapp_bill_outbox
 -- Prescription payments: final V52-V54 state, with no legacy backfill.
 ALTER TABLE pos_prescription_order_payments
     ADD COLUMN tendered_amount DECIMAL(12,2) NULL,
-    ADD COLUMN change_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    DROP CONSTRAINT chk_pos_prescription_payment_type,
+    ADD COLUMN change_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00;
+
+ALTER TABLE pos_prescription_order_payments
+    DROP CONSTRAINT chk_pos_prescription_payment_type;
+
+ALTER TABLE pos_prescription_order_payments
     ADD CONSTRAINT chk_pos_prescription_payment_type
         CHECK (payment_type IN ('ADVANCE', 'DELIVERY', 'REFUND'));
 
 ALTER TABLE pos_prescription_orders
     ADD COLUMN idempotency_key VARCHAR(150) NOT NULL,
     ADD COLUMN request_fingerprint CHAR(64) NOT NULL,
-    ADD UNIQUE KEY uk_pos_prescription_order_idempotency (idempotency_key),
-    DROP CONSTRAINT chk_pos_prescription_order_amounts,
+    ADD UNIQUE KEY uk_pos_prescription_order_idempotency (idempotency_key);
+
+ALTER TABLE pos_prescription_orders
+    DROP CONSTRAINT chk_pos_prescription_order_amounts;
+
+ALTER TABLE pos_prescription_orders
     ADD CONSTRAINT chk_pos_prescription_order_amounts CHECK (
         subtotal >= 0
         AND discount_amount >= 0
@@ -91,7 +98,9 @@ ALTER TABLE pos_sales
 -- Weighted-average inventory costing integrity (manual 046).
 ALTER TABLE inventory_balances
     ADD CONSTRAINT chk_inventory_balance_average_cost
-        CHECK (average_unit_cost IS NULL OR average_unit_cost >= 0),
+        CHECK (average_unit_cost IS NULL OR average_unit_cost >= 0);
+
+ALTER TABLE inventory_balances
     ADD CONSTRAINT chk_inventory_balance_cost_initialized
         CHECK (cost_initialized = 0 OR average_unit_cost IS NOT NULL);
 
@@ -112,25 +121,24 @@ ALTER TABLE order_items
         CHECK (unit_cost_snapshot IS NULL OR unit_cost_snapshot >= 0);
 
 -- Supplier accounts-payable integrity (manual 022/029).
-ALTER TABLE supplier_bills
-    ADD CONSTRAINT chk_supplier_bill_amount CHECK (amount > 0),
-    ADD CONSTRAINT chk_supplier_bill_type CHECK (bill_type IN ('GOODS', 'LANDED_COST', 'OTHER')),
-    ADD CONSTRAINT chk_supplier_bill_status CHECK (status IN ('POSTED', 'VOID'));
+ALTER TABLE supplier_bills ADD CONSTRAINT chk_supplier_bill_amount CHECK (amount > 0);
+ALTER TABLE supplier_bills ADD CONSTRAINT chk_supplier_bill_type CHECK (bill_type IN ('GOODS', 'LANDED_COST', 'OTHER'));
+ALTER TABLE supplier_bills ADD CONSTRAINT chk_supplier_bill_status CHECK (status IN ('POSTED', 'VOID'));
 
 ALTER TABLE supplier_payments
-    ADD CONSTRAINT fk_supplier_payment_shift FOREIGN KEY (shift_id) REFERENCES pos_shifts(id),
-    ADD CONSTRAINT chk_supplier_payment_amount CHECK (amount > 0),
+    ADD CONSTRAINT fk_supplier_payment_shift FOREIGN KEY (shift_id) REFERENCES pos_shifts(id);
+
+ALTER TABLE supplier_payments ADD CONSTRAINT chk_supplier_payment_amount CHECK (amount > 0);
+ALTER TABLE supplier_payments
     ADD CONSTRAINT chk_supplier_payment_method
-        CHECK (payment_method IN ('CASH', 'BANK', 'UPI', 'CHEQUE', 'OTHER')),
-    ADD CONSTRAINT chk_supplier_payment_status CHECK (status = 'CONFIRMED');
+        CHECK (payment_method IN ('CASH', 'BANK', 'UPI', 'CHEQUE', 'OTHER'));
+ALTER TABLE supplier_payments ADD CONSTRAINT chk_supplier_payment_status CHECK (status = 'CONFIRMED');
 
-ALTER TABLE supplier_bill_landed_cost_allocations
-    ADD CONSTRAINT chk_landed_cost_base CHECK (base_goods_value > 0),
-    ADD CONSTRAINT chk_landed_cost_amount CHECK (allocated_amount >= 0);
+ALTER TABLE supplier_bill_landed_cost_allocations ADD CONSTRAINT chk_landed_cost_base CHECK (base_goods_value > 0);
+ALTER TABLE supplier_bill_landed_cost_allocations ADD CONSTRAINT chk_landed_cost_amount CHECK (allocated_amount >= 0);
 
-ALTER TABLE supplier_bill_credit_notes
-    ADD CONSTRAINT chk_supplier_credit_note_amount CHECK (amount > 0),
-    ADD CONSTRAINT chk_supplier_credit_note_status CHECK (status = 'CONFIRMED');
+ALTER TABLE supplier_bill_credit_notes ADD CONSTRAINT chk_supplier_credit_note_amount CHECK (amount > 0);
+ALTER TABLE supplier_bill_credit_notes ADD CONSTRAINT chk_supplier_credit_note_status CHECK (status = 'CONFIRMED');
 
 -- Final POS return vocabulary includes exchanges (manual 033).
 ALTER TABLE pos_returns
@@ -142,7 +150,9 @@ ALTER TABLE supplier_bill_landed_cost_allocations
     MODIFY COLUMN goods_receipt_item_id BIGINT NULL,
     ADD UNIQUE KEY uk_supplier_bill_direct_grn_item (supplier_bill_id, direct_goods_receipt_item_id),
     ADD CONSTRAINT fk_landed_cost_direct_grn_item
-        FOREIGN KEY (direct_goods_receipt_item_id) REFERENCES direct_goods_receipt_items(id),
+        FOREIGN KEY (direct_goods_receipt_item_id) REFERENCES direct_goods_receipt_items(id);
+
+ALTER TABLE supplier_bill_landed_cost_allocations
     ADD CONSTRAINT chk_landed_cost_single_receipt_source CHECK (
         (goods_receipt_item_id IS NOT NULL AND direct_goods_receipt_item_id IS NULL)
         OR
