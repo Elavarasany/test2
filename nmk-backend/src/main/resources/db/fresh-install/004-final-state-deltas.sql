@@ -3,6 +3,14 @@
 -- These statements synthesize the final schema; do not run on an existing DB.
 -- No legacy UPDATE/backfill statements are included.
 
+-- Request payload fingerprints for idempotent direct procurement commands
+-- (manual migration 034). These tables are empty on a fresh install.
+ALTER TABLE direct_goods_receipts
+    ADD COLUMN request_fingerprint CHAR(64) NOT NULL AFTER idempotency_key;
+
+ALTER TABLE direct_supplier_returns
+    ADD COLUMN request_fingerprint CHAR(64) NOT NULL AFTER idempotency_key;
+
 -- V38 customer identifier format guard.
 ALTER TABLE customer_identity_registry
     ADD CONSTRAINT chk_customer_identity_id_format
