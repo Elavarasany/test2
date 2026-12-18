@@ -67,11 +67,7 @@ ALTER TABLE pos_prescription_orders
         )
     );
 
--- Enforce one open shift per register using the canonical status (manual 036).
-ALTER TABLE pos_shifts
-    ADD COLUMN open_register_id BIGINT
-        GENERATED ALWAYS AS (CASE WHEN status = 'OPEN' THEN register_id ELSE NULL END) STORED,
-    ADD UNIQUE KEY uk_pos_shifts_one_open_per_register (open_register_id);
+-- open_register_id and its unique key are created in 001-jpa-owned-tables.sql.
 
 -- Wallet-aware POS total integrity (V34/manual 037 final rule).
 ALTER TABLE pos_sales
