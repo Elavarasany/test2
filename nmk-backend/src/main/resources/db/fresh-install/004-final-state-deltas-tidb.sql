@@ -8,7 +8,7 @@ ALTER TABLE direct_goods_receipts
     ADD COLUMN request_fingerprint CHAR(64) NOT NULL;
 
 ALTER TABLE direct_supplier_returns
-    ADD COLUMN request_fingerprint CHAR(64) NOT NULL AFTER idempotency_key;
+    ADD COLUMN request_fingerprint CHAR(64) NOT NULL;
 
 -- Supplier invoice adjustments on direct GRN drafts (manual 043).
 ALTER TABLE direct_goods_receipts
