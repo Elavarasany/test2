@@ -119,7 +119,7 @@ public class PosReportService {
                 FROM product_variants v
                 JOIN products p ON p.id=v.product_id
                 LEFT JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=?
-                WHERE p.active=1 AND p.archived_at IS NULL
+                WHERE p.active = TRUE AND p.archived_at IS NULL
                   AND COALESCE(b.on_hand_quantity,0)-COALESCE(b.reserved_quantity,0)<=0
                 """, Integer.class, locationId);
         return PosInventoryReportResponse.fromAggregates(
