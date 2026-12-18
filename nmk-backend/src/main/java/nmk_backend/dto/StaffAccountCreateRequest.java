@@ -11,7 +11,7 @@ public record StaffAccountCreateRequest(
         String username,
 
         @NotBlank
-        @Size(min = 12, max = 72, message = "Password must contain 12 to 72 characters")
+        @Size(min = 8, max = 72, message = "Password must contain at least 8 and at most 72 characters")
         String password,
 
         @NotBlank
