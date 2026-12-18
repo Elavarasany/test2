@@ -1,6 +1,6 @@
 # NMK Opticals fresh-install schema package — TiDB Cloud Starter
 
-**Status: imported into production on 2026-12-18.** The four-file TiDB baseline is installed in the empty `nmk_opticals` database. The production inventory was verified at 74 base tables and 85 foreign keys. The restricted runtime account `g6v92PkhnrfLjNH.nmk_app` was created and its 75 grant rows were verified. Continue with Render connectivity and application startup validation; do not replay the schema files.
+**Status: imported into production on 2026-12-18.** The four-file TiDB baseline is installed in the empty `nmk_opticals` database. The production inventory was verified at 74 base tables and 85 foreign keys. The restricted runtime account `g6v92PkhnrfLjNH.nmk_app` was created; `SHOW GRANTS` returned 75 rows (74 table-level GRANT statements plus the account-level USAGE entry). Continue with Render connectivity and application startup validation; do not replay the schema files.
 
 ## Target and data policy
 
