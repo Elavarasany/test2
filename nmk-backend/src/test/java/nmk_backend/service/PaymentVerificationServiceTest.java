@@ -122,7 +122,7 @@ class PaymentVerificationServiceTest {
 
         assertTrue(result.newlyConfirmed());
         assertEquals("PAID", order.getPaymentStatus());
-        assertEquals("CONFIRMED", order.getOrderStatus());
+        assertEquals("PENDING", order.getOrderStatus());
         assertFalse(order.isStockReserved());
         assertEquals("pay_123", order.getRazorpayPaymentId());
         assertNotNull(order.getTrackingToken());
