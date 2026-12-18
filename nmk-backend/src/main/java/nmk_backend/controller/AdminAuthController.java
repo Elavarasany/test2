@@ -62,6 +62,26 @@ public class AdminAuthController {
         }
     }
 
+    @PostMapping("/change-password")
+    public ResponseEntity<?> changePassword(
+            @RequestBody Map<String, String> request,
+            Authentication authentication
+    ) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return ResponseEntity.status(401).body(Map.of("message", "Please sign in again"));
+        }
+        try {
+            adminAuthService.changePassword(
+                    authentication.getName(),
+                    request.get("currentPassword"),
+                    request.get("newPassword")
+            );
+            return ResponseEntity.ok(Map.of("message", "Password changed successfully"));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of("message", exception.getMessage()));
+        }
+    }
+
     @PostMapping("/authorize-action")
     public ResponseEntity<?> authorizeAction(
             @RequestBody Map<String, String> request,
