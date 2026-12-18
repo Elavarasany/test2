@@ -7,10 +7,8 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 
-import jakarta.persistence.LockModeType;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -99,8 +97,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @EntityGraph(attributePaths = "items")
     Optional<Order> findByCheckoutIdempotencyKey(String checkoutIdempotencyKey);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT o FROM Order o WHERE o.checkoutIdempotencyKey = :checkoutKey")
+    @Query(value = """
+        SELECT *
+        FROM customer_orders
+        WHERE checkout_idempotency_key = :checkoutKey
+        FOR UPDATE
+        """, nativeQuery = true)
     Optional<Order> findByCheckoutIdempotencyKeyForUpdate(
             @Param("checkoutKey") String checkoutIdempotencyKey
     );
@@ -109,31 +111,31 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByRazorpayPaymentId(String razorpayPaymentId);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        SELECT o
-        FROM Order o
-        WHERE o.razorpayPaymentId = :razorpayPaymentId
-    """)
+    @Query(value = """
+        SELECT *
+        FROM customer_orders
+        WHERE razorpay_payment_id = :razorpayPaymentId
+        FOR UPDATE
+        """, nativeQuery = true)
     Optional<Order> findByRazorpayPaymentIdForUpdate(
             @Param("razorpayPaymentId") String razorpayPaymentId
     );
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        SELECT o
-        FROM Order o
-        WHERE o.razorpayOrderId = :razorpayOrderId
-    """)
+    @Query(value = """
+        SELECT *
+        FROM customer_orders
+        WHERE razorpay_order_id = :razorpayOrderId
+        FOR UPDATE
+        """, nativeQuery = true)
     Optional<Order> findByRazorpayOrderIdForUpdate(
             @Param("razorpayOrderId") String razorpayOrderId
     );
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-    SELECT o
-    FROM Order o
-    WHERE o.id = :id
-""")
+    @Query(value = """
+        SELECT *
+        FROM customer_orders
+        WHERE id = :id
+        FOR UPDATE
+        """, nativeQuery = true)
     Optional<Order> findByIdForUpdate(
             @Param("id") Long id
     );
