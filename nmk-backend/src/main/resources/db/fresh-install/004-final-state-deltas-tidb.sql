@@ -56,9 +56,14 @@ ALTER TABLE pos_prescription_order_payments
     ADD CONSTRAINT chk_pos_prescription_payment_type
         CHECK (payment_type IN ('ADVANCE', 'DELIVERY', 'REFUND'));
 
+-- TiDB needs the columns committed before creating an index that references them.
 ALTER TABLE pos_prescription_orders
-    ADD COLUMN idempotency_key VARCHAR(150) NOT NULL,
-    ADD COLUMN request_fingerprint CHAR(64) NOT NULL,
+    ADD COLUMN idempotency_key VARCHAR(150) NOT NULL;
+
+ALTER TABLE pos_prescription_orders
+    ADD COLUMN request_fingerprint CHAR(64) NOT NULL;
+
+ALTER TABLE pos_prescription_orders
     ADD UNIQUE KEY uk_pos_prescription_order_idempotency (idempotency_key);
 
 ALTER TABLE pos_prescription_orders
