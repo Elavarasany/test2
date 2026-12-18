@@ -1,5 +1,5 @@
 -- NMK Opticals fresh-install SQL-owned feature tables.
--- Extracted CREATE TABLE statements only from Flyway V32/V33 and V39-V58.
+-- Contains the SQL-owned table definitions from Flyway V32/V33 and V39-V58.
 -- Historical UPDATE/backfill statements are deliberately excluded: this is a
 -- fresh-data install, not a migration of old sales/orders.
 -- V52-V54 final ALTER deltas for prescription payments are still applied in
