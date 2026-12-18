@@ -82,11 +82,8 @@ ALTER TABLE pos_prescription_orders
         )
     );
 
--- Enforce one open shift per register using the canonical status (manual 036).
-ALTER TABLE pos_shifts
-    ADD COLUMN open_register_id BIGINT
-        GENERATED ALWAYS AS (CASE WHEN status = 'OPEN' THEN register_id ELSE NULL END) STORED,
-    ADD UNIQUE KEY uk_pos_shifts_one_open_per_register (open_register_id);
+-- The open-shift generated column and unique index are created in 001,
+-- because TiDB does not support adding STORED generated columns via ALTER TABLE.
 
 -- Wallet-aware POS total integrity (V34/manual 037 final rule).
 ALTER TABLE pos_sales
