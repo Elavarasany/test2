@@ -1474,3 +1474,19 @@ The same source pass confirms:
 - `AppointmentController` uses `INSERT IGNORE` and row locking on the singleton mutex to serialize competing bookings. Keep the primary key and test concurrent same-slot requests.
 
 No database or application tests were run; these are source-level contract confirmations only.
+
+
+## 3AA. Fresh-install schema package implementation (2026-12-18)
+
+A first implementation of the clean-install schema candidate is now committed under
+`nmk-backend/src/main/resources/db/fresh-install/`:
+
+1. `001-jpa-owned-tables.sql` — 50 JPA-exported tables.
+2. `002-sql-owned-foundation-tables.sql` — 7 SQL-owned infrastructure/direct-procurement tables.
+3. `003-sql-owned-feature-tables.sql` — 17 SQL-owned feature tables plus only the appointment-lock and customer-identity sequence singleton rows.
+4. `004-final-state-deltas.sql` — final-state columns, constraints, indexes, foreign keys, audit-chain sentinel and append-only triggers.
+5. `README.md` — execution order and approval gates.
+
+Static source reconciliation currently identifies 74 unique table definitions, with no duplicate table definitions, no missing ALTER targets, and no duplicate added columns against the extracted table definitions. This is not an execution test.
+
+**Release gate remains blocked:** no MySQL 8.4 rehearsal, production-profile Hibernate validation, backend CI run, or feature integration test has been completed. Do not run this package against an existing database. It is intended only for a brand-new empty schema and must be rehearsed on disposable MySQL 8.4 before production use. The SQL intentionally excludes legacy data backfills and all business/demo data.
