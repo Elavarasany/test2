@@ -163,6 +163,13 @@
 			<scope>test</scope>
 		</dependency>
 
+		<!-- ImageKit 3.4.0 uses the java.time.Duration timeout overloads. -->
+		<dependency>
+			<groupId>com.squareup.okhttp3</groupId>
+			<artifactId>okhttp</artifactId>
+			<version>4.12.0</version>
+		</dependency>
+
 		<!-- ImageKit secure prescription storage and expiring signed URLs -->
 		<dependency>
 			<groupId>io.imagekit</groupId>
