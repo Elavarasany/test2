@@ -51,6 +51,10 @@ cmd /c 'mysql -h <host> -P 3306 -u <schema_user> -p --ssl-mode=VERIFY_IDENTITY <
 
 The placeholders above are not executable values. Use a disposable MySQL 8.4 server and its CA configuration. Do not paste passwords into command history.
 
+## Static review completed
+
+The current candidate contains 74 distinct table definitions: 50 from the supplied JPA export, 7 SQL-owned foundation tables, and 17 SQL-owned feature tables. A repository-side static pass found no duplicate table definitions, no duplicate added columns against those table definitions, and no missing ALTER targets. This is a text-level consistency check only; it does not prove MySQL accepts the DDL or that Hibernate validates it.
+
 ## Approval gate
 
 A successful SQL import alone is insufficient. The package is approved only after:
