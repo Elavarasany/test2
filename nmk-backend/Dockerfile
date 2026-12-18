@@ -12,4 +12,6 @@ USER 10001:10001
 # Render's default web-service port; Render may override PORT at runtime.
 ENV PORT=10000
 EXPOSE 10000
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Djava.security.egd=file:/dev/./urandom", "-jar", "/app/app.jar"]
+# Keep the JVM comfortably within Render's 512 MiB instance limit.
+# The previous 75% heap setting left too little room for metaspace and native memory.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=45.0", "-XX:InitialRAMPercentage=15.0", "-XX:+UseSerialGC", "-Xss512k", "-Djava.security.egd=file:/dev/./urandom", "-jar", "/app/app.jar"]
