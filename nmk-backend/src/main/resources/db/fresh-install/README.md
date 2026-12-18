@@ -55,6 +55,8 @@ The placeholders above are not executable values. Use a disposable MySQL 8.4 ser
 
 The current candidate contains 74 distinct table definitions: 50 from the supplied JPA export, 7 SQL-owned foundation tables, and 17 SQL-owned feature tables. A repository-side static pass found no duplicate table definitions, no duplicate added columns against those table definitions, and no missing ALTER targets. This is a text-level consistency check only; it does not prove MySQL accepts the DDL or that Hibernate validates it.
 
+A dedicated GitHub Actions job, “MySQL 8.4 clean-install schema validation”, now imports all four files into a fresh MySQL 8.4 service and checks the 74-table inventory, required singleton rows, key foreign keys, zero business/demo rows, customer-ID validation, and audit-trigger immutability. A workflow definition is not proof of a passing run; check the run result before treating the rehearsal as passed.
+
 ## Approval gate
 
 A successful SQL import alone is insufficient. The package is approved only after:
