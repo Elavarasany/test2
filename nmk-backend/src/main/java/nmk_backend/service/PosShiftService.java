@@ -93,13 +93,14 @@ public class PosShiftService {
         }
 
         String code = request.registerCode().trim().toUpperCase(Locale.ROOT);
+        String name = request.name().trim();
         var existing = registerRepository.findByLocationIdAndRegisterCodeIgnoreCase(location.getId(), code);
         if (existing.isPresent()) {
             PosRegister register = existing.get();
             if (register.isActive()) {
                 throw new IllegalArgumentException("A register with this code already exists at the location");
             }
-            register.setName(code);
+            register.setName(name);
             register.setActive(true);
             return PosRegisterResponse.from(registerRepository.saveAndFlush(register));
         }
@@ -107,7 +108,7 @@ public class PosShiftService {
         PosRegister register = new PosRegister();
         register.setLocation(location);
         register.setRegisterCode(code);
-        register.setName(code);
+        register.setName(name);
         register.setActive(true);
         return PosRegisterResponse.from(registerRepository.saveAndFlush(register));
     }
