@@ -1,15 +1,15 @@
-# NMK Opticals — Managed MySQL + Render + Vercel deployment plan
+# NMK Opticals — Oracle MySQL HeatWave + Render + Vercel deployment plan
 
 **Status: NOT READY FOR PRODUCTION DEPLOYMENT.** This is the current implementation and verification plan, not permission to provision services, run production SQL, or deploy.
 
 ## 1. Agreed scope
 - Frontend: Vercel.
 - Backend: Render Docker web service, Java 27.
-- Database: managed MySQL 8.4 LTS (production decision; provider not provisioned or selected yet).
+- Database: Oracle OCI MySQL HeatWave Always Free, targeting MySQL 9.7 LTS (selected; not provisioned).
 - Start with provider HTTPS subdomains; no custom domain has been selected.
 - Use a completely fresh production database. Do not copy local/test customers, orders, sales, payments, suppliers, products, or stock.
 - Initial data is limited to the owner administrator. Create the first store location and its `MAIN` register manually through the admin UI after login, before enabling online checkout. Products, suppliers, variants, and opening stock are entered and reconciled manually later.
-- No service has been provisioned and no production database has been accessed.
+- Oracle Always Free advertises 50 GiB database storage and 50 GiB backup storage. Its free DB system is 1 ECPU / 8 GiB RAM, one standalone node, with one-day automatic backup retention; no HA, read replicas, manual backups, PITR, SLA or Oracle Support. No service has been provisioned and no production database has been accessed.
 
 ## 2. Verified backend behavior
 - The production profile requires SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD, APP_PUBLIC_URL, INVENTORY_CHECKOUT_LOCATION_CODE, IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY, and APP_CORS_ALLOWED_ORIGINS.
@@ -39,8 +39,8 @@ Do not run every manual script in numeric order. Several files are alternatives 
 3. Produce one ordered, versioned fresh-install baseline that creates every required JPA table/column plus SQL-only tables, indexes, constraints, and seed rows exactly once.
 4. Separate schema creation from business-data initialization. The only initial business rows should be the approved administrator and store configuration; no product, supplier, customer, sales, or stock rows.
 5. Preserve the MySQL audit-chain UPDATE/DELETE protection triggers and verify their enforcement.
-6. Execute the complete baseline on a disposable managed MySQL 8.4 instance matching the intended provider/version. Then start the app with SPRING_PROFILES_ACTIVE=prod and verify Hibernate validation, startup, login, health, and critical database-backed flows.
-7. Run the existing MySQL 8.4 integration/concurrency suite and add any missing fresh-install/provider-specific tests. CI success alone is not a substitute for rehearsal against the exact managed MySQL service.
+6. Execute the complete baseline on disposable MySQL 9.7 (Oracle's current default for new HeatWave DB systems) and MySQL 8.4 regression instances. CI now runs both versions; the exact OCI service version must still be checked at provisioning. Then start the app with SPRING_PROFILES_ACTIVE=prod and verify Hibernate validation, startup, login, health, and critical database-backed flows.
+7. Run the MySQL 8.4 and 9.7 integration/concurrency suites and add any missing fresh-install/provider-specific tests. CI success alone is not a substitute for rehearsal against the exact managed MySQL service.
 
 Until those steps pass, do not point Render at an empty production database.
 
@@ -84,9 +84,9 @@ Then reconcile that generated DDL against:
 - SQL-only tables and columns referenced by JDBC/native queries, scheduled jobs, and services;
 - foreign keys, indexes, unique constraints, check constraints, and TiDB unsupported features.
 
-Only after reconciliation should a single versioned fresh-install baseline be authored. Test it from an empty disposable managed MySQL 8.4 database, start the backend with the production profile and Hibernate validation, then run application integration/concurrency tests against the exact intended provider/version.
+Only after reconciliation should a single versioned fresh-install baseline be authored. Test it from empty disposable MySQL 9.7 and 8.4 databases, start the backend with the production profile and Hibernate validation, then run application integration/concurrency tests against the exact intended Oracle service version.
 
-## 4. Historical TiDB compatibility research (not the selected production database)
+## 4. TiDB comparison notes (not selected; Oracle MySQL HeatWave is the production target)
 TiDB supports the MySQL protocol and much of MySQL 5.7/8.0 syntax, but it is not a drop-in MySQL 8.4 server.
 - TiDB does not support triggers, stored procedures, events, or user-defined functions. The current 016-create-tamper-evident-admin-audit-chain.sql creates update/delete triggers and will fail. Replace that part with a documented TiDB-compatible control; do not silently skip it and claim database-enforced immutability.
 - TiDB supports CHECK constraints, but its documentation warns that adding a CHECK constraint in the same ALTER TABLE ADD COLUMN operation is unsupported and may result in the CHECK being ignored. Split these into separate DDL operations and verify the constraint metadata and enforcement.
