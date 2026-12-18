@@ -1,0 +1,31 @@
+name: Keep Render backend awake
+
+on:
+  schedule:
+    # Keep the Free Render web service below its 15-minute idle timeout.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-backend-keepalive
+  cancel-in-progress: true
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping backend readiness endpoint
+        run: |
+          set -euo pipefail
+          url="https://nmk-opticals-backend.onrender.com/actuator/health/readiness"
+          status="$(curl --silent --show-error --output /tmp/backend-health.json --write-out "%{http_code}" --max-time 25 "$url")"
+          cat /tmp/backend-health.json
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "Backend readiness check failed with HTTP $status"
+            exit 1
+          fi
+          echo "Backend readiness check passed (HTTP $status)"
