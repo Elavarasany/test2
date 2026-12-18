@@ -277,6 +277,9 @@ class OrderControllerTest {
         when(razorpayOrder.get("id"))
                 .thenReturn("order_test_123");
 
+        when(orderService.markRazorpayOrderCreated(30L, "order_test_123"))
+                .thenReturn(pendingOrder);
+
         when(razorpayService.getKeyId())
                 .thenReturn("rzp_test_key");
 
