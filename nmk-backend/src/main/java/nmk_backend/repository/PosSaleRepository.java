@@ -32,8 +32,12 @@ public interface PosSaleRepository extends JpaRepository<PosSale, Long> {
     boolean existsByIdempotencyKey(String idempotencyKey);
     Optional<PosSale> findByInvoiceNumber(String invoiceNumber);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT s FROM PosSale s WHERE s.id = :saleId")
+    @Query(value = """
+            SELECT *
+            FROM pos_sales
+            WHERE id = :saleId
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<PosSale> findByIdForUpdate(@Param("saleId") Long saleId);
 
     List<PosSale> findAllByOrderByCreatedAtDesc();
