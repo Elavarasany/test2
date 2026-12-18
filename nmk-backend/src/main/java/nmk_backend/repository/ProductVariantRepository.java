@@ -2,10 +2,8 @@
 package nmk_backend.repository;
 
 import nmk_backend.entity.ProductVariant;
-import jakarta.persistence.LockModeType;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Query;
 
@@ -34,7 +32,12 @@ public interface ProductVariantRepository
             @Param("variantId") Long variantId
     );
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT v FROM ProductVariant v WHERE v.id = :id")
+    // TiDB-compatible row lock; avoid Hibernate's alias-qualified FOR UPDATE.
+    @Query(value = """
+            SELECT *
+            FROM product_variants
+            WHERE id = :id
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<ProductVariant> findByIdForUpdate(@Param("id") Long id);
 }
