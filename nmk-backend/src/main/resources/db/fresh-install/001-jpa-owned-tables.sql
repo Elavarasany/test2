@@ -523,8 +523,10 @@ CREATE TABLE `pos_shifts` (
   `status` varchar(20) NOT NULL,
   `version` bigint NOT NULL,
   `register_id` bigint NOT NULL,
+  `open_register_id` bigint GENERATED ALWAYS AS (CASE WHEN `status` = 'OPEN' THEN `register_id` ELSE NULL END) STORED,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_pos_shifts_open_idempotency` (`idempotency_key`),
+  UNIQUE KEY `uk_pos_shifts_one_open_per_register` (`open_register_id`),
   KEY `idx_pos_shifts_register_status` (`register_id`,`status`),
   KEY `idx_pos_shifts_cashier_opened` (`opened_by_username`,`opened_at`),
   CONSTRAINT `FK5a2vn9uebw55k1icqw3dj21up` FOREIGN KEY (`register_id`) REFERENCES `pos_registers` (`id`)
