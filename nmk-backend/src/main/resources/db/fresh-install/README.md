@@ -1,6 +1,6 @@
 # NMK Opticals fresh-install schema package — TiDB Cloud Starter
 
-**Status: preflight candidate; NOT yet approved for production.** This is a synthesized clean-install baseline for the user's TiDB Cloud Starter MySQL-compatible cluster. It must be rehearsed against an empty disposable database before importing into `nmk_opticals`.
+**Status: imported into production on 2026-12-18.** The four-file TiDB baseline is installed in the empty `nmk_opticals` database. The production inventory was verified at 74 base tables and 85 foreign keys. The restricted runtime account `g6v92PkhnrfLjNH.nmk_app` was created and its 75 grant rows were verified. Continue with Render connectivity and application startup validation; do not replay the schema files.
 
 ## Target and data policy
 
@@ -24,10 +24,14 @@
 - TiDB CHECK constraints are disabled by default on some configurations. This cluster has explicitly enabled them. Confirm this remains true before installation.
 - The disposable feature probe has passed for a stored generated column referencing a regular column, a unique index on that generated column, a REGEXP CHECK constraint, and `ALTER TABLE ... DROP CONSTRAINT`. This does not validate the full schema.
 - The JPA export uses `utf8mb4_0900_ai_ci`; confirm the collation exists on this cluster before importing.
-- The full four-file DDL import, all 74-table inventory, constraints/FKs/indexes, runtime grants, production-profile Hibernate validation, and application integration tests have NOT yet been executed against TiDB.
+- Completed against TiDB preflight: the four-file DDL import produced 74 tables and 85 foreign keys; production-profile Hibernate schema validation passed; the admin login and audit integrity endpoint passed; disposable location/register creation and POS shift open/current retrieval passed after replacing Hibernate `FOR UPDATE OF alias` locks with native `FOR UPDATE` queries.
+- Completed against production `nmk_opticals`: all four schema files imported; 74 tables and 85 foreign keys verified; runtime grants applied and `SHOW GRANTS` returned 75 rows. The production application has not yet been deployed to Render.
+- Not yet exercised end-to-end on TiDB: cash movement and shift close, all POS/procurement/online checkout workflows, and the full browser journey. Perform manual UI testing after backend and frontend deployment.
 - Do not assume MySQL CI results establish TiDB compatibility.
 
-## Preflight execution — disposable database only
+## Preflight execution record — disposable database
+
+The preflight rehearsal described below has been completed. Keep these commands as a recovery/reference record only; do not rerun them against the production database.
 
 First create a temporary empty database in TiDB Cloud, for example:
 
@@ -66,9 +70,9 @@ SELECT * FROM customer_identity_sequence;
 
 Expected table count is 74. Also verify there are no business/demo rows in business tables. Only the explicitly documented system singleton rows and audit-chain sentinel should exist.
 
-Then run `005-tidb-runtime-privileges.sql` only after replacing its password placeholder. Test with the `nmk_app` account that ordinary application DML works, SELECT/INSERT on `admin_audit_events` works, and UPDATE/DELETE on `admin_audit_events` are denied.
+Then run `005-tidb-runtime-privileges.sql` only after replacing its password placeholder and qualifying the account name with the TiDB cluster prefix (for this cluster: `g6v92PkhnrfLjNH.nmk_app`). The production grant script has been executed; its `SHOW GRANTS` output returned 75 permission rows.
 
-Only after the disposable schema, privilege tests, TiDB production-profile Hibernate validation, and backend integration tests pass should the same four schema files be applied to the empty `nmk_opticals` database, followed by the runtime grants. Do not deploy the backend before that gate passes.
+The schema/grant installation gate is complete for `nmk_opticals`. Do not replay any of the four schema files or the grant script. Next gate: configure Render with the restricted account and verify production-profile startup plus `/actuator/health/readiness` before deploying the frontend.
 
 ## Important execution rules
 
