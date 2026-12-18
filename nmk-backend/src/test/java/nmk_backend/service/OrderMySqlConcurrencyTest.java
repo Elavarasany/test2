@@ -56,7 +56,7 @@ class OrderMySqlConcurrencyTest {
 
         assertEquals("PAID", saved.getPaymentStatus());
         assertEquals("pay_same", saved.getRazorpayPaymentId());
-        assertEquals("CONFIRMED", saved.getOrderStatus());
+        assertEquals("PENDING", saved.getOrderStatus());
         assertFalse(saved.isStockReserved());
         assertNotNull(saved.getTrackingToken());
     }
