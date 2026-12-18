@@ -1,10 +1,8 @@
 package nmk_backend.repository;
 
 import nmk_backend.entity.PurchaseOrder;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -38,7 +36,11 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
 
     Optional<PurchaseOrder> findByIdempotencyKey(String idempotencyKey);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from PurchaseOrder p where p.id = :id")
+    @Query(value = """
+            SELECT *
+            FROM purchase_orders
+            WHERE id = :id
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<PurchaseOrder> findByIdForUpdate(@Param("id") Long id);
 }
