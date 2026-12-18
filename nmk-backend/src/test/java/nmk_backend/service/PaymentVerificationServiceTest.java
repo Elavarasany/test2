@@ -110,6 +110,7 @@ class PaymentVerificationServiceTest {
         order.setPaymentStatus("CREATED");
         order.setStockReserved(true);
         order.setTotalAmount(new java.math.BigDecimal("125.00"));
+        order.prePersist(); // Simulate the JPA lifecycle used when checkout first persists the order.
 
         when(orderRepository.findByRazorpayOrderIdForUpdate("order_1"))
                 .thenReturn(Optional.of(order));

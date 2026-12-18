@@ -308,14 +308,9 @@ class OrderControllerTest {
         verify(pendingOrder)
                 .setPaymentCreationStatus("IN_PROGRESS");
 
-        verify(pendingOrder)
-                .setRazorpayOrderId("order_test_123");
-
-        verify(pendingOrder)
-                .setPaymentCreationStatus("CREATED");
-
         verify(orderService).markPaymentCreationInProgress(30L);
-        verify(orderRepository, times(1)).saveAndFlush(pendingOrder);
+        verify(orderService).markRazorpayOrderCreated(30L, "order_test_123");
+        verify(orderRepository, never()).saveAndFlush(any());
 
         verify(orderService, never())
                 .releaseReservation(anyLong());

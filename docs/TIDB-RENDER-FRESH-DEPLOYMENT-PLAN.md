@@ -9,7 +9,7 @@
 - Start with provider HTTPS subdomains; no custom domain has been selected.
 - Use a completely fresh production database. Do not copy local/test customers, orders, sales, payments, suppliers, products, or stock.
 - Initial data is limited to the owner administrator. Create the first store location and its `MAIN` register manually through the admin UI after login, before enabling online checkout. Products, suppliers, variants, and opening stock are entered and reconciled manually later.
-- Oracle Always Free advertises 50 GiB database storage and 50 GiB backup storage. Its free DB system is 1 ECPU / 8 GiB RAM, one standalone node, with one-day automatic backup retention; no HA, read replicas, manual backups, PITR, SLA or Oracle Support. No service has been provisioned and no production database has been accessed.
+- Oracle Always Free advertises 50 GB database storage and 50 GB backup storage. Its free DB system is 1 ECPU / 8 GiB RAM, one standalone node, with one-day automatic backup retention; no HA, read replicas, manual backups, PITR, SLA or Oracle Support. No service has been provisioned and no production database has been accessed.
 
 ## 2. Verified backend behavior
 - The production profile requires SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD, APP_PUBLIC_URL, INVENTORY_CHECKOUT_LOCATION_CODE, IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY, and APP_CORS_ALLOWED_ORIGINS.
@@ -19,12 +19,28 @@
 - website-images.bootstrap.enabled=false in the production profile, so demo placeholder website-image records are not seeded.
 - Prescription uploads use ImageKit, not Cloudinary. The backend validates JPG/PNG/WEBP/PDF signatures, limits files to 5 MB, uploads private assets, verifies the returned asset metadata with an HMAC proof, and generates a signed five-minute download URL.
 
+## 2A. Render-to-OCI database connectivity (must be validated before provisioning)
+
+OCI MySQL HeatWave DB system endpoints are private and are not directly reachable from Render over the public internet. Oracle documents a VPN, Bastion, compute instance, or Network Load Balancer as the supported access path. Do not put the MySQL DB system itself on a public subnet or open port 3306 broadly.
+
+**Preferred cost-conscious design to rehearse:**
+1. Keep MySQL in a private OCI subnet.
+2. Place an OCI Flexible Network Load Balancer in a public subnet with a TCP listener on port 3306 and the DB private endpoint as its backend. The NLB is a Layer-4 pass-through service; enable source/destination preservation.
+3. Assign a reserved public IPv4 address to the NLB. OCI documents the Flexible Network Load Balancer as no-cost and Always Free eligible.
+4. Restrict NLB and database ingress to the Render service's region-specific outbound CIDR ranges, and only TCP 3306. Render's default ranges are shared with other services in that region, not exclusive to NMK.
+5. Keep TLS end-to-end to MySQL. The JDBC URL must use the MySQL endpoint hostname that appears in the Oracle server certificate, with `sslMode=VERIFY_IDENTITY`. A candidate implementation is to map that exact DB hostname to the NLB's reserved public IP in the Render container's host resolver. This preserves the hostname used for certificate verification while routing packets through the NLB. Prove this with a real TLS handshake before accepting the design; do not silently downgrade to `VERIFY_CA` or `REQUIRED` if hostname verification fails.
+6. Use a dedicated restricted MySQL runtime account, strong credentials, connection limits, and no schema-admin account in the application.
+
+Render offers dedicated outbound IP sets for Pro workspaces and higher, at an additional USD $100/month per set. That gives an exclusive source IP set for OCI allowlisting, but it is not a zero-cost option. Shared regional CIDRs can be used for an initial cost-conscious design only with the compensating controls above. If the NLB + hostname-verification test fails, stop and compare an OCI-hosted TCP proxy with its own verified TLS endpoint or moving the backend into OCI; do not provision the production database until one path is proven.
+
+This networking design is still a proposal. No VCN, NLB, VM, tunnel, database, or Render service has been created.
+
 ## 3. Why the current SQL is not a fresh-database installer
 The repository has two different schema mechanisms:
 1. Versioned Flyway scripts V25 through V58 (33 files; V28 is absent). These are compatibility migrations for an existing schema, not a complete empty-database baseline.
 2. A manual SQL directory containing numbered scripts and special webhook scripts. Production does not execute these automatically.
 
-The current runbook's Path A starts by altering pre-existing products, customer_orders, and order_items tables. Path B is a narrowly defined reconciliation for one partially migrated staging schema. Neither is a clean TiDB bootstrap path.
+The current runbook's Path A starts by altering pre-existing products, customer_orders, and order_items tables. Path B is a narrowly defined reconciliation for one partially migrated staging schema. Neither is a clean Oracle MySQL bootstrap path.
 
 Do not run every manual script in numeric order. Several files are alternatives or repair scripts, there are duplicate numeric prefixes (017 and 028), and some scripts assume columns or tables created by Hibernate or earlier SQL. For example:
 - The Admin entity already maps role, enabled, and admin_location_assignments; blindly applying manual 006 or the corresponding table script after Hibernate schema creation can duplicate schema objects.

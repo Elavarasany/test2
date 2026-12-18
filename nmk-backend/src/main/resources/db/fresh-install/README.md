@@ -55,7 +55,7 @@ The placeholders above are not executable values. Use disposable MySQL 9.7 and 8
 
 The current candidate contains 74 distinct table definitions: 50 from the supplied JPA export, 7 SQL-owned foundation tables, and 17 SQL-owned feature tables. A repository-side static pass found no duplicate table definitions, no duplicate added columns against those table definitions, and no missing ALTER targets. This is a text-level consistency check only; it does not prove MySQL accepts the DDL or that Hibernate validates it.
 
-Dedicated GitHub Actions matrix jobs now import all four files into fresh MySQL 8.4 and 9.7 services and checks the 74-table inventory, required singleton rows, key foreign keys, zero business/demo rows, customer-ID validation, and audit-trigger immutability. A workflow definition is not proof of a passing run; check the run result before treating the rehearsal as passed.
+Dedicated GitHub Actions matrix jobs now import all four files into fresh MySQL 8.4 and 9.7 services and check the 74-table inventory, required singleton rows, key foreign keys, zero business/demo rows, customer-ID validation, and audit-trigger immutability. A workflow definition is not proof of a passing run; check the run result before treating the rehearsal as passed.
 
 ## Approval gate
 
