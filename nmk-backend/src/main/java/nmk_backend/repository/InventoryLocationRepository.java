@@ -1,9 +1,7 @@
 package nmk_backend.repository;
 
 import nmk_backend.entity.InventoryLocation;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Query;
 
@@ -19,7 +17,16 @@ public interface InventoryLocationRepository
 
     boolean existsByCode(String code);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT l FROM InventoryLocation l WHERE l.id = :id")
+    /*
+     * Use native FOR UPDATE so TiDB receives an unqualified locking clause.
+     * Hibernate's PESSIMISTIC_WRITE rendering adds "OF <alias>", which TiDB
+     * Serverless misinterprets during privilege checks.
+     */
+    @Query(value = """
+            SELECT *
+            FROM inventory_locations
+            WHERE id = :id
+            FOR UPDATE
+            """, nativeQuery = true)
     Optional<InventoryLocation> findByIdForUpdate(@Param("id") Long id);
 }
