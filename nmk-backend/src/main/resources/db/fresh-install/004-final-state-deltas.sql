@@ -87,6 +87,33 @@ ALTER TABLE order_items
     ADD CONSTRAINT chk_order_item_cost_snapshot
         CHECK (unit_cost_snapshot IS NULL OR unit_cost_snapshot >= 0);
 
+-- Supplier AP final integrity rules from manual migrations 022, 029 and 031.
+ALTER TABLE supplier_bills
+    ADD CONSTRAINT chk_supplier_bill_amount CHECK (amount > 0),
+    ADD CONSTRAINT chk_supplier_bill_type CHECK (bill_type IN ('GOODS', 'LANDED_COST', 'OTHER')),
+    ADD CONSTRAINT chk_supplier_bill_status CHECK (status IN ('POSTED', 'VOID'));
+
+ALTER TABLE supplier_payments
+    ADD CONSTRAINT fk_supplier_payment_shift
+        FOREIGN KEY (shift_id) REFERENCES pos_shifts(id),
+    ADD CONSTRAINT chk_supplier_payment_amount CHECK (amount > 0),
+    ADD CONSTRAINT chk_supplier_payment_method
+        CHECK (payment_method IN ('CASH', 'BANK', 'UPI', 'CHEQUE', 'OTHER')),
+    ADD CONSTRAINT chk_supplier_payment_status CHECK (status = 'CONFIRMED');
+
+ALTER TABLE supplier_bill_landed_cost_allocations
+    ADD CONSTRAINT chk_landed_cost_base CHECK (base_goods_value > 0),
+    ADD CONSTRAINT chk_landed_cost_amount CHECK (allocated_amount >= 0);
+
+ALTER TABLE supplier_bill_credit_notes
+    ADD CONSTRAINT chk_supplier_credit_note_amount CHECK (amount > 0),
+    ADD CONSTRAINT chk_supplier_credit_note_status CHECK (status = 'CONFIRMED');
+
+-- Final return-type vocabulary includes exchanges (manual migration 033).
+ALTER TABLE pos_returns
+    ADD CONSTRAINT chk_pos_returns_type
+        CHECK (return_type IN ('RETURN', 'VOID', 'EXCHANGE'));
+
 -- Direct GRN landed-cost allocation: exactly one source row per allocation.
 ALTER TABLE supplier_bill_landed_cost_allocations
     MODIFY COLUMN goods_receipt_item_id BIGINT NULL,
