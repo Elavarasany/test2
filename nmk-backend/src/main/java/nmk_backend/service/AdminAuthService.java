@@ -5,6 +5,7 @@ import nmk_backend.repository.AdminRepository;
 import nmk_backend.security.JwtService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
 import java.nio.charset.StandardCharsets;
@@ -55,6 +56,36 @@ public class AdminAuthService {
             throw new RuntimeException("Incorrect password");
         }
     }
+    @Transactional
+    public void changePassword(String username, String currentPassword, String newPassword) {
+        if (currentPassword == null || currentPassword.isBlank()) {
+            throw new IllegalArgumentException("Current password is required");
+        }
+        validateNewPassword(newPassword);
+        Admin admin = adminRepository.findByUsernameIgnoreCase(username.trim())
+                .filter(Admin::isEnabled)
+                .orElseThrow(() -> new IllegalArgumentException("Your account is unavailable"));
+
+        if (!passwordEncoder.matches(currentPassword, admin.getPassword())) {
+            throw new IllegalArgumentException("Current password is incorrect");
+        }
+        if (passwordEncoder.matches(newPassword, admin.getPassword())) {
+            throw new IllegalArgumentException("New password must be different from your current password");
+        }
+
+        admin.setPassword(passwordEncoder.encode(newPassword));
+        adminRepository.save(admin);
+    }
+
+    private void validateNewPassword(String password) {
+        if (password == null || password.codePointCount(0, password.length()) < 8) {
+            throw new IllegalArgumentException("New password must contain at least 8 characters");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("New password must not exceed 72 UTF-8 bytes");
+        }
+    }
+
     private void validatePasswordLength(String password) {
         if (password == null
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
