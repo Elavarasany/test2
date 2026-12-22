@@ -1095,7 +1095,7 @@ public class PosCheckoutService {
             }
 
             for (String key : Set.of("mode", "fileId", "filePath", "format",
-                    "assetProof", "imageName", "confirmedByCashier")) {
+                    "assetProof", "imageName", "confirmedByCashier", "oldPower", "arPower")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
 
@@ -1129,7 +1129,7 @@ public class PosCheckoutService {
             }
 
             for (String key : Set.of("mode", "sameForBothEyes", "hasCylinder",
-                    "needsAddition", "confirmedByCashier", "right", "left")) {
+                    "needsAddition", "confirmedByCashier", "right", "left", "oldPower", "arPower")) {
                 if (prescription.containsKey(key)) saved.put(key, prescription.get(key));
             }
 

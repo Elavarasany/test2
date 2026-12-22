@@ -39,6 +39,18 @@ class PrescriptionPayloadValidationTest {
     }
 
     @Test
+    void acceptsOptionalOldAndArPowerReadingSets() {
+        Map<String, Object> eye = Map.of("sph", "-1.25", "cyl", "-0.50", "axis", "090", "add", "");
+        Map<String, Object> readingSet = Map.of(
+                "sameForBothEyes", false, "hasCylinder", true, "right", eye, "left", eye);
+        Map<String, Object> prescription = Map.of(
+                "mode", "manual", "sameForBothEyes", false, "hasCylinder", true,
+                "right", eye, "left", eye, "oldPower", readingSet, "arPower", readingSet);
+
+        assertDoesNotThrow(() -> OrderService.validatePrescriptionPayload(prescription));
+    }
+
+    @Test
     void rejectsOversizedPrescriptionField() {
         Map<String, Object> prescription = Map.of(
                 "mode", "image",

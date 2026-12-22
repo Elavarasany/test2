@@ -64,13 +64,36 @@ public final class PrescriptionResponseSanitizer {
             if (imageName instanceof String name && !name.isBlank()) {
                 safe.put("imageName", name.length() > 255 ? name.substring(0, 255) : name);
             }
+            copyReadingSet(raw, safe, "oldPower");
+            copyReadingSet(raw, safe, "arPower");
             return safe;
         }
         if ("manual".equals(mode) || "contact".equals(mode)) {
             safe.put("right", sanitizeEye(raw.get("right")));
             safe.put("left", sanitizeEye(raw.get("left")));
+            if ("manual".equals(mode)) {
+                copyReadingSet(raw, safe, "oldPower");
+                copyReadingSet(raw, safe, "arPower");
+            }
         }
         return safe;
+    }
+
+    private static void copyReadingSet(Map<String, Object> raw, Map<String, Object> target, String key) {
+        Map<String, Object> reading = sanitizeReadingSet(raw.get(key));
+        if (reading != null) target.put(key, reading);
+    }
+
+    private static Map<String, Object> sanitizeReadingSet(Object value) {
+        if (!(value instanceof Map<?, ?> raw)) return null;
+        Map<String, Object> safe = new LinkedHashMap<>();
+        if (raw.get("sameForBothEyes") instanceof Boolean same) safe.put("sameForBothEyes", same);
+        if (raw.get("hasCylinder") instanceof Boolean cylinder) safe.put("hasCylinder", cylinder);
+        Map<String, Object> right = sanitizeEye(raw.get("right"));
+        Map<String, Object> left = sanitizeEye(raw.get("left"));
+        if (right != null && !right.isEmpty()) safe.put("right", right);
+        if (left != null && !left.isEmpty()) safe.put("left", left);
+        return safe.isEmpty() ? null : safe;
     }
 
     private static Map<String, Object> sanitizeEye(Object value) {

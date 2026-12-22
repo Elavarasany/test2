@@ -1232,7 +1232,7 @@ public class OrderService {
             int[] nodeCount
     ) {
         nodeCount[0]++;
-        if (nodeCount[0] > 60 || depth > 2) {
+        if (nodeCount[0] > 60 || depth > 3) {
             throw new IllegalArgumentException(
                     "Prescription details are too complex."
             );

@@ -29,6 +29,26 @@ class PrescriptionResponseSanitizerTest {
     }
 
     @Test
+    void manualPrescriptionPreservesOldAndArReadingsWithoutLeakingUnknownFields() {
+        Map<String, Object> safe = PrescriptionResponseSanitizer.fromJson("""
+                {"mode":"manual",
+                 "right":{"sph":"-1.00","cyl":"-0.50","axis":"090","add":""},
+                 "left":{"sph":"-0.75","cyl":"-0.25","axis":"085","add":""},
+                 "oldPower":{"sameForBothEyes":false,"hasCylinder":true,
+                   "right":{"sph":"-1.25","cyl":"-0.50","axis":"090","secret":"remove"},
+                   "left":{"sph":"-1.00","cyl":"-0.25","axis":"085"}},
+                 "arPower":{"sameForBothEyes":true,"hasCylinder":false,
+                   "right":{"sph":"-1.50","add":"+1.00"},"left":{"sph":"ignored"}},
+                 "unknown":"remove"}
+                """);
+
+        assertEquals("-1.25", ((Map<?, ?>) ((Map<?, ?>) safe.get("oldPower")).get("right")).get("sph"));
+        assertEquals("-1.50", ((Map<?, ?>) ((Map<?, ?>) safe.get("arPower")).get("right")).get("sph"));
+        assertFalse(((Map<?, ?>) ((Map<?, ?>) safe.get("oldPower")).get("right")).containsKey("secret"));
+        assertFalse(safe.containsKey("unknown"));
+    }
+
+    @Test
     void malformedOrUnrecognizedPrescriptionDoesNotLeakRawData() {
         assertNull(PrescriptionResponseSanitizer.fromJson("{not-json"));
         assertNull(PrescriptionResponseSanitizer.fromJson("{\"publicId\":\"secret\"}"));
