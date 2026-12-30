@@ -38,6 +38,10 @@ public class WhatsAppBillService {
     @Value("${app.whatsapp.template-name:}") private String templateName;
     @Value("${app.whatsapp.template-language:en_US}") private String templateLanguage;
     @Value("${app.whatsapp.default-country-code:91}") private String defaultCountryCode;
+    @Value("${app.whatsapp.provider:meta}") private String provider;
+    @Value("${app.whatsapp.waha.base-url:}") private String wahaBaseUrl;
+    @Value("${app.whatsapp.waha.api-key:}") private String wahaApiKey;
+    @Value("${app.whatsapp.waha.session:default}") private String wahaSession;
 
     public WhatsAppBillService(JdbcTemplate jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
@@ -51,14 +55,12 @@ public class WhatsAppBillService {
     @PostConstruct
     public void verifyWhatsAppConfiguration() {
         log.info(
-                "WhatsApp configuration: enabled={}, phoneNumberConfigured={}, " +
-                        "accessTokenConfigured={}, templateName={}, templateLanguage={}, apiVersion={}",
+                "WhatsApp configuration: enabled={}, provider={}, providerConfigured={}, templateName={}, templateLanguage={}",
                 enabled,
-                !isBlank(phoneNumberId),
-                !isBlank(accessToken),
+                provider,
+                isProviderConfigured(),
                 isBlank(templateName) ? "<missing>" : templateName,
-                isBlank(templateLanguage) ? "<missing>" : templateLanguage,
-                apiVersion
+                isBlank(templateLanguage) ? "<missing>" : templateLanguage
         );
     }
 
@@ -283,7 +285,7 @@ public class WhatsAppBillService {
 
     @Scheduled(fixedDelayString = "${app.whatsapp.retry-delay-ms:60000}")
     public void dispatchDueBills() {
-        if (!enabled || isBlank(phoneNumberId) || isBlank(accessToken) || isBlank(templateName)) return;
+        if (!enabled || !isProviderConfigured()) return;
         List<Long> ids = jdbc.query("""
             SELECT id FROM whatsapp_bill_outbox
             WHERE status IN ('PENDING','FAILED') AND attempts < 5 AND next_attempt_at <= NOW()
@@ -321,13 +323,17 @@ public class WhatsAppBillService {
                 );
             }
             byte[] invoiceImage = exactReceipt;
-            String mediaId = uploadImage(invoiceImage);
-            stage = "TEMPLATE_SEND";
-            String wamid = sendInvoiceTemplate(
-                    String.valueOf(data.get("phone")),
-                    mediaId,
-                    String.valueOf(data.get("invoiceNumber"))
-            );
+            String wamid;
+            if (isWahaProvider()) {
+                stage = "WAHA_SEND";
+                wamid = sendWahaInvoiceImage(String.valueOf(data.get("phone")), invoiceImage,
+                        String.valueOf(data.get("invoiceNumber")));
+            } else {
+                String mediaId = uploadImage(invoiceImage);
+                stage = "TEMPLATE_SEND";
+                wamid = sendInvoiceTemplate(String.valueOf(data.get("phone")), mediaId,
+                        String.valueOf(data.get("invoiceNumber")));
+            }
             jdbc.update("""
                 UPDATE whatsapp_bill_outbox
                 SET status='SENT', provider_message_id=?, sent_at=NOW(), last_error=NULL, updated_at=NOW()
@@ -346,6 +352,50 @@ public class WhatsAppBillService {
                 WHERE id=?
                 """, safe, outboxId);
         }
+    }
+
+    private boolean isWahaProvider() {
+        return "waha".equalsIgnoreCase(provider);
+    }
+
+    private boolean isProviderConfigured() {
+        if (isWahaProvider()) {
+            return !isBlank(wahaBaseUrl) && !isBlank(wahaApiKey) && !isBlank(wahaSession);
+        }
+        return !isBlank(phoneNumberId) && !isBlank(accessToken) && !isBlank(templateName);
+    }
+
+    /**
+     * Sends the exact PNG captured by the POS through WAHA. WAHA is an
+     * unofficial WhatsApp Web automation provider; it is opt-in only and
+     * remains selectable rather than replacing Meta globally.
+     */
+    private String sendWahaInvoiceImage(String to, byte[] image, String invoiceNumber) throws Exception {
+        if (!isPng(image)) throw new IllegalArgumentException("Refusing to send an invalid invoice PNG.");
+        if (isBlank(invoiceNumber)) throw new IllegalStateException("POS invoice number is missing.");
+        String baseUrl = wahaBaseUrl.trim().replaceAll("/+$", "");
+        URI endpoint = URI.create(baseUrl + "/api/sendImage");
+        String chatId = to.replaceAll("[^0-9]", "") + "@c.us";
+        String filename = invoiceNumber.replaceAll("[^A-Za-z0-9._-]", "_") + ".png";
+        Map<String,Object> file = Map.of("mimetype", "image/png", "filename", filename,
+                "data", Base64.getEncoder().encodeToString(image));
+        Map<String,Object> payload = Map.of("session", wahaSession, "chatId", chatId, "file", file,
+                "caption", "NMK OPTICALS - Invoice " + invoiceNumber);
+        HttpRequest request = HttpRequest.newBuilder(endpoint)
+                .header("X-Api-Key", wahaApiKey)
+                .header("Content-Type", "application/json")
+                .timeout(java.time.Duration.ofSeconds(60))
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload))).build();
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        JsonNode json = mapper.readTree(response.body());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IllegalStateException("WAHA API " + response.statusCode() + ": "
+                    + json.path("message").asText("sendImage request failed"));
+        }
+        JsonNode id = json.path("id");
+        String messageId = id.isTextual() ? id.asText()
+                : id.path("_serialized").asText(id.path("id").asText(""));
+        return isBlank(messageId) ? "waha-accepted-" + UUID.randomUUID() : messageId;
     }
 
     private String uploadImage(byte[] image) throws Exception {
