@@ -473,7 +473,7 @@ public class PosController {
                         "message", "Confirm that the customer specifically requested this invoice before resending."
                 ));
             }
-            String status = whatsAppBillService.prepareResend(saleId, sale.getCustomerPhone());
+            String status = whatsAppBillService.prepareResend(saleId, sale.customerPhone());
             return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", status));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
