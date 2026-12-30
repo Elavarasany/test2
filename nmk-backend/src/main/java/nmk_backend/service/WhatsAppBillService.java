@@ -42,9 +42,6 @@ public class WhatsAppBillService {
     @Value("${app.whatsapp.waha.base-url:}") private String wahaBaseUrl;
     @Value("${app.whatsapp.waha.api-key:}") private String wahaApiKey;
     @Value("${app.whatsapp.waha.session:default}") private String wahaSession;
-    // Fail closed: dispatch only the one sale explicitly selected for the controlled POS test.
-    // Zero means no invoice can be dispatched, regardless of WHATSAPP_ENABLED.
-    @Value("${app.whatsapp.dispatch.sale-id:0}") private long dispatchSaleId;
 
     public WhatsAppBillService(JdbcTemplate jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
@@ -297,22 +294,29 @@ public class WhatsAppBillService {
         );
     }
 
-    @Scheduled(fixedDelayString = "${app.whatsapp.retry-delay-ms:60000}")
+    @Scheduled(fixedDelayString = "${app.whatsapp.retry-delay-ms:15000}")
     public void dispatchDueBills() {
-        // Do not sweep the production outbox. A positive, explicit sale ID is
-        // required, and only its first PENDING attempt is eligible for this test.
-        if (!enabled || !isProviderConfigured() || dispatchSaleId <= 0) return;
+        // Production dispatcher: only image-backed PENDING rows are eligible.
+        // Checkout NO rows remain SKIPPED_CONSENT; YES rows become PENDING only
+        // after the exact POS-rendered PNG is attached. Explicit resends follow
+        // the same one-sale path and never change customer marketing consent.
+        if (!enabled || !isProviderConfigured()) return;
         List<Long> ids = jdbc.query("""
             SELECT id FROM whatsapp_bill_outbox
-            WHERE sale_id=? AND status='PENDING' AND attempts=0 AND next_attempt_at <= NOW()
-            ORDER BY id ASC LIMIT 1
-            """, (rs, row) -> rs.getLong(1), dispatchSaleId);
+            WHERE status='PENDING' AND attempts=0 AND next_attempt_at <= NOW()
+              AND invoice_image IS NOT NULL
+              AND invoice_image_content_type='image/png'
+            ORDER BY id ASC LIMIT 20
+            """, (rs, row) -> rs.getLong(1));
         for (Long id : ids) {
             int claimed = jdbc.update("""
                 UPDATE whatsapp_bill_outbox
                 SET status='SENDING', attempts=attempts+1, updated_at=NOW()
-                WHERE id=? AND sale_id=? AND status='PENDING' AND attempts=0 AND next_attempt_at <= NOW()
-                """, id, dispatchSaleId);
+                WHERE id=? AND status='PENDING' AND attempts=0
+                  AND next_attempt_at <= NOW()
+                  AND invoice_image IS NOT NULL
+                  AND invoice_image_content_type='image/png'
+                """, id);
             if (claimed == 1) sendOne(id);
         }
     }
