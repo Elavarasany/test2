@@ -362,7 +362,11 @@ public class WhatsAppBillService {
         if (isWahaProvider()) {
             return !isBlank(wahaBaseUrl) && !isBlank(wahaApiKey) && !isBlank(wahaSession);
         }
-        return !isBlank(phoneNumberId) && !isBlank(accessToken) && !isBlank(templateName);
+        if ("meta".equalsIgnoreCase(provider)) {
+            return !isBlank(phoneNumberId) && !isBlank(accessToken) && !isBlank(templateName);
+        }
+        log.error("Unsupported WhatsApp POS provider configured; dispatch is disabled.");
+        return false;
     }
 
     /**
