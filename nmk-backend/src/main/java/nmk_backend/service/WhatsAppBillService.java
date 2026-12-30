@@ -410,11 +410,33 @@ public class WhatsAppBillService {
                 .header("Content-Type", "application/json")
                 .timeout(java.time.Duration.ofSeconds(60))
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload))).build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        JsonNode json = mapper.readTree(response.body());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IllegalStateException("WAHA API " + response.statusCode() + ": "
-                    + json.path("message").asText("sendImage request failed"));
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        String responseBody = response.body() == null ? "" : response.body().trim();
+        String contentType = response.headers().firstValue("Content-Type").orElse("unknown");
+        int httpStatus = response.statusCode();
+
+        // Check HTTP status before JSON parsing: reverse proxies and platform gateways
+        // commonly return HTML error pages, which must not hide the real HTTP failure.
+        if (httpStatus < 200 || httpStatus >= 300) {
+            String excerpt = responseBody.replaceAll("\\s+", " ");
+            if (excerpt.length() > 240) excerpt = excerpt.substring(0, 240) + "...";
+            throw new IllegalStateException("WAHA HTTP " + httpStatus + " (Content-Type: "
+                    + contentType + "): " + (excerpt.isBlank() ? "empty response body" : excerpt));
+        }
+
+        JsonNode json;
+        try {
+            json = mapper.readTree(responseBody);
+        } catch (Exception parseError) {
+            String excerpt = responseBody.replaceAll("\\s+", " ");
+            if (excerpt.length() > 240) excerpt = excerpt.substring(0, 240) + "...";
+            throw new IllegalStateException("WAHA returned HTTP " + httpStatus
+                    + " with non-JSON response (Content-Type: " + contentType + "): "
+                    + (excerpt.isBlank() ? "empty response body" : excerpt), parseError);
+        }
+        if (json == null || !json.isObject()) {
+            throw new IllegalStateException("WAHA returned HTTP " + httpStatus
+                    + " with an unexpected JSON response type.");
         }
         // WAHA sendImage returns the WhatsApp message key under "key.id".
         // Keep the real provider ID so later status reconciliation can match it.
