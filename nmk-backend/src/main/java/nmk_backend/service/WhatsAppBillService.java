@@ -69,7 +69,8 @@ public class WhatsAppBillService {
 
     @Transactional
     public void enqueueForSale(Long saleId, String rawPhone) {
-        if (!enabled) return;
+        // Create a sale-scoped record even while dispatch is disabled. The POS
+        // records the customer's YES/NO decision against this exact sale next.
         String phone = normalizePhone(rawPhone);
         if (phone == null) {
             jdbc.update("""
@@ -80,18 +81,12 @@ public class WhatsAppBillService {
                 """, saleId);
             return;
         }
-        String key = phone.length() >= 10 ? phone.substring(phone.length() - 10) : phone;
-        Boolean consent = jdbc.query(
-                "SELECT opted_in FROM whatsapp_customer_consents WHERE customer_key = ?",
-                rs -> rs.next() ? rs.getBoolean(1) : null, key);
-        String status = Boolean.TRUE.equals(consent) ? "AWAITING_IMAGE" : "SKIPPED_CONSENT";
-        String reason = Boolean.TRUE.equals(consent) ? null : "Customer WhatsApp opt-in is not recorded";
         jdbc.update("""
             INSERT INTO whatsapp_bill_outbox
             (sale_id, recipient_phone, status, last_error, attempts, next_attempt_at, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 0, NOW(), NOW(), NOW())
+            VALUES (?, ?, 'SKIPPED_CONSENT', 'Customer did not opt in for automatic invoice delivery', 0, NOW(), NOW(), NOW())
             ON DUPLICATE KEY UPDATE sale_id = sale_id
-            """, saleId, phone, status, reason);
+            """, saleId, phone);
     }
 
     /** Stores the exact browser-rendered POS receipt before the outbox becomes dispatchable. */
@@ -119,40 +114,23 @@ public class WhatsAppBillService {
                 last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
             WHERE sale_id=? AND (
                 status IN ('AWAITING_IMAGE','PENDING')
-                OR (status IN ('SKIPPED_CONSENT','FAILED') AND invoice_image IS NULL AND EXISTS (
-                    SELECT 1 FROM whatsapp_customer_consents c
-                    WHERE c.customer_key=RIGHT(whatsapp_bill_outbox.recipient_phone,10)
-                      AND c.opted_in=1
-                ))
+
             )
             """, image, saleId);
         if (changed == 1) return true;
         Map<String,Object> current = jdbc.query(
-                """
-                SELECT status, invoice_image IS NOT NULL AS hasImage,
-                       EXISTS (
-                           SELECT 1 FROM whatsapp_customer_consents c
-                           WHERE c.customer_key=RIGHT(whatsapp_bill_outbox.recipient_phone,10)
-                             AND c.opted_in=1
-                       ) AS optedIn
-                FROM whatsapp_bill_outbox WHERE sale_id = ?
-                """,
+                "SELECT status, invoice_image IS NOT NULL AS hasImage FROM whatsapp_bill_outbox WHERE sale_id = ?",
                 rs -> {
                     if (!rs.next()) return null;
                     Map<String,Object> state = new LinkedHashMap<>();
                     state.put("status", rs.getString("status"));
                     state.put("hasImage", rs.getBoolean("hasImage"));
-                    state.put("optedIn", rs.getBoolean("optedIn"));
                     return state;
                 }, saleId);
         if (current == null) return false;
         String currentStatus = String.valueOf(current.get("status"));
-        // React StrictMode or a manual retry may submit the same receipt twice.
-        // Only report success for an already stored image with a valid consent state.
         return Set.of("PENDING", "SENDING", "SENT", "DELIVERED", "READ").contains(currentStatus)
-                || ("FAILED".equals(currentStatus)
-                    && Boolean.TRUE.equals(current.get("hasImage"))
-                    && Boolean.TRUE.equals(current.get("optedIn")));
+                || ("FAILED".equals(currentStatus) && Boolean.TRUE.equals(current.get("hasImage")));
     }
 
     @Transactional
@@ -167,6 +145,28 @@ public class WhatsAppBillService {
         String key = phone.substring(phone.length() - 10);
         String consentSource = source == null || source.isBlank() ? "IN_STORE" : source.trim();
         if (consentSource.length() > 40) throw new IllegalArgumentException("Consent source is too long.");
+        if (saleId != null && saleId > 0) {
+            // A POS YES/NO is a one-sale decision, not a permanent customer
+            // marketing preference. Never let an older opt-in authorize this sale.
+            int changed = jdbc.update("""
+                UPDATE whatsapp_bill_outbox
+                SET status=?, last_error=?, next_attempt_at=NOW(), updated_at=NOW()
+                WHERE sale_id=? AND RIGHT(recipient_phone,10)=?
+                  AND status IN ('SKIPPED_CONSENT','AWAITING_IMAGE')
+                """,
+                optedIn ? "AWAITING_IMAGE" : "SKIPPED_CONSENT",
+                optedIn ? null : "Customer declined WhatsApp invoice delivery for this sale",
+                saleId, key);
+            if (changed == 0) {
+                throw new IllegalArgumentException("The WhatsApp invoice record for this sale was not found.");
+            }
+            return Map.of("customerKey", key, "phone", phone,
+                    "whatsappOptedIn", optedIn, "consentSource", consentSource,
+                    "scope", "SALE");
+        }
+
+        // Retain the legacy customer-level preference endpoint for callers that
+        // explicitly omit saleId; checkout always uses the sale-scoped path.
         jdbc.update("""
             INSERT INTO whatsapp_customer_consents
             (customer_key, phone_e164, opted_in, consent_source, consent_at, updated_at)
@@ -178,35 +178,12 @@ public class WhatsAppBillService {
               consent_at = IF(VALUES(opted_in) = 1, COALESCE(consent_at, NOW()), NULL),
               updated_at = NOW()
             """, key, phone, optedIn, consentSource, optedIn);
-
-        // Checkout creates the outbox row before the browser records the explicit
-        // opt-in. Promote only the exact sale submitted with this consent request.
-        if (optedIn && saleId != null && saleId > 0) {
-            jdbc.update("""
-                UPDATE whatsapp_bill_outbox
-                SET status='AWAITING_IMAGE', last_error=NULL, next_attempt_at=NOW(), updated_at=NOW()
-                WHERE sale_id=? AND RIGHT(recipient_phone,10)=? AND status='SKIPPED_CONSENT'
-                """, saleId, key);
-        }
         return Map.of("customerKey", key, "phone", phone, "whatsappOptedIn", optedIn, "consentSource", consentSource);
     }
 
     @Transactional
     public Map<String,Object> getStatus(Long saleId) {
-        // Consent can be recorded independently of the sale (for example, if an
-        // older client omitted saleId). Reconcile only this sale, and only from
-        // an affirmative, persisted consent record for the outbox recipient.
-        jdbc.update("""
-            UPDATE whatsapp_bill_outbox o
-            SET status='AWAITING_IMAGE', last_error=NULL,
-                next_attempt_at=NOW(), updated_at=NOW()
-            WHERE o.sale_id=? AND o.status='SKIPPED_CONSENT'
-              AND EXISTS (
-                  SELECT 1 FROM whatsapp_customer_consents c
-                  WHERE c.customer_key=RIGHT(o.recipient_phone,10)
-                    AND c.opted_in=1
-              )
-            """, saleId);
+        // Status is sale-scoped; never promote an old sale from a customer-wide opt-in.
         return jdbc.query("""
             SELECT sale_id AS saleId, recipient_phone AS phone, status,
                    invoice_image IS NOT NULL AS imageAttached,
@@ -222,6 +199,29 @@ public class WhatsAppBillService {
                 m.put("sentAt", rs.getTimestamp("sentAt")); m.put("deliveredAt", rs.getTimestamp("deliveredAt"));
                 return m;
             }, saleId);
+    }
+
+    /**
+     * Prepares one historical sale for an explicit resend. This operation is
+     * restricted to the sale ID and phone loaded from that sale by PosController.
+     */
+    @Transactional
+    public String prepareResend(Long saleId, String rawPhone) {
+        if (saleId == null || saleId <= 0) throw new IllegalArgumentException("A valid sale ID is required.");
+        String phone = normalizePhone(rawPhone);
+        if (phone == null) throw new IllegalArgumentException("This sale has no valid WhatsApp mobile number.");
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM whatsapp_bill_outbox WHERE sale_id=?",
+                Integer.class, saleId);
+        if (count == null || count == 0) {
+            jdbc.update("""
+                INSERT INTO whatsapp_bill_outbox
+                (sale_id, recipient_phone, status, last_error, attempts, next_attempt_at, created_at, updated_at)
+                VALUES (?, ?, 'AWAITING_IMAGE', NULL, 0, NOW(), NOW(), NOW())
+                """, saleId, phone);
+            return "AWAITING_IMAGE";
+        }
+        return retry(saleId, true);
     }
 
     @Transactional
