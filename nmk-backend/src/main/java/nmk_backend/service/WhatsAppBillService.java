@@ -221,7 +221,18 @@ public class WhatsAppBillService {
                 """, saleId, phone);
             return "AWAITING_IMAGE";
         }
-        return retry(saleId, true);
+        int changed = jdbc.update("""
+            UPDATE whatsapp_bill_outbox
+            SET recipient_phone=?, status='AWAITING_IMAGE',
+                invoice_image=NULL, invoice_image_content_type=NULL,
+                attempts=0, next_attempt_at=NOW(), last_error=NULL,
+                provider_message_id=NULL, sent_at=NULL, delivered_at=NULL, updated_at=NOW()
+            WHERE sale_id=? AND status <> 'SENDING'
+            """, phone, saleId);
+        if (changed == 0) {
+            throw new IllegalArgumentException("This invoice is already being sent. Refresh its WhatsApp status before retrying.");
+        }
+        return "AWAITING_IMAGE";
     }
 
     @Transactional
