@@ -300,7 +300,11 @@ public class WhatsAppBillService {
         // Checkout NO rows remain SKIPPED_CONSENT; YES rows become PENDING only
         // after the exact POS-rendered PNG is attached. Explicit resends follow
         // the same one-sale path and never change customer marketing consent.
-        if (!enabled || !isProviderConfigured()) return;
+        if (!enabled || !isProviderConfigured()) {
+            log.warn("WhatsApp dispatcher is paused: enabled={}, provider={}, providerConfigured={}",
+                    enabled, provider, isProviderConfigured());
+            return;
+        }
         List<Long> ids = jdbc.query("""
             SELECT id FROM whatsapp_bill_outbox
             WHERE status='PENDING' AND attempts=0 AND next_attempt_at <= NOW()
@@ -308,6 +312,9 @@ public class WhatsAppBillService {
               AND invoice_image_content_type='image/png'
             ORDER BY id ASC LIMIT 20
             """, (rs, row) -> rs.getLong(1));
+        if (!ids.isEmpty()) {
+            log.info("WhatsApp dispatcher found {} eligible invoice outbox row(s)", ids.size());
+        }
         for (Long id : ids) {
             int claimed = jdbc.update("""
                 UPDATE whatsapp_bill_outbox
@@ -317,12 +324,19 @@ public class WhatsAppBillService {
                   AND invoice_image IS NOT NULL
                   AND invoice_image_content_type='image/png'
                 """, id);
-            if (claimed == 1) sendOne(id);
+            if (claimed == 1) {
+                log.info("WhatsApp dispatcher claimed invoice outboxId={}", id);
+                sendOne(id);
+            } else {
+                log.info("WhatsApp dispatcher skipped already-changed invoice outboxId={}", id);
+            }
         }
     }
 
     private void sendOne(Long outboxId) {
         String stage = "IMAGE_UPLOAD";
+        long startedAt = System.nanoTime();
+        log.info("WhatsApp invoice send started: outboxId={}, provider={}", outboxId, provider);
         try {
             Map<String,Object> data = jdbc.query("""
                 SELECT o.recipient_phone, o.invoice_image, s.invoice_number
@@ -359,7 +373,12 @@ public class WhatsAppBillService {
                 SET status='SENT', provider_message_id=?, sent_at=NOW(), last_error=NULL, updated_at=NOW()
                 WHERE id=?
                 """, wamid, outboxId);
+            log.info("WhatsApp invoice send accepted: outboxId={}, provider={}, durationMs={}",
+                    outboxId, provider, (System.nanoTime() - startedAt) / 1_000_000);
         } catch (Exception ex) {
+            log.error("WhatsApp invoice send failed: outboxId={}, provider={}, stage={}, durationMs={}, errorType={}, message={}",
+                    outboxId, provider, stage, (System.nanoTime() - startedAt) / 1_000_000,
+                    ex.getClass().getSimpleName(), ex.getMessage());
             String safe = stage + "_FAILED: " +
                     (ex.getMessage() == null ? "WhatsApp delivery failed" : ex.getMessage());
             if (safe.length() > 1000) safe = safe.substring(0,1000);
@@ -410,8 +429,25 @@ public class WhatsAppBillService {
                 .header("Content-Type", "application/json")
                 .timeout(java.time.Duration.ofSeconds(60))
                 .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload))).build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        long requestStartedAt = System.nanoTime();
+        log.info("WAHA invoice HTTP request starting: sessionConfigured={}, imageBytes={}, requestBytes={}, timeoutSeconds=60",
+                !isBlank(wahaSession), image.length, mapper.writeValueAsBytes(payload).length);
+        HttpResponse<String> response;
+        try {
+            response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (java.net.http.HttpTimeoutException ex) {
+            log.error("WAHA invoice HTTP request timed out after {} ms",
+                    (System.nanoTime() - requestStartedAt) / 1_000_000);
+            throw new IllegalStateException("WAHA request timed out after 60 seconds; provider acceptance is unknown.", ex);
+        } catch (java.net.ConnectException ex) {
+            log.error("WAHA invoice HTTP connection failed after {} ms: {}",
+                    (System.nanoTime() - requestStartedAt) / 1_000_000, ex.getMessage());
+            throw new IllegalStateException("Could not connect to WAHA service; provider acceptance is unknown.", ex);
+        }
         String responseBody = response.body() == null ? "" : response.body().trim();
+        log.info("WAHA invoice HTTP response received: status={}, durationMs={}, contentType={}",
+                response.statusCode(), (System.nanoTime() - requestStartedAt) / 1_000_000,
+                response.headers().firstValue("Content-Type").orElse("unknown"));
         String contentType = response.headers().firstValue("Content-Type").orElse("unknown");
         int httpStatus = response.statusCode();
 
