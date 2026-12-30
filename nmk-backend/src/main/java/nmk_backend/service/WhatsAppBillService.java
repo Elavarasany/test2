@@ -396,10 +396,19 @@ public class WhatsAppBillService {
             throw new IllegalStateException("WAHA API " + response.statusCode() + ": "
                     + json.path("message").asText("sendImage request failed"));
         }
+        // WAHA sendImage returns the WhatsApp message key under "key.id".
+        // Keep the real provider ID so later status reconciliation can match it.
+        JsonNode key = json.path("key");
         JsonNode id = json.path("id");
-        String messageId = id.isTextual() ? id.asText()
-                : id.path("_serialized").asText(id.path("id").asText(""));
-        return isBlank(messageId) ? "waha-accepted-" + UUID.randomUUID() : messageId;
+        String messageId = key.path("id").asText("");
+        if (isBlank(messageId)) {
+            messageId = id.isTextual() ? id.asText()
+                    : id.path("_serialized").asText(id.path("id").asText(""));
+        }
+        if (isBlank(messageId)) {
+            throw new IllegalStateException("WAHA accepted the request but returned no message ID.");
+        }
+        return messageId;
     }
 
     private String uploadImage(byte[] image) throws Exception {
