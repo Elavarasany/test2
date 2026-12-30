@@ -459,15 +459,21 @@ public class PosController {
     ) {
         if (saleId == null || saleId <= 0) return ResponseEntity.badRequest().build();
         if (whatsAppBillService == null) return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "WhatsApp service is unavailable."));
+        PosSaleResponse sale;
         try {
-            checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication));
+            sale = checkoutService.getSale(saleId, authentication.getName(), authenticatedRole(authentication));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ex.getMessage()));
         }
         try {
             boolean customerRequestedThisInvoice = request != null
                     && Boolean.TRUE.equals(request.get("customerRequestedThisInvoice"));
-            String status = whatsAppBillService.retry(saleId, customerRequestedThisInvoice);
+            if (!customerRequestedThisInvoice) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "message", "Confirm that the customer specifically requested this invoice before resending."
+                ));
+            }
+            String status = whatsAppBillService.prepareResend(saleId, sale.getCustomerPhone());
             return ResponseEntity.accepted().body(Map.of("saleId", saleId, "status", status));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
